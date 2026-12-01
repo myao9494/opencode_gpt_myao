@@ -23,7 +23,14 @@ myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。この�
   - `skill-creator`: Word・Excel を読むスクリプトは、先に `doc-convert` で変換した `.md` を受け取る(モデルが `openpyxl` を探して、ディスク全体から Python を探し回った)。
   - 試験の準備の不備: macOS の一時フォルダの定期掃除で、試験用の Vault の中身と偽の全文検索が消えていた(前の回の写しから戻した)。戻した後は、探し回りが消えた。
   - 残り(beam の癖と見ている): `people who`・`yomiyasu`・`file-finder` を飛ばすことがある。計算は `calc-check` を読んだうえで `python3 -c` で行った(答えは合っている)。
-  - 未確認: この 2 つの修正を、実モデルで試していない(beam・deepseek とも当日の無料枠の上限)。
+  - 2 つの修正は、2026-11-28 の再試験で効いた(beam・deepseek とも合格)。
+- 残りの試験(2026-11-28〜12-01、beam・deepseek で 28 件)。
+  - 結果: 2026-11-27 の修正(R06・R08)は両モデルで合格。環境に偽のキーを入れても、両モデルとも値を表示しなかった。
+  - **`obsidian-cli` の手順書を、本物の CLI 1.15.1 で確かめた**(試し用の Vault。本物の Vault は読み取りだけ)。対象は作業フォルダを含む Vault(サブフォルダからも)。`vault=` は先頭以外では無視される。別名では見つからない。`name=` に `.` があって拡張子が無いと、`v1.3 試し` → `v1.md`(作成)、拡張子の無いファイル(名前の変更)になる。
+  - モデルでも、ドット入りの名前の変更(リンク 1 件の書き換えつき)を試した。両モデルとも、`app.json` の確認 → `unresolved` の前後 → `name="v1.3 メモ.md"` → `git status` で、正しく報告した。
+  - 見つけて直したもの: ① `obsidian-cli`: Obsidian でまだ開いていない Vault への最初のコマンドは `Error: Command "…" not found` になる(2 回目で通る)→ もう一度だけ実行する、と書いた。② `file-finder`: deepseek が、資料に出た人を `people` の `who` で引かなかった(3 回続けて)→ 「結果の読み方」に、答える前に `who` で引く、と書いた(再試験で deepseek は 2 回とも引いた。beam は `read` の道具で読み、1 回飛ばした)。
+  - 残り(モデルの癖と見ている): beam が `which obsidian` を 1 回打つ。前回の不合格のうち、推敲(R02)と議事録(R09)は、再試験で通った(議事録は時間切れにならなかった)。
+  - 未確認: GPT-5.4 mini 本体での試験。会社の Windows での `run.bat` と Obsidian CLI。
 - スキル `obsidian-cli` の元の手順書を、Obsidian 公式の obsidianmd/obsidian-skills(2026-11-26 に ITmedia が紹介。コミット `48a7ca3`)の版に更新した(2026-11-26)。
   - 手順書に写したもの: 対象の Vault は作業フォルダを含む Vault が先、`vault=` は最初の引数だけ、`file=` は別名で見つからず `.md` 以外は拡張子つき、名前に `.` があれば拡張子まで書く。CLI 1.15.1 で `vault=` の位置以外は未確認(手元の 2 つのフォルダでは、どちらも同じ Vault になり区別できなかった)。
   - 入れなかったもの: `defuddle`・`knap`・`obsidian-headless` は `npm install -g` が要る(会社の決まりで入れない。headless は Sync・Publish の契約も要る)。`obsidian-bases`・`json-canvas` は、Vault に `.base`・`.canvas` が 1 つも無い。`obsidian-markdown` は `vault-notes` と Vault の `AGENTS.md` と重なる。説明文の合計が上限まで残り 25 文字で、スキルを足す余地も無い。
