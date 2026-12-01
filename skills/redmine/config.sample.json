@@ -1,0 +1,12 @@
+{
+  "url": "https://redmine.example.co.jp",
+  "api_key_env": "REDMINE_API_KEY",
+  "default_project": "",
+  "text_formatting": "",
+  "timeout_sec": 30,
+  "ca_file": "",
+  "verify_ssl": true,
+  "use_system_proxy": true,
+  "download_dir": ".handoff/redmine",
+  "max_download_mb": 50
+}

@@ -61,6 +61,7 @@
 | 計算・単位の換算 | `calc-check` |
 | Word・Excel・PDF を読む / ファイルを探す | `doc-convert` / `file-finder` |
 | タスク・ガント | `app-ecosystem` |
+| Redmine のチケット | `redmine` |
 | 何を自動化するかが決まらない | `interview` |
 | Python を書く / パッケージを足す | `python-coding` |
 

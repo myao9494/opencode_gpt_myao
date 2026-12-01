@@ -24,6 +24,7 @@
 | ノートに保存する・直す / 議事録 | `vault-notes`(議事録は、その「議事録を作る」) |
 | 図を作る / 図を読む | `diagram` / `diagram-reader` |
 | タスク・期限、Git の差分、自作のアプリ | `app-ecosystem` |
+| Redmine のチケット・Wiki・作業時間 | `redmine`(起票・更新・注記は、送る内容を見せて了承の後) |
 | メール・予定 | `outlook`(受信と送信のキャッシュから探すので、期間や条件を聞き返さずに任せる) |
 | 登場人物(自分も)を引く・覚える | `people`(覚えるのは `/people` のインタビューで) |
 | Web を読む / Web の操作の自動化 | `browser` / `browser-session` |

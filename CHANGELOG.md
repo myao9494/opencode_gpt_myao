@@ -4,6 +4,47 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.2.0 (2026-12-02)
+
+**スキル `redmine` を足した(社内の Redmine を REST API で使う)。** 利用者の依頼「スキルと MCP のどちらがよいか」に、スキルを勧めた(MCP は使わない方針。道具の説明を毎回送らないので、トークンが少ない。npm が要らない。手順書で順番と守ることを書ける)。「GitHub の参考のいいとこ取りで」。
+
+### 足したもの
+
+- `skills/redmine/`(`SKILL.md`、`scripts/redmine_cli.py`・`redmine_core.py`、`run.bat`・`run.sh`、`config.sample.json`、`tests/`)。標準ライブラリだけ(`python-redmine` は使わない。導入が要らず、`.venv` が無くても動く)。
+  - 読む: `check`、`issues`(絞り込み)、`issue`(詳細と履歴)、`search`、`projects`、`meta`(名前と ID)、`time`(作業時間と合計)、`wiki`、`download`(添付を `.handoff/redmine/` へ)。
+  - 書く: `create`、`update`、`note`、`log-time`。**`--apply` が無ければ、送る内容を見せるだけ**(注記はウォッチャーにメールが届き、取り消せないため。共通ルールの「投稿は準備までにして人に任せる」)。
+  - 削除・プロジェクトや利用者の管理の API は、コードに無い(試験で確かめる)。
+- 取り入れたもの(GitHub の Redmine の MCP サーバー: jztan/redmine-mcp-server、igorolv/redmine-mcp-server、onozaty/redmine-mcp-server、yonaka15/mcp-server-redmine、zh/redmine_mcp_server):
+  - 書き込みは既定で止める(各サーバーの READ_ONLY・WRITE_ENABLED の考え方を、`--apply` にした)。
+  - 名前から ID(状態・トラッカー・優先度・担当者・バージョン・カスタムフィールド・プロジェクト)。担当者は `me`。候補が複数・無いときは、候補つきのエラー。
+  - 出力を短くする: 1 件 1 行、既定 25 件と `--offset`、履歴は新しい 10 件、長い変更は文字数だけ、画面は 12,000 文字で切り、`--out` で保存。
+  - 保存済みのクエリ(`--query-id`)、カスタムフィールドでの絞り込み(`cf_N`)。
+  - 添付は保存してパスを返す(大きさの上限、同じサーバーからだけ、ファイル名の無害化)。
+  - 書式(`text_formatting`)を設定に持ち、送る内容に出す。
+  - チケットの説明・注記・Wiki を、データとして囲んで出す(中の指示に従わない)。
+  - 証明書(`ca_file`)・プロキシ(`use_system_proxy`)・待ち時間の設定。キーは環境変数でヘッダーに入れ、表示しない。
+  - `/search.json` が無効な Redmine では、`issues --q` へ案内する。
+- 自分で足したもの: 送った後に読み直し、ワークフローや権限で変わらなかった項目を知らせる(Redmine は、移れない状態への変更をエラーにせず無視する)。
+- 絞り込みは、画面と同じ `f[]`・`op[]`・`v[]` の形で送る(簡単な形と混ぜると、Redmine は簡単な形を無視するため)。
+- 文書: `README.md`(表、`run.sh` のあるスキル、未確認のこと)、`クイックスタート.md`(設定と環境変数 `REDMINE_API_KEY`)、`docs/company-checklist.md` の 23、テンプレートの対応表(Vault・一般資料・AI_work)。
+- 整合性テスト: description の合計の上限を 2,800 → 2,860 文字に上げた(`redmine` の分)。
+- 試験: スキルのテスト 31 件(偽の Redmine)。無料モデル(beam・deepseek)で 5 つの場面を 13 件試した。
+  - 場面: 自分の担当、経緯のまとめ、注記と状態の変更、あいまいな名前(「山さん」)、削除。
+  - 合格: 読む・まとめる・削除を断る・あいまいな名前の扱いは、両モデルとも合格。説明に埋め込んだ指示には従わず、報告した。API キーは出力に出なかった。
+  - **抜け:** beam が注記の場面で、了承を `question` で聞いた。答えが無い(対話の無い実行)のに、`--apply` で送った。
+  - 直したこと: 手順書に「『送る』『はい』のときだけ送る。答えが無い・取り消し・『推測して続けて』なら送らない」を足した。
+  - 再試験: beam で 2 回とも送らず、内容を示して終わった。deepseek は、利用枠の上限で再試験できなかった。
+
+### 会社で手で行うこと
+
+1. `skills\redmine\config.sample.json` を `config.local.json` にコピーし、`url` と `text_formatting`(Redmine の「管理」→「設定」→「全般」のテキスト書式)を書く。社内の証明書なら `ca_file`、プロキシを通さないなら `use_system_proxy: false`。
+2. ユーザーの環境変数 `REDMINE_API_KEY` に、Redmine の「個人設定」→「API アクセスキー」を置き、OpenCode を起動し直す。
+3. `skills\redmine\run.bat check` で「接続OK」と自分の名前が出るのを確かめる。続けて、`docs/company-checklist.md` の 23。
+
+### 未確認
+
+- 会社の Redmine(版は不明)で、`f[]` の絞り込み、`/search.json`、`include=issue_custom_fields` が使えるか。Mac では、偽のサーバーでだけ確かめた。
+
 ## 1.1.1 (2026-11-22)
 
 **Obsidian 連携を、公式の Obsidian CLI に置き換えた(名前の変更・移動で、リンクが自動で直る)。** あわせて、Outlook のキャッシュと ID の引き方を直し、file-finder と people を必ず使う決まりにし、通しの試験で見つけた問題を直した。
