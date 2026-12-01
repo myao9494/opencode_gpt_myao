@@ -7,6 +7,7 @@ description: ローカルの資料を、中身(全文検索)と名前(Everything
 
 - 実行: 作業フォルダのまま `<スキルのフォルダ>\run.bat 引数`(Mac・Linux は `run.sh`)。`cd` しない。`.venv` が無いと出たら、止めて報告する。
 - 探せる・読めるのは、設定(`config.local.json`)の `roots` のフォルダだけ。外は拒否される。回避しない。
+- `config.local.json` が見当たらなくても、探さずにまず実行する(設定の問題は、実行したときのエラーで分かる)。
 - **読み取り専用。**
 - Mac では `content` と `read` だけが動く(`names` の Everything は Windows 専用)。
 
