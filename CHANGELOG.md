@@ -4,6 +4,27 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.4.0 (2026-12-04)
+
+**スキル `vault-tags` を足した(Obsidian のノートにタグを付ける)。** 利用者の依頼「タグを付けてと頼んだら、Obsidian のファイルかを確かめた上で、既存のタグから適切なものを最優先で選んで付ける。新しいタグが要るなら提案し、ユーザーが OK を出してから付ける」。
+
+### 変えたもの
+
+- 新しい `skills/vault-tags/`(`SKILL.md`、`run.bat`・`run.sh`、`scripts/vault_tags_cli.py`、`tests/test_vault_tags.py`。標準ライブラリだけ)。
+  - `check`: Obsidian のノートか(Vault の中の `.md`)を確かめ、いまのタグを出す。図(`.excalidraw.md`・Excalidraw の frontmatter)、キャンバス、Vault の外、ドットの場所、ノートではない場所(`00_templates/` など。`vault-notes` と同じ一覧)、人物ノート(`05_people/`)は断る。
+  - `suggest`: ノートに合いそうな**既存の**タグを、理由つきで出す(本文・題名に出る語、リンク先・リンク元・同じフォルダのノートのタグ)。`list 語…`: Vault の既存のタグと件数(語で絞る)。
+  - `add --tags`: 既存のタグだけを足す(大文字小文字・全角半角の違いは、既存の綴りに直す)。Vault に無いタグは、似た既存のタグを示して**何も書かずに止まる**。`--new` は、ユーザーが了承した新しいタグのため。タグは足すだけで、消さない・並べ替えない。いまの書き方(`- ` の並び / `[a, b]`)、改行(CRLF)、BOM を保つ。直す前の写しを Vault の `.handoff/backup/` に置き(`index.tsv` に元を記録)、`ai_edited`・`ai_reviewed: false` を付ける(`vault-notes` の `backup`・`mark-edit` と同じ形。`unreviewed` で一覧に出る)。
+  - 既存のタグは、frontmatter の `tags` と本文の `#タグ` から数える。Obsidian が起動していなくても動く(1.1.1 で `vault-notes` の `tags` を CLI の `tags counts` にまとめたが、タグ付けの手順では、了承の前に新しいタグを書かせないことをスクリプトで守るため、数える処理も持たせた)。
+- 案内: `templates/obsidian/AGENTS.md`(対応表と「ノートの書き方」のタグの行)、`README.md`(スキルの表、`run.sh` の一覧、使い方の例)。説明文の合計の上限を 2,990 文字に上げた(`tests/test_harness.py`)。
+
+### 会社で手で行うこと
+
+- 本番の Vault の `AGENTS.md` を、`templates/obsidian/AGENTS.md` から写し直す(対応表に `vault-tags` が入った)。
+
+### 未確認
+
+- 本物の Vault(タグが数百種類)での `suggest` の候補の質と速さ。会社の Windows での動き。
+
 ## 1.3.1 (2026-12-04)
 
 **`sample_opencode.json` を、会社の社内ゲートウェイ(Azure の API Management)向けにした。モデルの一覧には、会社のモデル `company/gpt-5.4-mini` だけが出る。** 利用者の依頼「会社の URL でつなぐ。ほかのモデルは当然つながらないので、指定したモデルだけが表示されるように」。
