@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 HANDOFF_BLOCK = (ROOT / "skills" / "create-subagent" / "handoff-block.md").read_text(encoding="utf-8")
 
 # 常に読み込まれる量の上限 (トークンの節約のため、増やすときは意識して変える)
-AGENTS_MD_MAX_CHARS = 2200  # 現在は 2,166 文字 (2026-11-24 の試験で、モデルがスキルのスクリプトのソースを読んで時間を使い切ったので、「ソースは読まない」を足して 2,150 から上げた。その前は 2,113 文字 (1.1.1 で、言い回しの重複を削り、2,993 から縮めた (利用者の依頼「よりシンプルに」)。縮めたときに抜けた決まり (推測との区別、スキルの選び方、語の定義、調べられないと答える、文書の変換は自分で、見えたことだけ) を、点検で戻した。その前は 2,993 文字 (1.1.1 の通しの試験で、モデルが環境変数のキーを printf で表示し、ホームの設定を探し回ったので、「キーの値を表示しない」「関係の無い場所を探し回らない」を足して、2,950 から上げた。その前は 2,910 文字。1.1.1 で「人が出たら people の who で必ず引く。無ければ聞いて登録する」の 1 行と、「作業の依頼でも file-finder で探す。grep で代えない」を足して、2,750 から上げた。試験で、作業の依頼では探さず、資料の人を who で引かなかったため。その前は 2,727 文字 (インターネット検索は使えず、社内の Web は認証が要るので browser で読む、と書き直して、2,672 から上げた。その前は 2,672 文字 (最初に無条件でローカルを探す・不明は聞いて 99_knowledge/ に残す、の 2 行を足して、2,481 から上げた。その前は 2,481 文字 (GPT-5.4 mini 版の 1.1.0 で、サブエージェントの節を「基本は自分でやる」に縮めて、2,700 から下げた。その前は 2,661 文字 (GPT-5.4 mini 版の 1.0.0 で、「画像と PDF は read で見られる」「インターネットを使える」に書き換えて、2,550 から上げた。窓が 40 万なので、余裕はある。元のハーネスでは 2,515 文字。0.26.0 で、個人情報の行に「人物ノートの業務の項目は除く」を足し、2,500 から上げた。0.21.0 で「読んでよいか聞かない」を足した)。0.20.0 で、対応表などをプロジェクトのテンプレートへ移して小さくした (共通は、すべての作業に共通することだけ)。日本語のトークン数は、文字数の 1〜2 倍が目安
+AGENTS_MD_MAX_CHARS = 2240  # 現在は 2,229 文字 (2026-12-04: 会社の API (2025-02-01-preview) が PDF を受け付けないので、「画像と PDF は read で見られる」を「画像は read。PDF は doc-convert で読む (read 不可)」に書き換えて、2,200 から上げた。その前は 2,166 文字 (2026-11-24 の試験で、モデルがスキルのスクリプトのソースを読んで時間を使い切ったので、「ソースは読まない」を足して 2,150 から上げた。その前は 2,113 文字 (1.1.1 で、言い回しの重複を削り、2,993 から縮めた (利用者の依頼「よりシンプルに」)。縮めたときに抜けた決まり (推測との区別、スキルの選び方、語の定義、調べられないと答える、文書の変換は自分で、見えたことだけ) を、点検で戻した。その前は 2,993 文字 (1.1.1 の通しの試験で、モデルが環境変数のキーを printf で表示し、ホームの設定を探し回ったので、「キーの値を表示しない」「関係の無い場所を探し回らない」を足して、2,950 から上げた。その前は 2,910 文字。1.1.1 で「人が出たら people の who で必ず引く。無ければ聞いて登録する」の 1 行と、「作業の依頼でも file-finder で探す。grep で代えない」を足して、2,750 から上げた。試験で、作業の依頼では探さず、資料の人を who で引かなかったため。その前は 2,727 文字 (インターネット検索は使えず、社内の Web は認証が要るので browser で読む、と書き直して、2,672 から上げた。その前は 2,672 文字 (最初に無条件でローカルを探す・不明は聞いて 99_knowledge/ に残す、の 2 行を足して、2,481 から上げた。その前は 2,481 文字 (GPT-5.4 mini 版の 1.1.0 で、サブエージェントの節を「基本は自分でやる」に縮めて、2,700 から下げた。その前は 2,661 文字 (GPT-5.4 mini 版の 1.0.0 で、「画像と PDF は read で見られる」「インターネットを使える」に書き換えて、2,550 から上げた。窓が 40 万なので、余裕はある。元のハーネスでは 2,515 文字。0.26.0 で、個人情報の行に「人物ノートの業務の項目は除く」を足し、2,500 から上げた。0.21.0 で「読んでよいか聞かない」を足した)。0.20.0 で、対応表などをプロジェクトのテンプレートへ移して小さくした (共通は、すべての作業に共通することだけ)。日本語のトークン数は、文字数の 1〜2 倍が目安
 DESCRIPTIONS_MAX_CHARS = 2940  # エージェント・スキル・コマンドの description の合計 (メインで拒否したスキルは除く。現在は約 2,920 文字 (1.3.0 でスキル mojibake を足して 2,940 に上げた。その前は約 2,820 文字 (1.2.0 でスキル redmine を足して 2,860 に上げた。その前は約 2,780 文字 (1.1.1 でスキル skill-creator を足した。その前は約 2,700 文字。1.1.1 で、子 finder・reviewer、スキル python-env・meeting-notes・obsidian-run と /obsidian-run を外し、obsidian-cli を足した)。その前は 3,057 文字。0.28.0 の memory と /remember で 3,080 に上げた。0.26.0 の people と /people で 2,980 に上げた。0.20.0 の python-coding で 2,850 に上げた。約 2,800 トークンで、窓 13 万の 2% 程度)
-SAMPLE_CONFIG_ALLOWED_KEYS = {"$schema", "model", "update", "share", "instructions", "experimental", "compaction", "tool_output", "providers", "permissions"}  # OpenCode V2 の書き方。増やすときは公式ドキュメントで確かめる (instructions は 0.28.0。v2.2.6 で ~ と * の展開を確かめた。model・experimental・providers は、GPT-5.4 mini 版の 1.0.0。compaction・tool_output は 1.1.0 (総トークンを減らす)。公開スキーマと、v2.2.6 の `opencode debug config` で確かめた)
-MODEL_PROVIDER, MODEL_ID = "azure", "gpt-5.4-mini"  # このハーネスが想定するモデル (Azure の GPT-5.4 mini。画像と PDF を入力できる)
+SAMPLE_CONFIG_ALLOWED_KEYS = {"$schema", "model", "small_model", "policies", "update", "share", "instructions", "experimental", "compaction", "tool_output", "providers", "permissions"}  # OpenCode V2 の書き方。増やすときは公式ドキュメントで確かめる (instructions は 0.28.0。v2.2.6 で ~ と * の展開を確かめた。model・experimental・providers は、GPT-5.4 mini 版の 1.0.0。compaction・tool_output は 1.1.0 (総トークンを減らす)。公開スキーマと、v2.2.6 の `opencode debug config` で確かめた。small_model・policies は 2026-12-04 (会社の社内ゲートウェイ。v2.2.6 のコードと偽のゲートウェイで確かめた))
+MODEL_PROVIDER, MODEL_ID = "company", "gpt-5.4-mini"  # このハーネスが想定するモデル (会社の Azure の GPT-5.4 mini を、社内ゲートウェイ経由で。2026-12-04 から、組み込みの azure ではなく自前の接続先 company)
 V1_ONLY_KEYS = {"permission", "autoupdate", "agent", "command", "provider", "plugin"}  # V1 の旧名 (V2 の設定に混ぜない)
 RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
 
@@ -222,7 +222,11 @@ class ConfigTests(unittest.TestCase):
         # 拒否 (deny) とポリシーを置かない。確認 (ask) は、取り返しのつかない shell の操作だけ (消す、未コミットの変更を捨てる、履歴を書き換える、push、ディスクの初期化)
         sample = json.loads(read(ROOT / "sample_opencode.json"))
         rules = sample_rules()
-        self.assertNotIn("policies", sample, "ポリシー (上書きできない拒否) は置かない")
+        # ポリシーは、使える接続先を会社の 1 つに絞るものだけ (2026-12-04。ほかのモデル・無料のモデルへ送らない)。道具の拒否には使わない
+        self.assertEqual(sample.get("policies"), [
+            {"action": "provider.use", "resource": "*", "effect": "deny"},
+            {"action": "provider.use", "resource": MODEL_PROVIDER, "effect": "allow"},
+        ])
         self.assertFalse([r for r in rules if r[2] == "deny"], "メインに拒否のルールは置かない")
         self.assertFalse([r for r in rules if r[2] == "ask" and r[0] != "shell"], "確認は、shell の操作だけ")
         for action in ("read", "edit", "skill", "webfetch", "websearch", "external_directory", "shell"):
@@ -264,20 +268,36 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("2,000", read(ROOT / "skills" / "memory" / "SKILL.md"), "スキル memory に上限の文字数がありません")
 
     def test_雛形に秘密の値や会社ごとの値が無い(self) -> None:
-        # キーは環境変数 AZURE_API_KEY、リソース名は AZURE_RESOURCE_NAME で渡す。デプロイ名 (modelID) を変えるときは、Git に入らない opencode.json に書く
+        # 2026-12-04: 接続先とキーは、コピーした opencode.json (Git に入らない) で書き換える。雛形には、例の URL と、キーの置き場所の印だけ
         text = read(ROOT / "sample_opencode.json")
-        self.assertNotRegex(text, r"(?i)apikey|api_key|password|secret|token|sk-[A-Za-z0-9]{10,}")
-        self.assertNotRegex(text, r"(?i)resourceName|baseURL|modelID|\.azure\.com|\{env:|\{file:", "リソース名・接続先・デプロイ名は、雛形に書かない")
+        settings = json.loads(text)["providers"][MODEL_PROVIDER]["settings"]
+        self.assertEqual(settings["apiKey"], "ここに API キー", "雛形にキーを書かない")
+        self.assertRegex(settings["baseURL"], r"^https://[a-z.-]*example\.co\.jp/", "雛形の接続先は例の URL (会社の URL は書かない。公開のリポジトリ)")
+        self.assertNotRegex(text, r"(?i)password|secret|token|sk-[A-Za-z0-9]{10,}|\.azure\.com|\{file:")
+        # 例の URL と、スキーマの URL のほかに、接続先を書かない (会社の名前・ホスト名を、公開のリポジトリに出さない)
+        hosts = set(re.findall(r"https?://([^/\"]+)", text)) - {"opencode.ai"}
+        self.assertTrue(all(h.endswith("example.co.jp") for h in hosts), f"雛形に会社の接続先らしい URL があります: {hosts}")
         self.assertNotIn('"provider"', text)
 
     def test_モデルはAzureのGPT_5_4_miniで_画像を入力できる(self) -> None:
         sample = json.loads(read(ROOT / "sample_opencode.json"))
         self.assertEqual(sample["model"], f"{MODEL_PROVIDER}/{MODEL_ID}")
-        self.assertEqual(list(sample["providers"]), [MODEL_PROVIDER], "雛形に書くプロバイダーは、Azure だけ")
-        self.assertEqual(set(sample["providers"][MODEL_PROVIDER]), {"models"}, "プロバイダーには、モデルの定義だけを書く (接続先は環境変数)")
-        model = sample["providers"][MODEL_PROVIDER]["models"][MODEL_ID]
-        # 画像と PDF を入力できる前提 (AGENTS.md とスキルが、read で画像を見る手順を書いている)
-        self.assertEqual(model["capabilities"]["input"], ["text", "image", "pdf"])
+        self.assertEqual(sample["small_model"], sample["model"], "題名づけも会社のモデルで (書かないと、会社に無いモデルへ送ってエラーになる)")
+        self.assertEqual(list(sample["providers"]), [MODEL_PROVIDER], "雛形に書く接続先は、会社の 1 つだけ")
+        provider = sample["providers"][MODEL_PROVIDER]
+        self.assertEqual(list(provider["models"]), [MODEL_ID], "モデルは 1 つだけ (一覧に会社に無いモデルを出さない)")
+        # 会社の URL は …/deployments/<デプロイ名>/chat/completions?api-version=2025-02-01-preview。/responses は使えない
+        self.assertEqual(provider["package"], "@opencode/ai/providers/azure/chat")
+        self.assertIs(provider["settings"]["useDeploymentBasedUrls"], True)
+        self.assertEqual(provider["settings"]["apiVersion"], "2025-02-01-preview")
+        self.assertTrue(provider["settings"]["baseURL"].endswith("/apikey/openai"), "baseURL は /deployments/ の前まで")
+        model = provider["models"][MODEL_ID]
+        self.assertEqual(model["modelID"], "gpt-5.4-mini-002", "会社のデプロイ名")
+        # 2025-02-01-preview の仕様に prompt_cache_key が無い (送ると 400 になりうる)
+        self.assertIs(model["compatibility"]["supportsPromptCacheKey"], False)
+        # 道具を使い、画像を入力できる。PDF (file の部品) は 2025-02-01-preview の仕様に無いので外す (doc-convert で文字にして読む)
+        self.assertIs(model["capabilities"]["tools"], True)
+        self.assertEqual(model["capabilities"]["input"], ["text", "image"])
         # limit は必ず書く (省略すると、カタログに無いモデルは 20 万・3.2 万と仮定される)。値は models.dev の azure/gpt-5.4-mini (2026-11-16 に確認)
         self.assertEqual(model["limit"], {"context": 400000, "input": 272000, "output": 128000})
         self.assertIn(model["settings"]["reasoningEffort"], {"low", "medium", "high"})
@@ -285,6 +305,8 @@ class ConfigTests(unittest.TestCase):
         self.assertRegex(read(ROOT / "AGENTS.md"), r"画像.{0,40}`read` で開いて見られる")
         for path in (ROOT / "AGENTS.md", *agent_files(), *[d / "SKILL.md" for d in skill_dirs() if d.name not in VENDORED_SKILLS], *command_files()):
             self.assertNotRegex(read(path), r"画像(を|は|として)見られない|画像を見なくても", f"{path.relative_to(ROOT)}: 画像を見られない前提の文が残っています")
+            # 2026-12-04: PDF は入力に無い (2025-02-01-preview に file の部品が無い)。PDF を read で開く手順を残さない
+            self.assertNotRegex(read(path), r"画像と PDF は、`read`|PDF[^。\n]{0,40}`read` で開いて見", f"{path.relative_to(ROOT)}: PDF を read で開く手順が残っています (doc-convert で読む)")
 
     def test_会社ごとの設定はリポジトリに入れない(self) -> None:
         # 置いてあってよい (会社の PC と、リンクで試す Mac では、ここに置く) が、Git の管理には入れない

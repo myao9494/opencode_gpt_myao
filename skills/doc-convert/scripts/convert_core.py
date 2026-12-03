@@ -761,7 +761,7 @@ def convert_pdf(path: Path, options: Options) -> Result:
     if failed:
         notes.append(f"読み取りに失敗したページ: {_compact(failed)}")
     if empty:
-        notes.append(f"文字がほとんど取れなかったページ: {_compact(empty)} (スキャンした画像の PDF の可能性。OCR は未対応です)")
+        notes.append(f"文字がほとんど取れなかったページ: {_compact(empty)} (スキャンした画像の PDF の可能性。OCR は未対応です。images --pages {_compact(empty, 200).replace(' ', '')} で画像として取り出し、read で見る)")
     if radicals:
         notes.append(f"PDF の部首の文字 {radicals} 個 (「⼊」「⽬」など、見た目が同じ別の文字) を、普通の漢字に直しました")
     notes.append("PDF は、レイアウトによって文字の順序が崩れたり、表が文章になったりします")

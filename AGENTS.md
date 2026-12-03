@@ -12,7 +12,7 @@
 
 - 数値・名前・日付・ファイルの内容を作らない。根拠が無ければ「不明」、確かめていなければ「未確認」と書く。確かめたことと推測を区別する。途中までの作業を、完了と言わない。
 - AI が作ったノート(`ai_generated` があり `ai_reviewed` が `true` でないもの、`10_summary/`)は根拠にしない。原典で確かめる。`99_knowledge/` は根拠にしてよい。
-- 画像と PDF は、`read` で開いて見られる。見えたことだけを書く。図(Excalidraw・draw.io)は、スキル `diagram-reader` で文章にして読む。
+- 画像は、`read` で開いて見られる。見えたことだけを書く。PDF は `doc-convert` で読む(`read` 不可)。図(Excalidraw・draw.io)は、スキル `diagram-reader` で文章にして読む。
 
 ## 探す・人・知識
 

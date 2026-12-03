@@ -1,18 +1,33 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "azure/gpt-5.4-mini",
+  "model": "company/gpt-5.4-mini",
+  "small_model": "company/gpt-5.4-mini",
   "update": "disable",
   "share": "disabled",
   "instructions": ["~/.config/opencode/memory/*.md"],
   "experimental": {"todo": true},
   "compaction": {"buffer": "60%"},
   "tool_output": {"max_lines": 1000, "max_bytes": 30720},
+  "policies": [
+    {"action": "provider.use", "resource": "*", "effect": "deny"},
+    {"action": "provider.use", "resource": "company", "effect": "allow"}
+  ],
   "providers": {
-    "azure": {
+    "company": {
+      "name": "社内 Azure",
+      "package": "@opencode/ai/providers/azure/chat",
+      "settings": {
+        "baseURL": "https://gateway.example.co.jp/your-path/apikey/openai",
+        "useDeploymentBasedUrls": true,
+        "apiVersion": "2025-02-01-preview",
+        "apiKey": "ここに API キー"
+      },
       "models": {
         "gpt-5.4-mini": {
+          "modelID": "gpt-5.4-mini-002",
+          "compatibility": {"supportsPromptCacheKey": false},
           "settings": {"reasoningEffort": "low"},
-          "capabilities": {"input": ["text", "image", "pdf"]},
+          "capabilities": {"tools": true, "input": ["text", "image"]},
           "limit": {"context": 400000, "input": 272000, "output": 128000}
         }
       }

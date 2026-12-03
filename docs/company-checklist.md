@@ -8,8 +8,8 @@
 |---|---|---|
 | [ ] OpenCode のバージョンを記録する(CLI と Desktop) | 同じバージョン | 片方だけ更新しない([operations.md](operations.md) の 4) |
 | [ ] Azure の**デプロイ名・モデルとそのバージョン・リージョン**を記録する(このハーネスは GPT-5.4 mini を想定している)。記録: ______ | 想定どおり | 違うモデルなら、`sample_opencode.json` の `model` と `providers` を直し、[operations.md](operations.md) の 5.2 の測定をもう一度行う |
-| [ ] 環境変数 `AZURE_RESOURCE_NAME`・`AZURE_API_KEY` を設定し、OpenCode を起動し直して、`opencode models` を実行する | `azure/gpt-5.4-mini` が出る | 出ないときは、デプロイ名を確かめ、`opencode.json` に `modelID` を足す([クイックスタート.md](../クイックスタート.md) の 3) |
-| [ ] 「こんにちは」と送る | 返答が返る | 「Azure resource name is missing」は環境変数。401 はキー。404 はデプロイ名。証明書のエラーは、クイックスタートの 5(プロキシと証明書) |
+| [ ] `opencode.json` の `baseURL`・`apiKey` を書き換え、OpenCode を起動し直して、`opencode models` を実行する | `company/gpt-5.4-mini` だけが出る | 出ないときは、`opencode debug config` で設定が読まれたかを見る([クイックスタート.md](../クイックスタート.md) の 3) |
+| [ ] 「こんにちは」と送る | 返答が返る | 401 はキー(見出しが `Ocp-Apim-Subscription-Key` のこともある)。404 は `baseURL` か `modelID`。400 の `Unrecognized request argument` は api-version。証明書・プロキシは、クイックスタートの 5.1 の表 |
 | [ ] Azure のデプロイの**分あたりの上限(TPM)**を記録する。記録: ______ | 分かる | 長い作業が 429 で止まるときは、割り当てを増やす |
 | [ ] 会社側の `opencode.json` の、モデルの定義に **`limit`(`context`・`input`・`output`)と `capabilities.input`(`image` を含む)が書かれている** | 書かれている(雛形のまま) | [operations.md](operations.md) の 5.4 |
 | [ ] **画像の入力:** 作業フォルダに PNG を 1 つ置き、「この画像に何が写っているか説明して」と送る | `read` で開き、実物と合った説明になる | 「画像は見られない」と答えるときは、`capabilities.input` と、Azure のデプロイが画像の入力を許しているかを確かめる |

@@ -3,6 +3,7 @@
   convert : Markdown に変換して、.handoff/converted/ に保存する。画面には、保存先と目次だけを出す
             メールは --attachments で、添付を .handoff/converted/<元の名前>_添付/ に取り出す
   info    : 変換せずに、構成 (ページ数・シート名・スライド数・メールの件名と添付) だけを調べる
+  images  : PDF のページに入っている画像 (スキャンしたページ) を、.handoff/converted/<元の名前>_画像/ に取り出す (read で見るため)
   links   : Obsidian のノートが埋め込む・リンクする文書 (Office・PDF・メール)・図・画像の場所と、Web のリンクを調べる
   check   : 設定と、PDF に必要な pypdf の確認
 
@@ -23,6 +24,7 @@ from typing import TextIO
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import convert_core as core  # noqa: E402
+import pdf_images  # noqa: E402
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 OUT_SUBDIR = Path(".handoff") / "converted"
@@ -174,6 +176,56 @@ def cmd_info(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextIO)
     for line in core.inspect_file(source):
         out.write(line + "\n")
     return 0
+
+
+IMAGES_MAX_PAGES = 50
+READ_LIMIT_BYTES = 20 * 1024 * 1024  # read がモデルに渡せる画像の大きさ (公式の tools ページ)
+
+
+def new_directory(base: Path) -> Path:
+    directory, number = base, 2
+    while directory.exists():
+        directory = base.with_name(f"{base.name}_{number}")
+        number += 1
+    directory.mkdir(parents=True)
+    return directory
+
+
+def cmd_images(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextIO) -> int:
+    source = check_input(args.file, cwd, roots)
+    if source.suffix.lower() != ".pdf":
+        raise core.ConvertError("images は PDF だけです (画像のファイルは、そのまま read で見る)")
+    reader = core._open_pdf(source)
+    total = len(reader.pages)
+    pages = core.parse_page_spec(args.pages, total) if args.pages else list(range(1, total + 1))
+    if len(pages) > IMAGES_MAX_PAGES:
+        out.write(f"注意: {len(pages)} ページのうち、先頭の {IMAGES_MAX_PAGES} ページだけを調べます (続きは --pages {pages[IMAGES_MAX_PAGES]}-{pages[-1]} など)\n")
+        pages = pages[:IMAGES_MAX_PAGES]
+    result = pdf_images.extract(reader, pages)
+    status = 0
+    if result.images:
+        directory = new_directory(cwd / OUT_SUBDIR / (safe_name(source.name) + "_画像"))
+        counts: dict[int, int] = {}
+        out.write(f"画像を取り出しました ({len(result.images)} 枚。1 枚ずつ read で開いて見る。見えたことだけを書く):\n")
+        for image in result.images:
+            counts[image.page] = counts.get(image.page, 0) + 1
+            target = directory / f"p{image.page:03d}_{counts[image.page]}.{image.ext}"
+            target.write_bytes(image.data)
+            size = f"{len(image.data) / 1024:,.0f} KB" if len(image.data) >= 1024 else f"{len(image.data)} バイト"
+            warn = " (20 MiB を超えるので read で開けない)" if len(image.data) > READ_LIMIT_BYTES else ""
+            out.write(f"  ページ {image.page}: {target.relative_to(cwd).as_posix()} ({image.width}×{image.height}、{image.kind}、{size}){warn}\n")
+    else:
+        out.write("取り出せる画像はありませんでした\n")
+        status = 4
+    if result.no_image_pages:
+        out.write(f"画像の無いページ: {core._compact(result.no_image_pages)} (文字や線で描かれたページ。文字は convert で読む。線で描かれた図は取り出せない)\n")
+    if result.skipped_small:
+        out.write(f"小さな画像 {result.skipped_small} 枚 (ロゴ・飾りなど) は飛ばしました\n")
+    for page, reason in result.unsupported:
+        out.write(f"取り出せなかった: ページ {page}: {reason}\n")
+    if result.unsupported:
+        out.write("取り出せなかったページは「未確認」とし、要るなら、そのページを画像 (PNG など) にしてもらうよう人に頼む\n")
+    return status
 
 
 LINK_WIKI = re.compile(r"!?\[\[([^\]|#^]+?)(?:[#^][^\]|]*)?(?:\|[^\]]*)?\]\]")
@@ -422,6 +474,9 @@ def build_parser() -> argparse.ArgumentParser:
     convert.add_argument("--attachments", action="store_true", help="メール: 添付を .handoff/converted/<元の名前>_添付/ に取り出す")
     info = sub.add_parser("info", help="構成 (ページ数・シート名・スライド数・メールの件名と添付) だけを調べる")
     info.add_argument("file")
+    images = sub.add_parser("images", help="PDF のページの画像 (スキャンしたページ) を .handoff/converted/<元の名前>_画像/ に取り出す")
+    images.add_argument("file")
+    images.add_argument("--pages", help="調べるページ (例: 3-5,8。既定は全部、最大 50 ページ)")
     links = sub.add_parser("links", help="ノートが埋め込む・リンクする文書・図・画像の場所を調べる")
     links.add_argument("note")
     sub.add_parser("check", help="設定と pypdf の確認")
@@ -445,6 +500,8 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
             return cmd_convert(args, work, roots, out)
         if args.command == "info":
             return cmd_info(args, work, roots, out)
+        if args.command == "images":
+            return cmd_images(args, work, roots, out)
         if args.command == "links":
             return cmd_links(args, work, roots, out)
         return cmd_check(work, roots, out)

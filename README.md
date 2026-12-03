@@ -135,7 +135,7 @@
 |---|---|
 | OS | 64bit Windows。ソフトの持ち込みは、セキュアウェブ経由のダウンロードのみ |
 | ネットワーク | **インターネット検索は使えない前提**(共通 `AGENTS.md`)。社内の Web ページは認証が要るものが多いので、`browser`(Edge)で読む。`pip install` は使える(スキル `python-coding`)。`npm` など `pip` 以外の導入は、会社の決まりで禁止。権限の雛形は、これらを止めていない(使い勝手を優先。守るのは指示の側)。モデルは、Azure のリソース(`https://<リソース名>.openai.azure.com`)につなぐ。プロキシや証明書の設定が要るときは [クイックスタート.md](クイックスタート.md) の 5 |
-| LLM(想定モデル) | **Azure の GPT-5.4 mini**(OpenAI の公開モデルを、会社の Azure のリソースにデプロイしたもの)。**画像と PDF を入力できる**。コンテキスト 40 万トークン(入力 27.2 万・出力 12.8 万。models.dev の `azure/gpt-5.4-mini`、2026-11-16 に確認)。API キーで直接つなぐ。詳しくは下の「想定モデルについて」 |
+| LLM(想定モデル) | **Azure の GPT-5.4 mini**(OpenAI の公開モデルを、会社の Azure のリソースにデプロイしたもの)。**画像を入力できる**(PDF は `doc-convert` で文字にして読む)。コンテキスト 40 万トークン(入力 27.2 万・出力 12.8 万。models.dev の `azure/gpt-5.4-mini`、2026-11-16 に確認)。会社の社内ゲートウェイを通し、API キーでつなぐ(2026-12-04)。詳しくは下の「想定モデルについて」 |
 | Python | 使える(PATH が通っている)。`pip install` も使える(接続先は PyPI に直接。ミラーにするよう勧められているが、まだ) |
 | Node.js | 最新版が入っている。ただし `npm install` / `npx` でパッケージを取得できない |
 | Outlook | クラシック版(Windows だけ)。メール本文や資料は、モデルの入力として Azure のリソースへ送られる |
@@ -149,11 +149,11 @@ OpenCode v2.2.6 に同梱のカタログと models.dev(2026-11-16 に確認)、O
 
 | 分かったこと | このハーネスでの扱い |
 |---|---|
-| カタログに `azure/gpt-5.4-mini` がある。入力は、文字・**画像・PDF**。ツール呼び出しに対応 | `sample_opencode.json` の `model` を `azure/gpt-5.4-mini` にし、`capabilities.input` に `image`・`pdf` を明示した。共通 `AGENTS.md` とスキルは、**画像と PDF を `read` で開いて見る**前提(`read` は、PNG・JPEG・GIF・WebP・PDF を 20 MiB までモデルに渡す。公式の tools ページ) |
+| 会社の URL は `…/deployments/<デプロイ名>/chat/completions?api-version=2025-02-01-preview`。この api-version は `prompt_cache_key` と PDF の部品(`file`)を受け付けない | `sample_opencode.json` に自前の接続先 `company`(Azure の chat の部品)を置き、モデル `company/gpt-5.4-mini` を 1 つだけ定義した。`policies` で接続先を `company` だけにした(2026-12-04)。`capabilities.input` は `text`・`image`。共通 `AGENTS.md` とスキルは、**画像と PDF を `read` で開いて見る**前提(`read` は、PNG・JPEG・GIF・WebP・PDF を 20 MiB までモデルに渡す。公式の tools ページ) |
 | コンテキスト 40 万(入力 27.2 万、出力 12.8 万) | `limit` を明示した。窓は元のハーネス(約 13 万)の 2 倍以上だが、**小さいモデルは、長い会話で質が落ちやすい**ので、子セッションへの隔離、`.handoff/`、変換して部分的に読む設計は、そのまま残した |
 | 思考の深さ(effort)は `none`・`low`・`medium`・`high`・`xhigh`。OpenCode では、モデル名の後ろに `#high` などを付けて選ぶ(variant) | 既定を `medium` に固定した(`settings.reasoningEffort`。指定しないときの既定が何になるかを、API に任せないため)。難しい作業だけ、`/models` で `high` を選ぶ。**設定のルートの `model` は variant を覚えない**(公式の models ページ)ので、`#high` は雛形に書いていない |
 | Azure は、デプロイを通してだけモデルを出す。OpenCode は、リソースのデプロイの一覧を読み、デプロイ名をモデルの ID にする。モデルと同じ名前のデプロイは、カタログの ID のまま(公式の providers ページ) | **デプロイ名が `gpt-5.4-mini` なら、そのまま動く。** 違う名前のときは、会社側の `opencode.json` に `"modelID": "<デプロイ名>"` を 1 行足す([クイックスタート.md](クイックスタート.md) の 3)。デプロイ名は、リポジトリに入れない |
-| 接続は、リソース名と API キー。環境変数 `AZURE_RESOURCE_NAME` と `AZURE_API_KEY` で渡せる | **キーもリソース名も、設定ファイルに書かない**(整合性テストが、雛形に無いことを検査する)。OS のユーザーの環境変数に置く |
+| 接続は、社内ゲートウェイの URL と API キー | 雛形には例の URL と「ここに API キー」だけを書き、コピーした `opencode.json`(Git に入らない)で書き換える。キーを環境変数に置くときは `{env:AZURE_API_KEY}`(整合性テストが、雛形に会社の URL とキーが無いことを検査する) |
 | 画像は、既定で 2000×2000 ピクセル・Base64 で 5 MiB までに縮小されてから送られる(公式の attachments ページ) | 既定のまま。細かい文字の図面は、縮小で読めなくなることがある。読めないときは、未確認と書く規則にしてある |
 
 **モデルに合わせた指示の調整は、最小限にした。** 直したのは、事実が変わったところ(画像を見られる、PDF を開ける、窓の大きさ)だけ。規則は、実際の失敗に基づいて足す方針([docs/operations.md](docs/operations.md) の 5.1)なので、GPT-5.4 mini で試して、失敗を見てから直す。モデルを変えたときは、同じ依頼でもう一度測る([docs/operations.md](docs/operations.md) の 5.2)。
@@ -281,7 +281,7 @@ Set-Location $cfg
 - **置き場所:** 実際のフォルダ `~/.config/opencode` を作り、中に**部品ごとのリンク**を置く(`AGENTS.md`、`agents`、`commands`、`skills`、`templates` を、このリポジトリへ)。**リポジトリ全体を `~/.config/opencode` にリンクしない。** OpenCode が自動生成するファイルや、会社ごとの `opencode.json` が、リポジトリに混ざるため(整合性テストが、`opencode.json` がリポジトリにないことを検査する)。`opencode.json` は、リンクではなく、`~/.config/opencode/` に置く実ファイル。
 - **確認の方法(V2.2.6 で動作を確認):** `opencode debug config`(設定の読み込み元と内容)、`opencode debug agents`(認識されたエージェントと、マージ後の権限)、`opencode debug paths`(データ・設定・ログの場所)、`opencode auth list`(認証の状態)。**自作のエージェント(当時 7 つ、いまは 5 つ)すべてが、V2 のサブエージェントとして認識され、`steps` と `run.sh` の許可パターンも読まれた。** スキルとコマンドの認識(呼び出し)は、実際に使って確かめる。
 - **認証(Claude):** **Claude のサブスクリプション(Pro/Max)でのログインは、使わない。** Anthropic の規約が、サブスクリプションの OAuth トークンをサードパーティのツールで使うことを許可していない(2026-02 の更新。検索で確認: [The Register](https://www.theregister.com/software/2026/02/20/anthropic-clarifies-ban-on-third-party-tool-access-to-claude/5014546) ほか)。OpenCode の公式ドキュメントにも、Anthropic のサブスクリプションでのログインの記載はない。Claude を使うなら、**Anthropic の API キー**(従量課金)を使う。`opencode auth login anthropic --method key`(対話式。キーは自分で入力する。リポジトリや設定ファイルには書かない)。モデルは `provider/model` の形(例: `anthropic/claude-sonnet-5-5`)で、`opencode.json` の `model` に書く。
-- **モデルの既定は `azure/gpt-5.4-mini`。** Azure のリソース名とキーを渡すと使える([クイックスタート.md](クイックスタート.md) の 5)。ほかのプロバイダーや、OpenCode の無料のモデル(`opencode/…-free`。送った内容が保持され、学習に使われる可能性がある。公式の記載)も、`/models` で選べる(止めていない)。
+- **モデルは `company/gpt-5.4-mini` だけ。** `opencode.json` の `baseURL` と `apiKey` を書くと使える([クイックスタート.md](クイックスタート.md) の 3)。雛形の `policies` で、ほかのプロバイダーと OpenCode の無料のモデル(`opencode/…-free`。送った内容が保持され、学習に使われる可能性がある。公式の記載)は止めてある(2026-12-04)。
 - **Google の AI Pro などのサブスクリプションでのログインも、使わない。** OpenCode のプラグインでログインして、有料契約者のアカウントが停止された報告がある([Google AI Developers Forum](https://discuss.ai.google.dev/t/paid-pro-subscriber-banned-instantly-for-testing-opencode-oauth/124403) ほか。Google の規約の原文は未確認)。Gemini を使うなら、AI Studio の API キー(無料枠あり)。ただし無料枠は、Google の製品改善に使われ、人が読む場合がある。制限の数値は、資料ごとに食い違うので、AI Studio の画面で確認する。
 - **`opencode.json`:** `sample_opencode.json` をコピーして、`~/.config/opencode/opencode.json` に置く(リポジトリには入れない)。`mcp` の項目は無い(MCP は使わない)。モデルの `limit` は、雛形に書いてある([docs/operations.md](docs/operations.md) の 5.4)。
 - **起動スクリプト:** Windows は `run.bat`、**Mac・Linux は `run.sh`**(引数は同じ。標準ライブラリだけ。ハーネスの `.venv/bin/python` があればそれを、なければ `python3` を使う)。各スキルの手順書は、両方を案内している。許可のパターンも、`run.bat` と `run.sh` の両方がある(`sample_opencode.json` と、`researcher`・`diagram` など、スクリプトを使う子)。実行権限(`chmod +x`)は付けてある。付いていなければ、`sh skills/<スキル>/run.sh …` でよい。
@@ -509,7 +509,7 @@ Set-Location $cfg
 ### 6.38 Azure の GPT-5.4 mini 版(2026-11-16)
 
 - **依頼:** 元のハーネスを参考に、Azure の GPT-5.4 mini 用の OpenCode の環境を作る。ビジョンは使える前提。Claude Code と同じくらいの使用感にする。**最初は「Azure 以外への外部通信をすべて遮断する」と決めて作ったが、同じ日に、利用者が方針を変えた:「ローカルで使うので、セキュリティは気にしなくてよい。使い勝手を優先する」。** 下は、変えた後の形。
-- **モデルの設定:** `sample_opencode.json` に、`model`(`azure/gpt-5.4-mini`)と、モデルの定義(`limit`、`capabilities.input`、`settings.reasoningEffort`)を入れた。元のハーネスは、プロバイダーの設定を雛形に入れなかった(社内の URL を書くため)。Azure は、**リソース名とキーを環境変数や `/connect` で渡せる**ので、雛形に入れても、固有の値が混ざらない。
+- **モデルの設定:** `sample_opencode.json` に、`model`(`azure/gpt-5.4-mini`。2026-12-04 に `company/gpt-5.4-mini` へ変えた)と、モデルの定義(`limit`、`capabilities.input`、`settings.reasoningEffort`)を入れた。元のハーネスは、プロバイダーの設定を雛形に入れなかった(社内の URL を書くため)。Azure は、**リソース名とキーを環境変数や `/connect` で渡せる**ので、雛形に入れても、固有の値が混ざらない。
 - **権限は、使い勝手を優先した。** メインは、読む・書く・スキル・Web の取得と検索・作業フォルダの外・シェルを、すべて確認なしにした。**拒否(`deny`)は 1 つも無い。** 確認(`ask`)は、取り返しのつかないシェルの操作だけ: 消す(`rm`・`del`・`rmdir`・`Remove-Item`・`find -delete`)、未コミットの変更を捨てる(`git reset --hard`・`clean`・`checkout --`・`restore`・`stash drop`)、履歴を書き換える(`rebase`・`--amend`・`filter-branch`)、`git push`(強制の push も、拒否ではなく確認)、ディスクの初期化。これは、安全のためではなく、**作業を失わないための確認**(6.24 の基準「Git で戻せるか」と同じ)。
 - **外したもの(元のハーネスにあった制限):** `webfetch`・`websearch` の拒否、`curl`・`wget`・`Invoke-WebRequest` などの拒否、`npm install`・`npx` の拒否、`.env`・秘密鍵の読み取りの確認、作業フォルダの外(`external_directory`)の確認、`ssh`・`scp`・`reg add`・`pip uninstall` などの確認。共通 `AGENTS.md` の「インターネットには直接接続できない」「`npm install` は実行しない」「`.env` は読まない」も、使える前提に直した。(その後、利用者の環境に合わせて、共通 `AGENTS.md` は「インターネット検索は使えない」「`npm` など `pip` 以外の導入は禁止」に戻した。`.env` は読んでよいまま)
 - **いったん足して、外したもの:** 上書きできない拒否(`policies`。プロバイダーを Azure だけにする、Web 検索と MCP を止める、拒否を `tool.use` で二重にする)。ローカルで使うので要らない、という判断。**あとで会社の PC など、制限が要る環境で使うときは、`policies` を足す**(書き方は [docs/operations.md](docs/operations.md) の 5.6)。
@@ -685,7 +685,7 @@ Set-Location $cfg
 - `/init-project`: 会社の Windows での動作。Mac の OpenCode v2.2.6 と無料モデルでは、コマンド → スキル → `run.sh` の `check`・`plan` が確認なしで動き、`apply` の前で承認待ちになることを確認した。`apply` の確認の画面(対話式)は未確認([docs/project-init.md](docs/project-init.md) の 7)。
 - `calc-check`・`doc-writing`: GPT-5.4 mini が、計算書の JSON と、節ごとの Markdown を、手順書どおりに書けるか。検算の例を、自分で作らずに原典から取るか(Mac の無料モデルでは、手順書どおりに書けた。CHANGELOG の 0.13.0)。
 - `browser-session`: 会社の Edge で、デバッグの口と専用のプロファイルで起動できるか(会社のポリシーで、リモートデバッグが禁止されていないか)。社内のサイトのログイン(シングルサインオン)が、専用のプロファイルで通るか。
-- **想定モデル(Azure の GPT-5.4 mini)について、実際の Azure のリソースでは、何も確かめていない。** 確かめること: ① リソース名とキーで、応答が返るか。デプロイ名が違うときに、`modelID` の 1 行で動くか。② **画像と PDF の入力**(`read` で開いた PNG・PDF の中身を、正しく説明できるか。デプロイで、画像の入力が許されているか)。③ `settings.reasoningEffort` が受け付けられるか(エラーになるなら、その行を消す)。④ `experimental.todo` の `todowrite` が出るか。⑤ `websearch` が、検索のプロバイダーのキーなしで動くか(公式には、Exa と TinyFish はキーなしで動くとある。動かなければ、`/connect` で検索のサービスをつなぐ)。⑥ Azure のコンテンツ フィルターで、業務の文章が止められないか。⑦ 分あたりのトークンの上限(TPM)で、長い作業が止まらないか。⑧ 長い会話での質の低下の程度。
+- **想定モデル(Azure の GPT-5.4 mini)について、実際の Azure のリソースでは、何も確かめていない。** 確かめること: ① 社内ゲートウェイ(`baseURL` と `apiKey`)で、応答が返るか(2026-12-04 に、v2.2.6 のソースと偽のゲートウェイで、URL・キーの見出し・送る項目は確かめた)。② **画像の入力**(`read` で開いた PNG・PDF の中身を、正しく説明できるか。デプロイで、画像の入力が許されているか)。③ `settings.reasoningEffort` が受け付けられるか(エラーになるなら、その行を消す)。④ `experimental.todo` の `todowrite` が出るか。⑤ `websearch` が、検索のプロバイダーのキーなしで動くか(公式には、Exa と TinyFish はキーなしで動くとある。動かなければ、`/connect` で検索のサービスをつなぐ)。⑥ Azure のコンテンツ フィルターで、業務の文章が止められないか。⑦ 分あたりのトークンの上限(TPM)で、長い作業が止まらないか。⑧ 長い会話での質の低下の程度。
 - メール本文、Vault のノート、資料の画像、Web で読んだ内容は、モデルの入力として Azure のリソースへ送られる(止めていない。会社の情報を扱うときは、その Azure のリソースに渡してよいかを、自分で判断する)。
 
 ## 9. 開発

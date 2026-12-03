@@ -4,6 +4,39 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.3.1 (2026-12-04)
+
+**`sample_opencode.json` を、会社の社内ゲートウェイ(Azure の API Management)向けにした。モデルの一覧には、会社のモデル `company/gpt-5.4-mini` だけが出る。** 利用者の依頼「会社の URL でつなぐ。ほかのモデルは当然つながらないので、指定したモデルだけが表示されるように」。
+
+### 変えたもの
+
+- 接続先: 組み込みの `azure`(リソース名から `https://<リソース名>.openai.azure.com` を作る)をやめ、自前の接続先 `company`(部品は `@opencode/ai/providers/azure/chat`)にした。`settings` に `baseURL`(会社の URL の `/deployments/` より前。雛形は例の URL)、`useDeploymentBasedUrls: true`、`apiVersion: "2025-02-01-preview"`、`apiKey`(雛形は「ここに API キー」)。OpenCode は `<baseURL>/deployments/gpt-5.4-mini-002/chat/completions?api-version=2025-02-01-preview` に、キーを `api-key` の見出しで送る。
+- モデル: `modelID: "gpt-5.4-mini-002"`(会社のデプロイ名)。`compatibility.supportsPromptCacheKey: false`(2025-02-01-preview の仕様に `prompt_cache_key` が無い)。`capabilities.input` から `pdf` を外した(同じ版の仕様に PDF の部品 `file` が無い。PDF は `doc-convert` で文字にして読む)。`capabilities.tools: true`、`limit`(カタログに無いモデルなので必須)。
+- `small_model` を足した(無いと、題名づけが会社に無いモデル `gpt-6-luna` へ飛んでエラーになる)。
+- `policies` を足した: `provider.use` を全部止めてから `company` だけを許す。無料のモデル(`opencode/…`)など、ほかへは送らない。
+- `/connect` と `AZURE_RESOURCE_NAME` は使わなくなった。キーを環境変数に置くときは `"apiKey": "{env:AZURE_API_KEY}"`。
+- 文書: `クイックスタート.md`(前提、3、5.1 に症状の表、5.2、8、9、10)、`docs/company-checklist.md`、`README.md`、`docs/operations.md`。整合性テスト(`tests/test_harness.py`)を新しい形に合わせた。
+- PDF を `read` で開く手順をやめた(この設定では、PDF の `read` はモデルに「読めない」と返る): 共通 `AGENTS.md`(「PDF は `doc-convert` で読む(`read` 不可)」。上限を 2,240 文字に上げた)、`doc-convert` の手順書(図・スキャンのページは「未確認」とし、要るならページを画像にしてもらう)、`researcher`、`app-ecosystem`。整合性テストが、PDF を `read` で開く手順が残っていないことを検査する。
+- **`doc-convert` に `images` を足した(PDF のページの画像を取り出す)。** `run.bat images 資料.pdf --pages 3-5` で、ページに入っている画像を `.handoff/converted/<元の名前>_画像/p<ページ>_<番号>.jpg|png` に取り出し、`read` で見る。スキャンのページ・写真・図を見るため(PDF は `read` で渡せない)。新しい `scripts/pdf_images.py`(標準ライブラリと pypdf だけ。Pillow は使わない): JPEG はそのまま、白黒の FAX 形式(CCITT G4・G3 の 1D/2D)は自前で展開して PNG に、Flate・LZW・圧縮なし(グレー・RGB・CMYK・インデックス)は PNG に。Form の中の画像もたどる。JPEG 2000・JBIG2 は「取り出せなかった」と出す。小さな画像(48 画素未満。ロゴ)は飛ばす。`convert` の「文字がほとんど取れなかったページ」の注意に、`images --pages …` の案内を足した。手順書(`doc-convert`、`researcher`)は、人に画像を頼む前に `images` を使う形にした。
+  - CCITT の展開は、libtiff(`tiffcp`)で圧縮したデータ(幅 9〜3,000、G4・G3 1D・G3 2D・埋め草あり)と完全に一致することを確かめた。A4・300dpi の白黒 1 ページは、Mac で約 2 秒。テスト `skills/doc-convert/tests/test_pdf_images.py`(libtiff の本物の符号を埋め込んだ)。
+
+### 確かめたこと
+
+- OpenCode v2.2.6 の GitHub のソース(`anomalyco/opencode`): `packages/ai/src/providers/azure.ts` の `endpoint()`(`useDeploymentBasedUrls` で `${baseURL}/deployments/${modelID}`、`api-version` に `apiVersion`)と `auth()`(`api-key` の見出し)、`packages/core/src/model-resolver.ts`(`compatibility.supportsPromptCacheKey` が `prompt_cache_key` を止める)。
+- 手元の偽のゲートウェイ(2025-02-01-preview の仕様に無い項目を 400 で断る): あいさつ、道具の呼び出し(`read`)、画像、PDF の `read`(モデルに「読めない」と返り、送信は失敗しない)が通った。`opencode models` は `company/gpt-5.4-mini` だけ。許していない接続先のモデルは「Model unavailable」で止まり、送られない。
+- Microsoft の api-version の説明と Azure の仕様(`azure-rest-api-specs` の 2025-02-01-preview): `max_completion_tokens`・`reasoning_effort`・`stream_options`・`tools` は受け付ける。`prompt_cache_key` と `file` の部品は無い。
+
+### 会社で手で行うこと
+
+- `sample_opencode.json` を `opencode.json` にコピーし直し、`baseURL` と `apiKey` を書き換える(クイックスタートの 3)。`opencode models` に `company/gpt-5.4-mini` だけが出ることを確かめ、「こんにちは」と送る。
+- `/connect` で入れた Azure のキーと、環境変数 `AZURE_RESOURCE_NAME` は、もう使わない。
+
+### 未確認
+
+- 本物の社内ゲートウェイでの応答。キーの見出しが `api-key` でよいか(401 なら `Ocp-Apim-Subscription-Key`。クイックスタートの 5.1 の表)。
+- `/models` で variant(`low`・`high`)を選べるか。
+- `images`: 会社の複合機の PDF での動き(JBIG2 で白黒を保存する機種では、取り出せない)。Windows での速さ。
+
 ## 1.3.0 (2026-12-03)
 
 **スキル `doc-convert` で、Outlook のメール(`.msg`)・`.eml`・winmail.dat・RTF を読めるようにした。Obsidian のノートの埋め込み・リンクからもたどれる。** 利用者の依頼「Obsidian のノートに MSG・Excel・PowerPoint をよく貼っている。Office と同じように MSG を読めるようにし、Obsidian のファイルを読むスキルからもつながるように。リッチテキストも全部読める形で」。
