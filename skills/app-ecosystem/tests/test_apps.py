@@ -181,6 +181,9 @@ class LinksTests(AppsTestCase):
         self.assertIn(f"{self.apps['draw'].url}/?filepath={quoted}", out)
         folder = urllib.parse.quote(str(self.tmp / "図"), safe="")
         self.assertIn(f"{self.apps['search'].url}/?q=%E8%A6%8B%E7%A9%8D%20%E9%87%91%E9%A1%8D&full_path={folder}", out)
+        self.assertIn(f"ファイルマネージャー (このファイルを開く): {self.apps['files'].url}/?path={folder}&open_file={quoted}&open_mode=web", out)
+        _, out, _ = self.run_cli("links", "図")
+        self.assertNotIn("このファイルを開く", out)  # フォルダには出さない
         for app in self.apps.values():
             self.assertFalse(app.writes(), "links は何も書き込まない")
 

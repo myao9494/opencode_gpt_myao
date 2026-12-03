@@ -55,7 +55,7 @@
 
 | 名前 | 役割 | 使うもの |
 |---|---|---|
-| `researcher` | 資料を探し、大量のファイルや文書を読んで、問いに根拠つきで答える(探す → 読む → 答えるを 1 回で)。節約効果が最も大きい。Word・Excel・PowerPoint・PDF は変換して、図(Excalidraw・draw.io)は文章にして読む | `read`、`grep`、`glob`、スキル `doc-convert`、`diagram-reader`、`file-finder` |
+| `researcher` | 資料を探し、大量のファイルや文書を読んで、問いに根拠つきで答える(探す → 読む → 答えるを 1 回で)。節約効果が最も大きい。Word・Excel・PowerPoint・PDF・メールは変換して、図(Excalidraw・draw.io)は文章にして読む | `read`、`grep`、`glob`、スキル `doc-convert`、`diagram-reader`、`file-finder` |
 | `outlook` | Outlook のメール・予定・フォルダ。読み取り(受信と送信のキャッシュから)、返信の下書き、予定の作成、メールの整理(そのまま移動。`mail-undo` で戻せる) | スキル `outlook-mail` |
 | `browser` | ブラウザで社内の Web ページを読む | スキル `browser-session`(`run.bat` の実行だけ。送信を許す `--allow-submit` は使えない) |
 | `diagram` | Excalidraw の図(フロー図・スイムレーン・ツリー・マインドマップ)を、仕様から作り、読み戻して確かめる | スキル `excalidraw-diagram`、`diagram-reader` |
@@ -71,7 +71,8 @@
 | `skill-creator` | **スキルを作る・直す・試す**(Anthropic の [skill-creator](https://github.com/anthropics/skills)(Apache 2.0)の手順書を `references/upstream-SKILL.md` に同梱し、このハーネス向けに日本語で短く書き直した)。会話のやり方を拾う → 雛形(`init`。`--script` で `run.bat`・`run.sh`・`scripts/`・`tests/` も。同名は上書きしない)→ 説明文と本文 → 点検(`check`。名前、説明文の長さ、雛形の書き残し、指すファイル、`run.bat`・`run.sh` の形)→ 2〜3 の依頼で自分で試す → 直す。置き場所は、ハーネスでは `skills/`、ほかでは `.opencode/skills/`。元の、子での並行の試験・`claude -p` での説明文の最適化・ビューアーは使わない |
 | `outlook-mail` | Outlook の操作(スクリプト)。受信と送信のメールのキャッシュ(SQLite)。**送信と削除はできない** |
 | `file-finder` | ファイル検索と、見つけたテキストの読み取り(スクリプト)。**読み取り専用。対象は設定のフォルダだけ** |
-| `doc-convert` | Word・Excel・PowerPoint・PDF・CSV を Markdown に変換する(スクリプト)。**読み取り専用。書くのは `.handoff/converted/` だけ** |
+| `mojibake` | **文字化けを見つけて直す**(スクリプト。標準ライブラリだけ)。文字コードの推定と化けた行(`check`)、直した写し(`fix`。UTF-8・Excel 用の BOM つき・Shift-JIS)、化けた文字列の復元(`text`。UTF-8 を Shift-JIS で読んだ、Shift-JIS を欧文で読んだ、zip の cp437 など)、ファイル名(`names`。Mac の濁点など)、この PC の設定(`env`)。**読み取り専用。書くのは `.handoff/mojibake/` だけ** |
+| `doc-convert` | Word・Excel・PowerPoint・PDF・CSV・メール(`.msg` `.eml` winmail.dat)・RTF を Markdown に変換する(スクリプト)。Obsidian のノートが埋め込む・リンクする文書の場所も調べる(`links`)。**読み取り専用。書くのは `.handoff/converted/` だけ** |
 | `vault-notes` | Obsidian のノートの保存(今日のフォルダーに新規作成)と修正(バックアップ → 最小の変更 → **`mark-edit` で「AI が直した・未レビュー」の印**)。日付・時刻は `today` で取る。人のレビューが済んでいない AI のノートと、印の付け忘れの疑いの一覧(`unreviewed`)。**削除はしない。Vault の中だけに書く**。**会議のメモを議事録にする手順**(`/meeting-notes`。1.1.1 で `meeting-notes` を統合) |
 | `obsidian-cli` | **公式の Obsidian CLI**(`obsidian` コマンド。Obsidian 公式の obsidianmd/obsidian-skills の手順書を同梱し、ハーネスの決まりで日本語に書き直した)。ノートを開く、**整理(名前の変更・移動。ほかのノートのリンクが自動で直る)**、バックリンク・切れたリンク・タグ・タスクを調べる、プラグインのコマンドの実行。新規作成と本文の修正は `vault-notes`。削除はしない。1.1.1 で、Local REST API の `obsidian-run` から置き換えた |
 | `excalidraw-diagram` | Excalidraw の図を、**仕様から作る**(`build`。フロー図・スイムレーン・ツリー・マインドマップ)、点検する(`check`)。LLM は仕様だけを書き、座標・矢印・日本語の幅はスクリプトが計算する |
@@ -284,7 +285,7 @@ Set-Location $cfg
 - **Google の AI Pro などのサブスクリプションでのログインも、使わない。** OpenCode のプラグインでログインして、有料契約者のアカウントが停止された報告がある([Google AI Developers Forum](https://discuss.ai.google.dev/t/paid-pro-subscriber-banned-instantly-for-testing-opencode-oauth/124403) ほか。Google の規約の原文は未確認)。Gemini を使うなら、AI Studio の API キー(無料枠あり)。ただし無料枠は、Google の製品改善に使われ、人が読む場合がある。制限の数値は、資料ごとに食い違うので、AI Studio の画面で確認する。
 - **`opencode.json`:** `sample_opencode.json` をコピーして、`~/.config/opencode/opencode.json` に置く(リポジトリには入れない)。`mcp` の項目は無い(MCP は使わない)。モデルの `limit` は、雛形に書いてある([docs/operations.md](docs/operations.md) の 5.4)。
 - **起動スクリプト:** Windows は `run.bat`、**Mac・Linux は `run.sh`**(引数は同じ。標準ライブラリだけ。ハーネスの `.venv/bin/python` があればそれを、なければ `python3` を使う)。各スキルの手順書は、両方を案内している。許可のパターンも、`run.bat` と `run.sh` の両方がある(`sample_opencode.json` と、`researcher`・`diagram` など、スクリプトを使う子)。実行権限(`chmod +x`)は付けてある。付いていなければ、`sh skills/<スキル>/run.sh …` でよい。
-- **`run.sh` があるスキル(16 個):** `doc-convert`、`vault-notes`、`diagram-reader`、`excalidraw-diagram`、`project-init`、`handoff-clean`、`app-ecosystem`、`redmine`、`browser-session`、`calc-check`、`doc-writing`、`interview`、`people`、`yomiyasu`、`skill-creator`、`file-finder`(**Mac では全文検索の `content` だけ**。Everything の `names` は Windows 専用)。**`run.sh` が無いのは、Windows 専用の `outlook-mail`(COM)。** 整合性テストが、`run.sh` の形(ASCII、LF、`exec`、実行権限)、`run.bat` と同じスクリプトを呼ぶこと、許可パターンが `run.bat` と同じ効果であること、実際に動くこと(リンク経由も)を検査する。
+- **`run.sh` があるスキル(17 個):** `doc-convert`、`mojibake`、`vault-notes`、`diagram-reader`、`excalidraw-diagram`、`project-init`、`handoff-clean`、`app-ecosystem`、`redmine`、`browser-session`、`calc-check`、`doc-writing`、`interview`、`people`、`yomiyasu`、`skill-creator`、`file-finder`(**Mac では全文検索の `content` だけ**。Everything の `names` は Windows 専用)。**`run.sh` が無いのは、Windows 専用の `outlook-mail`(COM)。** 整合性テストが、`run.sh` の形(ASCII、LF、`exec`、実行権限)、`run.bat` と同じスクリプトを呼ぶこと、許可パターンが `run.bat` と同じ効果であること、実際に動くこと(リンク経由も)を検査する。
 - **Windows 前提の書き方:** スキル `python-coding` とテンプレート `templates/project/coding/AGENTS.md` の `.venv\Scripts\python` は、会社の環境(Windows)に合わせた書き方。Mac では `.venv/bin/python`(どちらにも、Mac の書き方を併記してある)。
 - **Mac では試せないもの:** Outlook(`outlook-mail`。COM は Windows 専用)、ファイル名の検索(`file-finder` の `names`。Everything は Windows 専用)、会社の Edge でのブラウザ操作(`browser-session`。Mac では Chrome で試せる)。**この 3 つは、会社の Windows でだけ確認する。** 全文検索(`file-finder` の `content`)は、Mac でも Local-fulltext-search で試せる(`skills/file-finder/config.local.json` を作る)。
 - **Mac で試せるもの:** 共通ルールと `CLAUDE.md` の読み込み、サブエージェントの分離(`researcher` など)、コマンド(`/summarize`、`/init-project` など)、`run.sh` のあるスキル。同じ Azure の GPT-5.4 mini につなげば、モデルは会社と同じになる(デプロイの設定や、コンテンツ フィルターの違いは残る)。

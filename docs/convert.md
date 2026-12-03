@@ -1,4 +1,4 @@
-# 文書の変換(Word / Excel / PowerPoint / PDF → Markdown)
+# 文書の変換(Word / Excel / PowerPoint / PDF / メール / RTF → Markdown)
 
 スキル `doc-convert` の設計と、会社での確認。使い方そのものは [skills/doc-convert/SKILL.md](../skills/doc-convert/SKILL.md)。
 
@@ -15,6 +15,7 @@ researcher ──(スキル doc-convert を読み込む)──▶ run.bat conver
                           scripts/convert_cli.py ─ 入力の検査(作業フォルダか roots の中か)
                                                     │
                           scripts/convert_core.py ─ 形式ごとの変換(標準ライブラリ。PDF だけ pypdf)
+                          scripts/convert_mail.py ─ メール(.msg .eml winmail.dat)と RTF(標準ライブラリ)
                                                     ▼
                           .handoff/converted/<元の名前>.md   ← 保存
                                                     │
@@ -35,14 +36,25 @@ researcher ──(スキル doc-convert を読み込む)──▶ run.bat conver
 | `.pptx` | 標準ライブラリ | スライド順に、題名、本文(箇条書きの階層)、表、グループ内の図形の文字、ノート。非表示のスライドは印をつける |
 | `.pdf` | `pypdf`(`requirements.lock` に固定) | ページごとの文字 |
 | `.csv` `.tsv` | 標準ライブラリ | 表。文字コードは UTF-8(BOM つき含む)→ Shift_JIS(cp932)の順に試す |
+| `.msg` `.oft` | 標準ライブラリ(複合ファイル [MS-CFB] と MAPI プロパティ [MS-OXMSG]) | 件名、差出人、宛先・CC・BCC、日時、本文、添付の一覧、添付のメール(入れ子、5 段まで)。本文は、テキスト → HTML(表は Markdown の表)→ 圧縮した RTF([MS-OXRTFCP] で展開。HTML から作られた RTF は [MS-OXRTFEX] で HTML に戻す)の順に、あるものから選ぶ |
+| `winmail.dat` | 標準ライブラリ([MS-OXTNEF]) | 件名、本文、添付。メールの添付に入っていれば、中の添付を展開する |
+| `.eml` | 標準ライブラリ(`email`) | `.msg` と同じ。ISO-2022-JP、規格外の生の Shift-JIS のヘッダー、`message/rfc822` の添付のメールも読む |
+| `.rtf` | 標準ライブラリ | 文字と表(Markdown の表)。ヘッダー・フッター・画像・フォント表などは読み飛ばす。Shift-JIS(2 バイト目が `\` などの文字のまま書かれるもの)と `\uN` を読む |
 
 - `pypdf` は、PDF にだけ要る。無くても、そのほかの形式は変換できる(`run.bat check` で分かる)。
 - Office の形式を標準ライブラリで読むのは、PyPI に直接つなぐ間は、依存を増やしたくないため。MarkItDown のような変換ツールは採用しなかった(依存が多くなる見込みで、会社での取得と固定の手間が増える。実際の依存の数は確認していない)。
-- 古い形式(`.doc` `.xls` `.ppt` `.rtf`)は未対応。Office で新しい形式に保存し直してもらう。Office の COM で変換する案もあるが、会社で試すまで入れない。
+- メールと RTF の読み方は、自宅の Vault のプラグイン(obsidian-sidebar-explorer-tag の `msgParser.ts`・`tnefParser.ts`)を移植した。Local-fulltext-search は `extract-msg` を使うが、依存が多く(`olefile`・`compressed-rtf`・`RTFDE`・`oletools` など)、RTF だけのメールに弱いので採らなかった。
+- 日本語の文字化け対策: コードページが無い、または 1252 と誤って書かれた 8 ビットの文字列は、CP932 で読めて日本語になるならそちらを採る。Unicode の文字列でも、1 バイトの文字コードで誤って読まれた形なら、元のバイト列に戻して読み直す(直る場合だけ)。
+- 検証: テストでは、標準ライブラリで組み立てた `.msg`・winmail.dat・圧縮した RTF を使う。組み立てたものは、dagnetz のプラグインが使う Node のライブラリ(`@kenjiuno/msgreader`・`@kenjiuno/decompressrtf`)でも同じ件名・本文・添付として読めることを確かめた(2026-12-03)。**会社の Outlook が保存した実物の `.msg` では、まだ確かめていない。**
+- 古い形式(`.doc` `.xls` `.ppt`)は未対応。Office で新しい形式に保存し直してもらう。Office の COM で変換する案もあるが、会社で試すまで入れない。
 
 ## 4. 変換されないもの
 
 画像・図・グラフ・SmartArt・テキストボックスの中の文章、Word のヘッダー・フッター・脚注・コメント、Excel のピボットテーブルの定義(表示されている値は入る)、計算結果が保存されていない数式(空欄)、スキャンした画像の PDF(OCR は未対応)。
+
+`links` は、ノートの Web のリンクも一覧にするが、中身は読まない(社内のページはログインが要るので、スキル `browser-session` で読む。ページは `open` → `text`、ファイルの URL は `download` で保存してから `convert`)。
+
+メールでは、添付ファイルの中身(`--attachments` で `.handoff/converted/<元の名前>_添付/` に取り出し、別に変換する)、本文の画像(本文に `[画像: 名前]` と出る)、OLE オブジェクトの添付、RTF の書式も変換しない。
 
 これらは、変換のたびに「注意:」として画面に出る。`doc-convert` のスキルは、返答の「未確認」に必ず反映するよう指示している。
 

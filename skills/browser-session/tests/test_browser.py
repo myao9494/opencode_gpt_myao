@@ -242,6 +242,40 @@ RESULT = """<!doctype html><html><head><meta charset="utf-8"><title>結果</titl
 <table><tr><th>品番</th><th>名前</th></tr><tr><td>B-16</td><td>ボルト M16</td></tr></table></body></html>"""
 
 
+XLSX_BYTES = b"PK\x03\x04 xlsx \x00\xff" * 50
+PDF_BYTES = b"%PDF-1.4\n% test\n" + bytes(range(256))
+
+
+class LoginSiteHandler(http.server.SimpleHTTPRequestHandler):
+    """/dl/ の下は、ログイン (Cookie) が無ければログインの画面へ飛ばす、社内のサイトの代わり。"""
+
+    def do_GET(self) -> None:  # noqa: N802
+        if not self.path.startswith("/dl/"):
+            return super().do_GET()
+        logged_in = "auth=ok" in (self.headers.get("Cookie") or "")
+        if self.path == "/dl/login":
+            return self._send(200, "text/html; charset=utf-8", "<p>ログインしました</p>".encode(), {"Set-Cookie": "auth=ok; Path=/"})
+        if self.path == "/dl/loginpage":
+            return self._send(200, "text/html; charset=utf-8", "<h1>ログイン</h1><input type=password>".encode())
+        if not logged_in:
+            return self._send(302, "text/plain", b"", {"Location": "/dl/loginpage"})
+        if self.path == "/dl/report":
+            return self._send(200, "application/octet-stream", XLSX_BYTES,
+                              {"Content-Disposition": "attachment; filename*=UTF-8''%E8%A6%8B%E7%A9%8D.xlsx"})
+        if self.path == "/dl/doc.pdf":
+            return self._send(200, "application/pdf", PDF_BYTES)
+        return self._send(404, "text/plain", b"")
+
+    def _send(self, status: int, ctype: str, body: bytes, headers: dict[str, str] | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+
 @unittest.skipUnless(chrome_path() and os.environ.get("BROWSER_SESSION_SKIP_REAL") != "1", "Chrome / Edge が無い")
 class RealBrowserTests(unittest.TestCase):
     """本物のブラウザ (画面なし) で、つなぎ直し・入力・検索・表の読み取り・止める仕組みを確かめる。"""
@@ -253,7 +287,7 @@ class RealBrowserTests(unittest.TestCase):
         (root / "site").mkdir()
         (root / "site" / "index.html").write_text(PAGE, encoding="utf-8")
         (root / "site" / "result.html").write_text(RESULT, encoding="utf-8")
-        handler = lambda *a, **k: http.server.SimpleHTTPRequestHandler(*a, directory=str(root / "site"), **k)  # noqa: E731
+        handler = lambda *a, **k: LoginSiteHandler(*a, directory=str(root / "site"), **k)  # noqa: E731
         http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
         cls.httpd = socketserver.TCPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
@@ -323,6 +357,45 @@ class RealBrowserTests(unittest.TestCase):
         self.assertFalse((self.work / "外.txt").exists())
         self.assertEqual(self.run_cli("close")[0], 0)
         self.assertEqual(self.run_cli("snapshot")[0], 2)
+
+
+class RealDownloadTests(RealBrowserTests):
+    """ログインしたままのダウンロード (download)。"""
+
+    def test_つなぎ直しても前の続きから動き_止める仕組みが働く(self) -> None:  # 親の試験は、ここでは繰り返さない
+        pass
+
+    def test_ログインの前は保存せず_ログインの後はCookieつきで保存する(self) -> None:
+        downloads = self.work / ".handoff" / "browser" / "downloads"
+        code, out, err = self.run_cli("download", f"{self.site}/dl/report")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("ログインの画面なら、人にブラウザでログインしてもらってから", err)
+        self.assertFalse(any(p.name != ".keep" for p in downloads.iterdir()) if downloads.exists() else False)
+        self.assertEqual(self.run_cli("snapshot")[0], 0)  # ログインの画面のタブが、作業中のタブとして残る
+        self.assertEqual(self.run_cli("open", f"{self.site}/dl/login")[0], 0)  # 人がログインした代わり
+        code, out, err = self.run_cli("download", f"{self.site}/dl/report")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("保存しました: .handoff/browser/downloads/見積.xlsx", out)
+        self.assertEqual((downloads / "見積.xlsx").read_bytes(), XLSX_BYTES)
+        code, out, err = self.run_cli("download", f"{self.site}/dl/doc.pdf")
+        self.assertEqual(code, 0, out + err)
+        saved = [p for p in downloads.iterdir() if p.suffix == ".pdf"]
+        self.assertEqual(len(saved), 1, out)
+        self.assertEqual(saved[0].read_bytes(), PDF_BYTES)
+        self.assertIn("doc-convert", out)
+        before = len(cli.page_targets(self.port))
+        third = self.run_cli("download", f"{self.site}/dl/report")
+        self.assertEqual(third[0], 0, third)
+        deadline = time.monotonic() + 5
+        while len(cli.page_targets(self.port)) != before and time.monotonic() < deadline:
+            time.sleep(0.2)  # 閉じたタブが一覧から消えるのは、少し後
+        self.assertEqual(len(cli.page_targets(self.port)), before)  # 保存に使ったタブは閉じる
+        self.assertEqual((downloads / "見積_2.xlsx").read_bytes(), XLSX_BYTES)  # 同じ名前は _2 (上書きしない)
+
+    def test_httpとhttps以外は保存しない(self) -> None:
+        code, _, err = self.run_cli("download", "file:///etc/passwd")
+        self.assertEqual(code, 2)
+        self.assertIn("http:// か https://", err)
 
 
 def has_playwright() -> bool:

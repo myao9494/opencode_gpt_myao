@@ -60,6 +60,7 @@
 | Outlook の予定の作成 / メールや予定を読むだけ | `outlook-mail` / `outlook` |
 | 計算・単位の換算 | `calc-check` |
 | Word・Excel・PDF を読む / ファイルを探す | `doc-convert` / `file-finder` |
+| 文字化け(CSV・ログ・コンソールの出力・ファイル名) | `mojibake` |
 | タスク・ガント | `app-ecosystem` |
 | Redmine のチケット | `redmine` |
 | 何を自動化するかが決まらない | `interview` |

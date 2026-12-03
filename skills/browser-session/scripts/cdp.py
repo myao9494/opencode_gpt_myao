@@ -178,6 +178,12 @@ class Cdp:
                 self.events.append(message)
                 del self.events[:-500]  # 古いイベントは捨てる
 
+    def send(self, method: str, **params: Any) -> int:
+        """応答を待たずに送る (応答が、こちらの操作の後でしか来ない呼び出しのため。例: 横取り中の Page.navigate)。"""
+        self.next_id += 1
+        self.ws.send(json.dumps({"id": self.next_id, "method": method, "params": params}))
+        return self.next_id
+
     def wait_event(self, method: str, timeout: float = 10.0) -> dict[str, Any] | None:
         """貯まったイベントか、これから来るイベントから、名前の一致するものを待つ (来なければ None)。"""
         for index, event in enumerate(self.events):

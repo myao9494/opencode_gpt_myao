@@ -36,7 +36,7 @@ TITLES = {"search": "全文検索", "gantt": "ガントチャート", "files": "
 DEFAULT_LINKS = {
     "search": {"home": "/", "search": "/?q={q}&search_all=1", "search_in": "/?q={q}&full_path={folder}"},
     "gantt": {"home": "/"},
-    "files": {"home": "/", "folder": "/?path={path}"},
+    "files": {"home": "/", "folder": "/?path={path}", "open": "/?path={folder}&open_file={path}&open_mode=web"},
     "diff": {"home": "/", "result": "/?result_id={result_id}", "markdown": "/?markdown_path={path}", "git": "/?git_path={path}"},
     "draw": {"home": "/", "open": "/?filepath={path}"},
 }

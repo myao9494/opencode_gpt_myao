@@ -104,6 +104,8 @@ def cmd_links(config: core.Config, raw: str, query: str | None, cwd: Path, out: 
 
     out.write("人がブラウザで開く URL (開くだけで、何も変えない):\n")
     line("ファイルマネージャー (フォルダ)", "files", "folder", path=str(path))
+    if path.is_file() or (not exists and path.suffix):
+        line("ファイルマネージャー (このファイルを開く)", "files", "open", folder=str(folder), path=str(path))
     if path.name.lower().endswith(DIAGRAM_SUFFIXES):
         line("Excalidraw (図を編集)", "draw", "open", path=str(path))
     if path.suffix.lower() == ".md" and not path.name.lower().endswith(".excalidraw.md"):

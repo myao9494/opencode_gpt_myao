@@ -46,6 +46,40 @@ KEYS = {
     "Home": ("Home", 36, ""), "End": ("End", 35, ""), "Delete": ("Delete", 46, ""), "Space": (" ", 32, " "),
 }
 
+MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
+
+
+def safe_filename(name: str) -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name).strip(" .")
+    return cleaned[:120] or "download"
+
+
+def filename_from_disposition(value: str) -> str:
+    """Content-Disposition の filename* (RFC 5987) か filename。"""
+    from urllib.parse import unquote
+    match = re.search(r"filename\*\s*=\s*([\w-]+)''([^;]+)", value, re.IGNORECASE)
+    if match:
+        try:
+            return unquote(match.group(2).strip().strip('"'), encoding=match.group(1))
+        except LookupError:
+            return unquote(match.group(2).strip().strip('"'))
+    match = re.search(r'filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;]+)', value, re.IGNORECASE)
+    return (match.group(1) or match.group(2)).strip() if match else ""
+
+
+def filename_from_url(url: str) -> str:
+    from urllib.parse import unquote, urlsplit
+    return unquote(urlsplit(url).path.rsplit("/", 1)[-1]) or "download"
+
+
+def unique_path(path: Path) -> Path:
+    candidate, number = path, 2
+    while candidate.exists():
+        candidate = path.with_name(f"{path.stem}_{number}{path.suffix}")
+        number += 1
+    return candidate
+
+
 # 要素を探す JS。selector か text (ボタン・リンク・ラベルなどの見える文字、aria-label、value) で探し、見えるものだけを返す
 FIND_JS = r"""
 (function(selector, text, nth, exact) {
@@ -194,6 +228,7 @@ class Page:
         self.allow_submit = allow_submit
         self._pw = None
         self._pw_page = None
+        self._browser: Cdp | None = None  # ダウンロードの設定は、この接続が開いている間だけ効く
         cdp.call("Page.enable")
         cdp.call("Runtime.enable")
         guard = f"({GUARD_JS})({'true' if allow_submit else 'false'})"
@@ -245,6 +280,9 @@ class Page:
             except Exception:  # noqa: BLE001 (切るときの失敗は無視する)
                 pass
             self._pw = self._pw_page = None
+        if self._browser is not None:
+            self._browser.close()
+            self._browser = None
         self._cdp.close()
 
     # --- 基本 ---------------------------------------------------------------
@@ -455,12 +493,66 @@ class Page:
         return path
 
     def allow_downloads(self, folder: str = "downloads") -> Path:
-        """これ以降のダウンロードを、.handoff/browser/<folder>/ に保存させる。"""
+        """これ以降のダウンロードを、.handoff/browser/<folder>/ に保存させる。
+
+        設定は、このスクリプト (run) が終わるまで効く (ブラウザは、設定した接続が切れると元に戻す)。
+        ダウンロードが終わるまで、スクリプトの中で待つ (ファイルの URL なら page.download(url) が待つ)。
+        """
         path = self._out(folder + "/.keep").parent
-        version = http_json(self.port, "/json/version")
-        browser = Cdp(version["webSocketDebuggerUrl"])
-        try:
-            browser.call("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(path))
-        finally:
-            browser.close()
+        if self._browser is None:
+            version = http_json(self.port, "/json/version")
+            self._browser = Cdp(version["webSocketDebuggerUrl"])
+        self._browser.call("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(path))
         return path
+
+    def download(self, url: str, timeout: float = 60.0) -> Path:
+        """ファイルの URL を、ブラウザのログイン (Cookie) のまま .handoff/browser/downloads/ に保存し、パスを返す。
+
+        普通にリンクを開くのと同じ移動をし、その応答を横取りして保存する (ブラウザのダウンロードの仕組みと PDF のビューアーを通らない。
+        同じサイトからの 2 回目以降も止められない)。ログインの画面 (HTML) が返ったら、保存せず、その画面を表示してエラーにする。
+        """
+        if not re.match(r"(?i)^https?://", url):
+            raise CdpError(f"保存できるのは http:// か https:// の URL だけです: {url}")
+        self._cdp.call("Fetch.enable", patterns=[{"urlPattern": "*", "resourceType": "Document", "requestStage": "Response"}])
+        try:
+            self._cdp.send("Page.navigate", url=url)
+            deadline = time.monotonic() + timeout
+            while True:
+                left = deadline - time.monotonic()
+                event = self._cdp.wait_event("Fetch.requestPaused", timeout=max(left, 0)) if left > 0 else None
+                if event is None:
+                    raise CdpError(f"{timeout:g} 秒待っても、応答がありません: {url}")
+                params = event["params"]
+                request_id = params["requestId"]
+                status = params.get("responseStatusCode")
+                headers = {h["name"].lower(): h["value"] for h in params.get("responseHeaders") or []}
+                if status is None or 300 <= status < 400:  # リダイレクト (ログインの画面へ、など) は、そのまま進める
+                    self._cdp.call("Fetch.continueRequest", requestId=request_id)
+                    continue
+                ctype = headers.get("content-type", "").split(";")[0].strip().lower()
+                if status >= 400:
+                    self._cdp.call("Fetch.continueRequest", requestId=request_id)
+                    raise CdpError(f"保存できませんでした: HTTP {status} ({url})")
+                if ctype in ("text/html", "application/xhtml+xml"):
+                    self._cdp.call("Fetch.continueRequest", requestId=request_id)
+                    self._cdp.call("Fetch.disable")
+                    try:
+                        self.wait_load(15)
+                    except CdpError:
+                        pass
+                    raise CdpError("ファイルではなく、ページ (HTML) が開きました。ログインの画面なら、人にブラウザでログインしてもらってから、もう一度保存する"
+                                   f" (いまのページ: {self.info()})")
+                body = self._cdp.call("Fetch.getResponseBody", requestId=request_id, timeout=timeout)
+                self._cdp.call("Fetch.failRequest", requestId=request_id, errorReason="Aborted")  # 画面には出さない
+                data = base64.b64decode(body["body"]) if body.get("base64Encoded") else body["body"].encode("utf-8")
+                if len(data) > MAX_DOWNLOAD_BYTES:
+                    raise CdpError(f"大きすぎます ({len(data):,} バイト): {url}")
+                name = filename_from_disposition(headers.get("content-disposition", "")) or filename_from_url(params["request"]["url"])
+                path = unique_path(self._out("downloads/" + safe_filename(name)))
+                path.write_bytes(data)
+                return path
+        finally:
+            try:
+                self._cdp.call("Fetch.disable")
+            except CdpError:
+                pass

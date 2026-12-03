@@ -24,6 +24,9 @@ permissions:
   - action: skill
     resource: "file-finder"
     effect: allow
+  - action: skill
+    resource: "mojibake"
+    effect: allow
   - action: shell
     resource: "*"
     effect: deny
@@ -46,6 +49,12 @@ permissions:
     resource: "*file-finder*run.sh*"
     effect: allow
   - action: shell
+    resource: "*mojibake*run.bat*"
+    effect: allow
+  - action: shell
+    resource: "*mojibake*run.sh*"
+    effect: allow
+  - action: shell
     resource: "*>*"
     effect: deny
 ---
@@ -58,7 +67,10 @@ permissions:
 2. 検索で候補を絞ってから読む。ファイルは、先頭や見出しを見て、必要なものだけ全体を読む。
    - **まず、スキル `file-finder` を読み込んで探す**(中身は `content`、名前は `names`。作業フォルダの外の資料も)。作業フォルダの中で、ファイル名や場所が分かっているものだけは、glob・grep で探してよい。見つけたテキストのファイル(`.md` `.txt` など)は、`file-finder` の `read` で読む(作業フォルダの外を `read` の道具で開くと、許可の確認で止まるため)。上位の数件を読んで、足りなければ語を変えて探し直す。
    - Word・Excel・PowerPoint(`.docx` `.xlsx` `.pptx` など)は、`read` で直接読めない。スキル `doc-convert` を読み込み、Markdown に変換してから読む。変換結果の目次を見て、必要な部分だけを読む。切り詰めた表など、変換の「注意」は、未確認として返答に書く。
+   - Outlook のメール(`.msg` `.eml` `winmail.dat`)と RTF も、`doc-convert` で変換して読む。メールの添付の中身が要るときは `convert --attachments` で取り出し、取り出したファイルを読む。
+   - Obsidian のノートに、Office・PDF・メールの埋め込み・リンク(`![[見積.xlsx]]`、`[[連絡.msg]]` など)があり、中身が問いに関わるときは、`doc-convert` の `links` で場所を調べてから `convert` で読む。`links` に出た Web のリンク(社内のページ)は、自分では開かない(ログインが要り、`browser-session` はメインと `browser` が使う)。問いに関わる URL を、返答の「未確認」に書く。`links` に「リンク切れ」が出たら、直さずに、返答の「未確認」に、ノート・行番号・リンクと「ノートを開く」の URL をそのまま書く(メインがユーザーに報告する)。
    - PDF も、まず `doc-convert` で変換して、目次から必要な部分だけを読む(長い PDF を丸ごと開くと、窓を使い切る)。変換で文字が取れないページ(スキャン)や、図・グラフ・写真が要点の短い PDF は、`read` で開いて見る。
+   - 読んだ文章が文字化けしている(`縺` `繧` `‚±` `â€` `�` など)ときは、スキル `mojibake` の `check`・`text` で戻せるかを試す。戻せないところは「文字化けのため未確認」と書く(推測で補わない)。
    - 画像(PNG・JPEG・GIF・WebP)は、`read` で開いて見る。見えたことだけを書き、読み取れない文字や数値は、未確認と書く。
    - 図(Excalidraw の `.excalidraw.md`、draw.io の `.drawio` `.drawio.svg`)は、画像ではなく、構造のデータ。スキル `diagram-reader` を読み込み、`describe` で文章にして読む(矢印のつながりを、正確に読める)。ノートに図の埋め込み(`![[名前.excalidraw]]`、`![[名前.drawio.svg]]`)があれば、`links` で場所を探してから読む。
 3. 見つけた事実ごとに、根拠を控える。通常のファイルは「パスと行」。変換したファイルは、**元のファイルのパス**と、シート名・スライド番号・ページ番号・見出し(変換後の行番号ではなく)。

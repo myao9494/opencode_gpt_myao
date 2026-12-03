@@ -28,6 +28,7 @@ description: Edge・Chrome を開いたまま同じタブにつなぎ直し、Py
    run.bat open https://intranet.example/parts
    ```
 
+   - **ファイルの URL(社内の `.xlsx` `.pdf` など)を保存するだけなら、スクリプトは要らない:** `run.bat download <URL>`。ログインしたまま(Cookie つきで)`.handoff/browser/downloads/` に保存し、パスを出す(同じ名前は `_2`)。新しいタブで行い、終わったら閉じる(作業中のタブは変えない)。HTML が返ったら(ログインの画面など)、保存せず、そのタブを作業中のタブとして残す → 人にログインしてもらい、もう一度 `download`。保存したファイルは、スキル `doc-convert` の `convert` で読む。
 4. **画面を調べてから、操作を書く。** `snapshot` で、入力欄・ボタン・リンク・表と、指定に使えるセレクタ(`→ #kw` など)を読む。足りなければ `text`。
 
    ```
@@ -69,7 +70,8 @@ description: Edge・Chrome を開いたまま同じタブにつなぎ直し、Py
 | `page.exists(selector=…, text=…)` | あるか(真偽) |
 | `page.js("式")` | ページの中で JavaScript を実行して値を返す(読み取りに使う) |
 | `page.save_json(data, "名前.json")` / `page.save_text(…)` / `page.screenshot("名前.png")` | `.handoff/browser/` に保存する |
-| `page.allow_downloads()` | ダウンロードを `.handoff/browser/downloads/` に保存させる |
+| `page.download(url)` | ファイルの URL を、ログインしたまま `.handoff/browser/downloads/` に保存して、パスを返す(HTML が返ったらエラー) |
+| `page.allow_downloads()` | ボタンを押して始まるダウンロードを `.handoff/browser/downloads/` に保存させる(効くのは、その `run` の間だけ。スクリプトの中で、ファイルができるまで待つ) |
 | `page.cdp("Domain.method", ...)` | DevTools Protocol を直接呼ぶ(ヘルパーに無いとき) |
 | `page.url` / `page.title` / `args` | いまの URL / 題名 / `run` の後ろに書いた引数 |
 
@@ -114,3 +116,4 @@ pw.frame_locator("#detail").get_by_role("link", name="図面").click()
 | 「Playwright が入っていません」 | `.venv` に `requirements.lock` を入れる(スキル `python-coding` の「仮想環境とパッケージ」)。入れられないときは、`page` の部品だけで書く |
 | 「止めました: …」(終了コード 4) | 取り消せない操作。依頼に書かれた操作なら `--allow-submit` で実行する。書かれていないなら、人に聞く |
 | 「このタブには、つなげません」 | そのタブで DevTools が開いている。閉じてもらう |
+| 「ファイルではなく、ページ (HTML) が開きました」(`download`) | ログインの画面か、ファイルでないページ。ログインなら人に頼んでから、もう一度。ページなら `open` → `text` で読む |

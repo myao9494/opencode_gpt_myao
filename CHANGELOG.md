@@ -4,6 +4,32 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.3.0 (2026-12-03)
+
+**スキル `doc-convert` で、Outlook のメール(`.msg`)・`.eml`・winmail.dat・RTF を読めるようにした。Obsidian のノートの埋め込み・リンクからもたどれる。** 利用者の依頼「Obsidian のノートに MSG・Excel・PowerPoint をよく貼っている。Office と同じように MSG を読めるようにし、Obsidian のファイルを読むスキルからもつながるように。リッチテキストも全部読める形で」。
+
+### 足したもの・変えたもの
+
+- `skills/doc-convert/scripts/convert_mail.py`(新規。標準ライブラリだけ): 複合ファイル(CFB)、MSG の MAPI プロパティ、圧縮した RTF の展開、HTML から作られた RTF の HTML への復元、RTF の文字と表、winmail.dat(TNEF)、`.eml`、HTML の本文 → Markdown(表・入れ子の表・結合セル・リンク・本文の画像の位置)、日本語の文字化けの復元。参考は自宅の Vault のプラグイン(`msgParser.ts`・`tnefParser.ts`)。
+- `convert` が `.msg` `.oft` `.eml` `winmail.dat` `.rtf` に対応(`.rtf` は、これまで「古い形式」として断っていた)。`--attachments` で、メールの添付を `.handoff/converted/<元の名前>_添付/` に取り出す。`info` でメールの件名・差出人・添付の一覧。
+- `links ノート.md`(新規): ノートの `![[…]]`・`[[…]]`・`[…](相対パス / file:///)` から、文書・図・画像・古い形式を分けて、Vault の中の場所を出す。**Web のリンク**(Markdown のリンク・`<URL>`・本文にそのまま書かれた URL。コードの中は除く)も「Web のページ」「Web の上のファイル」として出し、スキル `browser-session` で読むよう案内する(利用者の依頼「md 内のリンクも読む。認証が要るので Web のスキルを使う」)。
+- `file-finder` の `read`: `.msg` `.eml` `.oft` `.rtf` は `doc-convert` へ回す。読んだノートが文書を埋め込む・リンクしていれば、最後に「`doc-convert` の `links` で読む」案内を出す。Web のリンクがあれば、「`browser-session` で読む」案内を出す。
+- `links` が、リンク切れ(見つからないノート・添付・図・画像・CAD・相対パス・`file:///` の共有フォルダ)を行番号つきで「リンク切れ N 個」として出し、ノートをファイルマネージャーで開く URL(`/?path=<フォルダ>&open_file=<ノート>&open_mode=web`。場所は `app-ecosystem` の設定)も出す。手順書とテンプレートに「リンク切れは自分で直さず、答えの最後にユーザーへ報告する」を書いた(利用者の依頼「会社ではリンク切れがよく起きる。報告してくれれば自分で直す。ノートをファイルマネージャーで開けるリンクを付けて」)。
+- `app-ecosystem` の `links`: ファイルなら「ファイルマネージャー (このファイルを開く)」の URL も出す。
+- `browser-session` に `download <URL>`(と `page.download(url)`)を足した: ファイルの URL を、ログインしたまま(Cookie つきで)`.handoff/browser/downloads/` に保存する。移動の応答を CDP の Fetch で横取りして保存するので、ブラウザのダウンロードの仕組み(同じサイトからの 2 回目以降の自動ダウンロードを止める)と PDF のビューアーを通らない。HTML が返ったら(ログインの画面)、保存せずに、人にログインを頼む。
+- `browser-session` の `page.allow_downloads()` の不具合を直した: 設定した接続をすぐ閉じていたので、ブラウザが設定を元に戻し、ダウンロードが保存されなかった。`run` の間、接続を開いたままにする。
+- 手順書と文書: `skills/doc-convert/SKILL.md`、`skills/file-finder/SKILL.md`、`templates/obsidian/AGENTS.md`(表と「埋め込み・リンクされた文書」の節)、`agents/researcher.md`、`commands/convert-doc.md`・`summarize.md`、`README.md`、`docs/convert.md`、`docs/operations.md`。
+
+- **スキル `mojibake` を足した(文字化けを見つけて直す)。** 利用者の依頼「特に Windows では、いろいろ文字化けする可能性があるので、対策のスキルを」。標準ライブラリだけ。`check`(文字コード・改行の推定と、化けた行・見えない化けを行番号つきで)、`fix`(直した写しを `.handoff/mojibake/` に。UTF-8・Excel 用の BOM つき・Shift-JIS)、`text`(化けた文字列の復元: UTF-8 を Shift-JIS で読んだ、Shift-JIS・UTF-8 を欧文で読んだ(cp1252 に無いバイトの制御文字も)、zip の cp437、EUC-JP)、`names`(化けた・濁点の分かれた・Shift-JIS に無い文字・Windows で使えない名前。名前は変えない)、`env`(コンソールのコードページと Python の設定)。元のファイルは変えない。`researcher` にも使わせる。file-finder の `read` は、化けの目印があれば `mojibake` を案内する。説明文の合計の上限を 2,940 に上げた。
+- **doc-convert の PDF:** 部首の文字(「受⼊」の U+2F0A、「項⽬」の U+2F6C など、見た目は同じ別の文字)を、普通の漢字に直す。無料モデルの試験で、変換した「受⼊検査要領」がファイル名の「受入検査要領」と一致せず、モデルが変換結果を疑って PDF を画像にして見直していたため。
+- 自宅の Mac でも、ハーネスの `.venv` を作り、`requirements.lock` から `pypdf` だけを(ハッシュのまま)入れて、PDF の変換を確かめた(lock は Windows 用なので、`pywin32`・`greenlet` は Mac では入らない)。
+
+### 会社で手で行うこと
+
+- Vault の `AGENTS.md` を、`templates/obsidian/AGENTS.md` の「埋め込み・リンクされた文書」の節と、表の `doc-convert` の行に合わせて直す(テンプレートからのコピーなので、自動では変わらない)。
+- **Edge で `download` を確かめる:** 自宅では Chrome(画面なし)でだけ試した。会社の Edge で、ログインが要る社内のサイトの `.xlsx` か `.pdf` の URL を `run.bat download <URL>` で保存できるか、ログインの前は「ログインの画面なら…」と出るかを見る。
+- **実物の `.msg` で確かめる:** 会社の Outlook で保存した `.msg`(テキスト・HTML・RTF のメール、添付つき、転送のメールつき)を 2〜3 通、`run.bat convert <ファイル> --attachments` で変換し、件名・本文・表・添付が Outlook の表示と合うかを見る(自宅では、組み立てたファイルでしか確かめていない)。
+
 ## 1.2.0 (2026-12-02)
 
 **スキル `redmine` を足した(社内の Redmine を REST API で使う)。** 利用者の依頼「スキルと MCP のどちらがよいか」に、スキルを勧めた(MCP は使わない方針。道具の説明を毎回送らないので、トークンが少ない。npm が要らない。手順書で順番と守ることを書ける)。「GitHub の参考のいいとこ取りで」。

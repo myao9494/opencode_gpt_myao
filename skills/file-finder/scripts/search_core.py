@@ -395,9 +395,20 @@ def everything_search(config: Config, terms: str, folder: str | None = None, kin
 # ---------------------------------------------------------------------------
 
 READ_MAX_BYTES = 2_000_000
+GARBLED = re.compile("[縺繧繝].{0,3}[縺繧繝]|[‚ƒ][±²³´µ¶·¸¹º»¼½¾¿À-ÿ]{1}[‚ƒ]|â€|\ufffd|[\u2f00-\u2fd5]")  # 文字化けの目印 (UTF-8 を Shift-JIS で読んだ、Shift-JIS を欧文で読んだ、�、PDF の部首)
 READ_MAX_FILES = 5
-CONVERT_EXTS = {"docx", "docm", "xlsx", "xlsm", "pptx", "pptm", "pdf", "doc", "xls", "ppt"}
+CONVERT_EXTS = {"docx", "docm", "xlsx", "xlsm", "pptx", "pptm", "pdf", "doc", "xls", "ppt", "msg", "oft", "eml", "rtf"}
 SECRET_PATTERNS = [".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12", "id_rsa*", "id_ed25519*", "credentials*", "*.kdbx"]
+
+
+CP1252_MARKS = re.compile("[‚ƒ„†‡ˆ‰Š‹ŒŽ•˜™š›œžŸ]")  # 英文でも使う引用符・ダッシュ (‘ ’ “ ” – —) は数えない
+
+
+def looks_garbled(text: str) -> bool:
+    """文字化けの目印があるか。Shift-JIS を欧文で読んだ化けは、cp1252 の記号が多く、ひらがなが無い行で見分ける。"""
+    if GARBLED.search(text):
+        return True
+    return any(len(CP1252_MARKS.findall(line)) >= 3 and not re.search("[\u3040-\u309f]", line) for line in text.splitlines()[:2000])
 
 
 def read_text(config: Config, raw_path: str, max_chars: int = 12000, from_line: int = 1) -> dict[str, Any]:
@@ -416,7 +427,7 @@ def read_text(config: Config, raw_path: str, max_chars: int = 12000, from_line: 
         raise ConfigError(f"'{raw_path}' は、認証情報のファイルらしいので読めません")
     ext = normalize_ext(posixpath.splitext(path)[1])
     if ext in CONVERT_EXTS:
-        raise ConfigError(f"'{raw_path}' は、Word・Excel・PowerPoint・PDF です。スキル doc-convert で変換してから読んでください")
+        raise ConfigError(f"'{raw_path}' は、Word・Excel・PowerPoint・PDF・メール (.msg .eml)・RTF です。スキル doc-convert で変換してから読んでください")
     real = norm_path(os.path.realpath(path))
     if not under_any(real, [norm_path(os.path.realpath(root)) for root in config.roots]):
         raise ConfigError(f"'{raw_path}' は、リンクの先が roots の外なので読めません")
@@ -438,6 +449,7 @@ def read_text(config: Config, raw_path: str, max_chars: int = 12000, from_line: 
         except UnicodeDecodeError:
             continue
     else:
+        encoding = "replace"
         text = data.decode("utf-8", "replace")
     lines = text.splitlines()
     start = max(1, from_line)
@@ -452,6 +464,7 @@ def read_text(config: Config, raw_path: str, max_chars: int = 12000, from_line: 
     last = start + len(shown) - 1
     return {
         "path": path, "ai": ai_note_status(real), "total_lines": len(lines), "first": start, "last": last, "lines": shown,
+        "garbled": encoding == "replace" or looks_garbled(text[:200000]),
         "next_line": last + 1 if last < len(lines) else None, "cut_bytes": cut_bytes,
     }
 

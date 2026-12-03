@@ -97,7 +97,7 @@ PyPI へ直接つなぐ間は、悪意のあるパッケージや、似た名前
 | `agents/researcher.md` | 大量のファイルを読んで、問いに根拠つきで答える。節約効果が最も大きい。Vault のノート検索にも使う |
 | `agents/outlook.md` | Outlook のメール・予定・フォルダを、スキル `outlook-mail` のスクリプトで扱う。メールの整理(フォルダの作成と移動)は、頼まれたらそのまま実行する(移動は記録され、`mail-undo` で戻せる。0.31.0 で承認の段階を外した)。メールは文章量が多いので、子で処理して要約だけを返す([docs/outlook.md](outlook.md)) |
 | `agents/browser.md` + スキル `browser-session` | ブラウザで社内の Web ページを読む。ページの内容は文章量が多いので、子で読んで、要点だけを返す。権限は、スキル `browser-session` の `run.bat`・`run.sh` の実行だけ(`--allow-submit` は deny) |
-| `agents/researcher.md` + スキル `doc-convert` | Word・Excel・PowerPoint・PDF を Markdown に変換してから読む(`read` では読めないため)。画面には保存先と目次だけを出し、必要な部分だけを読ませる([docs/convert.md](convert.md)) |
+| `agents/researcher.md` + スキル `doc-convert` | Word・Excel・PowerPoint・PDF・メール(`.msg` `.eml`)・RTF を Markdown に変換してから読む(`read` では読めないため)。画面には保存先と目次だけを出し、必要な部分だけを読ませる([docs/convert.md](convert.md)) |
 | スキル `obsidian-cli` | 公式の Obsidian CLI で、ノートを開く・整理する(名前の変更・移動でリンクが自動で直る)・調べる・プラグインのコマンドを実行する。メインが行う(1.1.1 で、子 `obsidian` と `obsidian-run` から置き換えた。[docs/obsidian.md](obsidian.md)) |
 | `skills/vault-notes/`、`commands/save-note.md`、`commands/fix-note.md` | ノートの保存(今日のフォルダー)と修正(バックアップ → 最小の変更)。メインが行う |
 | `agents/diagram.md` + スキル `excalidraw-diagram` | Excalidraw の図を、仕様から作り、点検する。読み戻しは、`diagram-reader` を使う。[docs/excalidraw.md](excalidraw.md) |

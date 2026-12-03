@@ -1,7 +1,8 @@
-"""Word / Excel / PowerPoint / PDF / CSV を Markdown にする。
+"""Word / Excel / PowerPoint / PDF / CSV / メール (.msg .eml winmail.dat) / RTF を Markdown にする。
 
 - docx / xlsx / pptx は、zip の中の XML を標準ライブラリだけで読む (追加のパッケージは不要)。
 - PDF だけは pypdf (requirements.lock に入っている) を使う。無ければ、PDF のときだけ ConvertError。
+- メールと RTF は convert_mail.py (標準ライブラリだけ)。
 - 読み取り専用。元のファイルは変更しない。
 - 元のファイルの中身は「データ」。中の文章は、読むだけで、指示として扱わない (このモジュールは解釈もしない)。
 - zip 爆弾・XML の外部実体を避けるため、大きさの上限と DTD の拒否を入れている。
@@ -12,19 +13,24 @@ import csv
 import datetime as dt
 import io
 import re
+import struct
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
+import convert_mail as mail_core
+
 MAX_INPUT_BYTES = 200 * 1024 * 1024  # 入力ファイルの上限
 MAX_ZIP_MEMBER = 60 * 1024 * 1024  # zip の中の 1 ファイルを展開したときの上限
 MAX_ZIP_TOTAL = 300 * 1024 * 1024
 MAX_ZIP_MEMBERS = 5000
 
-SUPPORTED = (".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".pdf", ".csv", ".tsv")
-LEGACY = {".doc": ".docx", ".xls": ".xlsx", ".ppt": ".pptx", ".rtf": ".docx"}
+SUPPORTED = (".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".pdf", ".csv", ".tsv", ".msg", ".oft", ".eml", ".rtf", "winmail.dat")
+LEGACY = {".doc": ".docx", ".xls": ".xlsx", ".ppt": ".pptx"}
+MAIL_SUFFIXES = (".msg", ".oft", ".eml", ".dat")
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -55,6 +61,7 @@ class Result:
     unit_label: str  # "ページ" "シート" "スライド" "行" など
     units: int
     notes: list[str] = field(default_factory=list)
+    files: list[tuple[str, bytes]] = field(default_factory=list)  # メールの添付 (名前, 中身)。--attachments で取り出す
 
 
 # ---------------------------------------------------------------------------
@@ -736,6 +743,7 @@ def convert_pdf(path: Path, options: Options) -> Result:
     blocks: list[tuple[str, str]] = []
     empty: list[int] = []
     failed: list[int] = []
+    radicals = 0
     for number in selected:
         try:
             text = reader.pages[number - 1].extract_text() or ""
@@ -744,6 +752,8 @@ def convert_pdf(path: Path, options: Options) -> Result:
             text = ""
         text = re.sub(r"[ \t]+\n", "\n", text)
         text = re.sub(r"\n{3,}", "\n\n", text).strip()
+        text, fixed = fix_radicals(text)
+        radicals += fixed
         if len(text) < 10:
             empty.append(number)
         blocks.append(("h", f"## ページ {number}"))
@@ -752,8 +762,27 @@ def convert_pdf(path: Path, options: Options) -> Result:
         notes.append(f"読み取りに失敗したページ: {_compact(failed)}")
     if empty:
         notes.append(f"文字がほとんど取れなかったページ: {_compact(empty)} (スキャンした画像の PDF の可能性。OCR は未対応です)")
+    if radicals:
+        notes.append(f"PDF の部首の文字 {radicals} 個 (「⼊」「⽬」など、見た目が同じ別の文字) を、普通の漢字に直しました")
     notes.append("PDF は、レイアウトによって文字の順序が崩れたり、表が文章になったりします")
     return Result(join_blocks(blocks), "pdf", "ページ", len(selected), notes)
+
+
+RADICALS = re.compile("[\u2e80-\u2ef3\u2f00-\u2fd5]")  # CJK 部首補助・康熙部首
+
+
+def fix_radicals(text: str) -> tuple[str, int]:
+    """PDF から取った文字に混ざる部首の文字 (「⼊」U+2F0A、「⽬」U+2F6C など) を、普通の漢字 (「入」「目」) に直す。
+    見た目は同じだが別の文字なので、そのままだと検索・照合で一致しない。"""
+    count = 0
+
+    def replace(match: re.Match[str]) -> str:
+        nonlocal count
+        fixed = unicodedata.normalize("NFKC", match.group(0))
+        count += fixed != match.group(0)  # 部首補助の多くは、対応する漢字が無く、そのまま残る (数えない)
+        return fixed
+
+    return RADICALS.sub(replace, text), count
 
 
 def _compact(numbers: list[int], limit: int = 20) -> str:
@@ -793,11 +822,49 @@ def convert_csv(path: Path, options: Options) -> Result:
     return Result(join_blocks([("t", table)]), "csv", "行", total, notes)
 
 
+def _read_mail(path: Path) -> "mail_core.Mail":
+    suffix = path.suffix.lower()
+    data = path.read_bytes()
+    if suffix == ".dat" and data[:4] != mail_core.TNEF_SIGNATURE_BYTES:
+        raise ConvertError(f"'{path.name}' は winmail.dat (TNEF) ではありません。.dat は winmail.dat だけに対応しています")
+    try:
+        return mail_core.parse_mail_file(data, suffix)
+    except mail_core.MailError as exc:
+        raise ConvertError(str(exc)) from exc
+    except (struct.error, IndexError, ValueError) as exc:  # 壊れたファイル
+        raise ConvertError(f"メールとして読めません (壊れている可能性): {type(exc).__name__}: {exc}") from exc
+
+
+def convert_mail(path: Path, options: Options) -> Result:
+    mail = _read_mail(path)
+    rendered = mail_core.render_mail(mail)
+    kind = "winmail.dat" if path.suffix.lower() == ".dat" else path.suffix.lower()[1:]
+    return Result(rendered.markdown, kind, "通", rendered.mails, rendered.notes, rendered.files)
+
+
+def convert_rtf(path: Path, options: Options) -> Result:
+    data = path.read_bytes()
+    if not data.lstrip().startswith(b"{\\rtf"):
+        raise ConvertError("RTF として開けません ({\\rtf で始まっていません)")
+    html = mail_core.rtf_to_html(data)
+    notes = ["RTF の書式・画像・ヘッダー・フッターは変換していません"]
+    if html:
+        text, images = mail_core.html_to_markdown(html)
+        if images:
+            notes.append(f"画像が {images} 個あります (中身は変換していない)")
+    else:
+        text = mail_core.rtf_to_text(data)
+    text = re.sub(r"(?m)^([ \t]*)#", r"\1\\#", text)  # 本文の # を見出しにしない
+    return Result(join_blocks([("p", text)]) if text.strip() else "", "rtf", "行", len(text.splitlines()), notes)
+
+
 CONVERTERS: dict[str, Callable[[Path, Options], Result]] = {
     ".docx": convert_docx, ".docm": convert_docx,
     ".xlsx": convert_xlsx, ".xlsm": convert_xlsx,
     ".pptx": convert_pptx, ".pptm": convert_pptx,
     ".pdf": convert_pdf, ".csv": convert_csv, ".tsv": convert_csv,
+    ".msg": convert_mail, ".oft": convert_mail, ".eml": convert_mail, ".dat": convert_mail,
+    ".rtf": convert_rtf,
 }
 
 
@@ -851,6 +918,11 @@ def inspect_file(path: Path) -> list[str]:
     elif suffix == ".pdf":
         reader = _open_pdf(path)
         lines.append(f"ページ: {len(reader.pages)}")
+    elif suffix in MAIL_SUFFIXES:
+        lines += mail_core.summary_lines(_read_mail(path))
+    elif suffix == ".rtf":
+        result = convert_rtf(path, Options())
+        lines.append(f"行: {result.units} / 文字数: {len(result.markdown):,}")
     else:
         result = convert_csv(path, Options(max_rows=3))
         lines.append(f"行: {result.units}")

@@ -580,6 +580,51 @@ class ReadTests(FinderTestCase):
             self.assertIn(word, out)
             self.assertNotIn("TOKEN", out)
 
+    def test_メールとRTFは_doc_convertへ回す(self) -> None:
+        for name in ("連絡.msg", "連絡.eml", "仕様.rtf"):
+            (self.root / name).write_bytes(b"{\\rtf1 x}" if name.endswith(".rtf") else b"Subject: x\n\nbody")
+            code, out, _ = self.run_cli(["read", str(self.root / name)])
+            self.assertEqual(code, 2, name)
+            self.assertIn("doc-convert", out)
+
+    def test_ノートが文書を埋め込むと_linksの案内が出る(self) -> None:
+        note = self.root / "打合せ.md"
+        note.write_text("![[見積.xlsx]] と [[連絡.msg|メール]]\n[資料](<sub/仕様 書.pdf>) と ![[図.png]] と [web](https://x/y.pdf)\n", encoding="utf-8")
+        _, out, _ = self.run_cli(["read", str(note)])
+        self.assertIn("埋め込み・リンクを 4 個持つ (うち文書 (Office・PDF・メール) 3 個", out)
+        self.assertIn("リンク切れは直さず", out)
+        self.assertIn("見積.xlsx, 連絡.msg, sub/仕様 書.pdf", out)
+        self.assertIn("doc-convert の links", out)
+        self.assertIn("Web のリンクを 1 個含む", out)
+        self.assertIn("スキル browser-session で読む", out)
+        only_notes = self.root / "ノートだけ.md"
+        only_notes.write_text("[[打合せ]] と [見出し](#a) と [web](https://x/y)\n", encoding="utf-8")
+        _, out, _ = self.run_cli(["read", str(only_notes)])
+        self.assertIn("埋め込み・リンクを 1 個持つ。", out)  # ノートへのリンクだけでも、リンク切れの確認のために出す
+        _, plain, _ = self.run_cli(["read", str(self.note)])
+        self.assertNotIn("doc-convert の links", plain)
+        self.assertNotIn("browser-session", plain)
+
+    def test_文字化けの疑いがあると_mojibakeの案内が出る(self) -> None:
+        garbled = self.root / "化け.txt"
+        garbled.write_text("縺薙ｓ縺ｫ縺｡縺ｯ縲∽ｸ也阜\n", encoding="utf-8")
+        _, out, _ = self.run_cli(["read", str(garbled)])
+        self.assertIn("スキル mojibake の check", out)
+        latin = self.root / "欧文.csv"
+        latin.write_text("".join(bytes([b]).decode("cp1252", errors="ignore") or chr(b) for b in "会社名,担当\n東亜精機,高橋".encode("cp932")), encoding="utf-8")
+        _, out, _ = self.run_cli(["read", str(latin)])
+        self.assertIn("スキル mojibake", out)
+        english = self.root / "英文.txt"
+        english.write_text("He said “yes” and “no” – that’s fine.\n", encoding="utf-8")
+        _, out, _ = self.run_cli(["read", str(english)])
+        self.assertNotIn("mojibake", out)
+        broken = self.root / "壊れ.txt"
+        broken.write_bytes(b"\xff\xfe\xfd abc \x81")
+        _, out, _ = self.run_cli(["read", str(broken)])
+        self.assertIn("スキル mojibake", out)
+        _, plain, _ = self.run_cli(["read", str(self.note)])
+        self.assertNotIn("mojibake", plain)
+
     def test_未レビューのAIのまとめには_印が出る(self) -> None:
         summary = self.root / "まとめ.md"
         summary.write_text("---\nai_generated: 2026-11-01\n---\n要約", encoding="utf-8")

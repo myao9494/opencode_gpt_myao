@@ -8,6 +8,7 @@
   snapshot : 作業中のタブの要素の一覧 (見出し・入力欄・ボタン・リンク・表。指定に使えるセレクタつき)
   text     : 作業中のタブの文字
   run      : Python のスクリプトを、作業中のタブにつないで実行する (page が渡される)。--allow-submit で送信などを許す
+  download : ファイルの URL を、ログインしたまま .handoff/browser/downloads/ に保存する (新しいタブで。作業中のタブは変えない)
   close    : 作業中のタブを閉じる
 
 ブラウザもタブも、コマンドが終わっても閉じない。作業中のタブの ID は .handoff/browser/session.json に残り、
@@ -284,6 +285,33 @@ def cmd_run(port: int, session: Session, script: str, script_args: list[str], al
     return status
 
 
+def cmd_download(port: int, session: Session, url: str, out: TextIO) -> int:
+    """新しいタブで、ログインしたままファイルを保存する。成功したらそのタブを閉じる (作業中のタブは変えない)。"""
+    require_browser(port)
+    if not url.lower().startswith(("http://", "https://")):
+        raise CliError(f"保存できるのは http:// か https:// の URL だけです: {url}")
+    try:
+        target = http_json(port, "/json/new?about:blank", method="PUT")
+    except CdpError:
+        target = http_json(port, "/json/new?about:blank")
+    page = Page(Cdp(target["webSocketDebuggerUrl"]), port, target["id"], session.dir)
+    try:
+        path = page.download(url)
+    except CdpError:
+        page.close()
+        data = session.load()  # ログインの画面などは、人が操作できるよう、作業中のタブとして残す
+        data.update({"port": port, "target_id": target["id"]})
+        data.setdefault("opened", []).append(target["id"])
+        session.save(data)
+        raise
+    page.close()
+    http_text(port, f"/json/close/{target['id']}")
+    shown = os.path.relpath(path, session.dir.parent.parent)
+    out.write(f"保存しました: {Path(shown).as_posix()} ({path.stat().st_size:,} バイト)\n")
+    out.write("Office・PDF・メールは、スキル doc-convert の convert で読む\n")
+    return 0
+
+
 def cmd_close(port: int, session: Session, out: TextIO) -> int:
     target = current_target(port, session)
     data = session.load()
@@ -316,6 +344,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("script")
     run.add_argument("--allow-submit", action="store_true", help="送信・確定などのボタンと、POST のフォームの Enter を許す (依頼に書かれた操作だけ)")
     run.add_argument("script_args", nargs="*")
+    download = sub.add_parser("download", help="ファイルの URL を、ログインしたまま .handoff/browser/downloads/ に保存する")
+    download.add_argument("url")
     sub.add_parser("close", help="作業中のタブを閉じる (自動化で開いたタブだけ)")
     return parser
 
@@ -344,6 +374,8 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
             return cmd_use(port, session, args.number, out)
         if args.command in ("snapshot", "text"):
             return cmd_read(port, session, args.command, getattr(args, "selector", None), args.limit, out)
+        if args.command == "download":
+            return cmd_download(port, session, args.url, out)
         if args.command == "run":
             return cmd_run(port, session, args.script, args.script_args, args.allow_submit, work, out, err)
         return cmd_close(port, session, out)
