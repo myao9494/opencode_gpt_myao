@@ -22,13 +22,16 @@ description: Edge・Chrome を開いたまま同じタブにつなぎ直し、Py
    ```
 
    - 初めてのサイトでログインが要るときは、**人にブラウザでログインしてもらう**(パスワードは、自分で入力しない)。ログインは専用のプロファイルに残る。
-3. 開く(新しいタブが、作業中のタブになる)。既存のタブを使うなら `tabs` → `use <番号>`。
+3. 開く(新しいタブが、作業中のタブになる)。既存のタブを使うなら `tabs` → `use <番号>`。**URL は、ファイルに書いて渡す**(シェルの `&` `%` `^` などで、URL が切れたり変わったりしないため)。`.handoff/browser/url.json` に `{"url": "…"}` の形で、渡された URL を**一字も変えずに**書き(`write`)、`--url-file` で渡す。
 
    ```
-   run.bat open https://intranet.example/parts
+   run.bat open --url-file .handoff/browser/url.json
    ```
 
-   - **ファイルの URL(社内の `.xlsx` `.pdf` など)を保存するだけなら、スクリプトは要らない:** `run.bat download <URL>`。ログインしたまま(Cookie つきで)`.handoff/browser/downloads/` に保存し、パスを出す(同じ名前は `_2`)。新しいタブで行い、終わったら閉じる(作業中のタブは変えない)。HTML が返ったら(ログインの画面など)、保存せず、そのタブを作業中のタブとして残す → 人にログインしてもらい、もう一度 `download`。保存したファイルは、スキル `doc-convert` の `convert` で読む。
+   - `open` は、開いた URL が、渡した URL と同じかを確かめる。同じなら「URL の確認: 渡した URL のとおりに開きました」。**違えば、両方の URL を出して、終了コード 5**: 「開いた URL が、渡した URL と違います」(転送された。ログインの画面なら人にログインしてもらって、もう一度 `open`。そうでなければ、両方の URL を報告する)、「ブラウザが受け取った URL が…違います (渡し方の不具合)」(人に報告する)。違ったまま、別のページの内容で答えない。
+   - `?` も `&` も `%` も無い短い URL なら、`run.bat open https://intranet.example/parts` でもよい。
+
+   - **ファイルの URL(社内の `.xlsx` `.pdf` など)を保存するだけなら、スクリプトは要らない:** `run.bat download --url-file .handoff/browser/url.json`(短い URL なら `download <URL>`)。ログインしたまま(Cookie つきで)`.handoff/browser/downloads/` に保存し、パスを出す(同じ名前は `_2`)。新しいタブで行い、終わったら閉じる(作業中のタブは変えない)。HTML が返ったら(ログインの画面など)、保存せず、そのタブを作業中のタブとして残す → 人にログインしてもらい、もう一度 `download`。保存したファイルは、スキル `doc-convert` の `convert` で読む。
 4. **画面を調べてから、操作を書く。** `snapshot` で、入力欄・ボタン・リンク・表と、指定に使えるセレクタ(`→ #kw` など)を読む。足りなければ `text`。
 
    ```
@@ -60,6 +63,7 @@ description: Edge・Chrome を開いたまま同じタブにつなぎ直し、Py
 | 書き方 | 内容 |
 |---|---|
 | `page.goto(url)` | 開いて、読み込みを待つ(http・https だけ) |
+| `page.check_url(url)` | 渡した URL のとおりに開いたか。`match`(いまの URL が同じ)、`sent_ok`(ブラウザが、そのまま受け取った)、`requested`・`received`・`current` |
 | `page.snapshot()` / `page.text(selector=None)` | 要素の一覧 / 見えている文字 |
 | `page.click(selector)` / `page.click(text="検索")` | 押す(本物のマウスの操作)。`nth=1` で 2 つ目 |
 | `page.fill(selector, "値")` | 入力欄に書く(前の値は消す) |
@@ -110,6 +114,8 @@ pw.frame_locator("#detail").get_by_role("link", name="図面").click()
 |---|---|
 | 「ブラウザが起動していません」 | `start`。起動しても応答が無いなら、同じプロファイルのブラウザが、普通に開いていないか(閉じてもらう) |
 | 「Edge が見つかりません」 | `config.local.json` の `executable` に場所を書く。Chrome を使うなら `"browser": "chrome"` |
+| `open` が終了コード 5(「渡した URL と違います」) | 転送された(ログインの画面など)なら、人にログインしてもらって、もう一度 `open`。そうでなければ、出た 2 つの URL をそのまま報告する(別のページの内容で答えない) |
+| `open` の後に `'b' は、内部コマンド…として認識されていません` などが出る、URL が `&` の前で切れている | URL を引数で渡したため、シェルが `&` で切った。`--url-file` で渡し直す |
 | 「作業中のタブが閉じられています」 | `open` で開き直すか、`tabs` → `use` |
 | 「見つかりません: …」 | `snapshot` で、セレクタや文字を確かめる。表示を待つなら、先に `wait_for` |
 | iframe の中の要素が出ない | `snapshot` に「iframe があります」と出る。Playwright の `frame_locator` で扱う |

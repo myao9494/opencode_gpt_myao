@@ -398,6 +398,80 @@ class RealDownloadTests(RealBrowserTests):
         self.assertIn("http:// か https://", err)
 
 
+class RealUrlTests(RealBrowserTests):
+    """渡した URL のとおりに開くか (以前は、& から後ろ・# から後ろが消え、%26 が & に戻っていた)。違えば知らせる。"""
+
+    def test_つなぎ直しても前の続きから動き_止める仕組みが働く(self) -> None:  # 親の試験は、ここでは繰り返さない
+        pass
+
+    def test_アンド_パーセント_シャープ_日本語の入ったURLも_そのまま開く(self) -> None:
+        for tail in ("?a=1&b=2&c=3", "?next=x%26y%3D2&z=1", "#/orders/123?tab=2&x=1", "?q=%E6%97%A5%E6%9C%AC&r=a+b", "?q=日本 語&s=1"):
+            url = f"{self.site}/index.html{tail}"
+            code, out, err = self.run_cli("open", url)
+            self.assertEqual(code, 0, out + err)
+            self.assertIn("渡した URL のとおりに開きました", out)
+            self.assertTrue(browser_lib.same_url(out.split(" | ", 1)[1].splitlines()[0], url), out)
+        self.assertEqual(self.run_cli("open", f"{self.site}/index.html?a=1&b=2")[0], 0)
+        code, out, _ = self.run_cli("tabs")
+        self.assertIn("index.html?a=1&b=2\n", out)  # 一覧でも、URL を省略しない
+
+    def test_URLはファイルからも渡せる(self) -> None:
+        url = f"{self.site}/index.html?a=1&b=%26&c=" + "x" * 150 + "#frag"
+        folder = self.work / ".handoff" / "browser"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "url.json").write_text(json.dumps({"url": url}, ensure_ascii=False), encoding="utf-8")
+        (folder / "url.txt").write_text("\ufeff" + url + "\r\n", encoding="utf-8")
+        for name in ("url.json", "url.txt"):
+            code, out, err = self.run_cli("open", "--url-file", f".handoff/browser/{name}")
+            self.assertEqual(code, 0, out + err)
+            self.assertIn(url, out)
+            self.assertIn("渡した URL のとおりに開きました", out)
+
+    def test_転送されたら_両方のURLを示して終了コード5(self) -> None:
+        url = f"{self.site}/dl/report?id=1&kind=2"  # ログインしていないので、ログインの画面へ転送される
+        code, out, _ = self.run_cli("open", url)
+        self.assertEqual(code, cli.URL_MISMATCH)
+        self.assertIn("開いた URL が、渡した URL と違います", out)
+        self.assertIn(f"渡した URL: {url}\n", out)
+        self.assertIn(f"開いた URL: {self.site}/dl/loginpage\n", out)
+
+
+class UrlTests(unittest.TestCase):
+    def test_比べる形_ブラウザの書き換えはそろえ_意味の違いは残す(self) -> None:
+        same = [("HTTP://LOCALHOST:80/p", "http://localhost/p"), ("http://h", "http://h/"), ("http://h/a?q=%e6%97", "http://h/a?q=%E6%97"),
+                ("http://h/p?q=日本 語&s='\"<>", "http://h/p?q=%E6%97%A5%E6%9C%AC%20%E8%AA%9E&s=%27%22%3C%3E"),
+                ("https://日本.jp/x", "https://xn--wgv71a.jp/x"), ("https://h:443/", "https://h/")]
+        differ = [("http://h/a?x=1&y=2", "http://h/a?x=1"), ("http://h/a?n=x%26y", "http://h/a?n=x&y"), ("http://h/a#/o/1", "http://h/a"),
+                  ("http://h/a", "https://h/a"), ("http://h:8080/a", "http://h/a")]
+        for a, b in same:
+            self.assertTrue(browser_lib.same_url(a, b), (a, b))
+        for a, b in differ:
+            self.assertFalse(browser_lib.same_url(a, b), (a, b))
+
+    def test_ブラウザが違うURLを受け取ったら_渡し方の不具合として知らせる(self) -> None:
+        out = io.StringIO()
+        code = cli.report_url_check({"requested": "http://h/a?x=1&y=2", "received": "http://h/a?x=1", "current": "http://h/a?x=1",
+                                     "sent_ok": False, "match": False}, out)
+        self.assertEqual(code, cli.URL_MISMATCH)
+        self.assertIn("渡し方の不具合", out.getvalue())
+        self.assertIn("受け取った URL: http://h/a?x=1\n", out.getvalue())
+
+    def test_URLのファイルの読み方と誤り(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            (cwd / "a.json").write_text('{"url": "http://h/a?x=1&y=2"}', encoding="utf-8")
+            (cwd / "b.json").write_text('"http://h/b"', encoding="utf-8")
+            (cwd / "c.json").write_text('{"url": ', encoding="utf-8")
+            (cwd / "d.txt").write_text("http://h/a\nhttp://h/b", encoding="utf-8")
+            (cwd / "e.json").write_text('{"link": "http://h/"}', encoding="utf-8")
+            self.assertEqual(cli.read_url(None, "a.json", cwd), "http://h/a?x=1&y=2")
+            self.assertEqual(cli.read_url(None, "b.json", cwd), "http://h/b")
+            self.assertEqual(cli.read_url("http://h/c", None, cwd), "http://h/c")
+            for url, url_file in ((None, "c.json"), (None, "d.txt"), (None, "e.json"), (None, "無い.json"), (None, None), ("http://h/", "a.json")):
+                with self.assertRaises(cli.CliError, msg=(url, url_file)):
+                    cli.read_url(url, url_file, cwd)
+
+
 def has_playwright() -> bool:
     try:
         import playwright.sync_api  # noqa: F401

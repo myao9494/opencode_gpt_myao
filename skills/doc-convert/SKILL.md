@@ -66,7 +66,7 @@ run.bat links 01_data/2026/11/30/打合せ.md
 
 - ノートの `![[見積.xlsx]]`、`[[連絡.msg]]`、`[資料](sub/仕様.pdf)`、`[x](file:///C:/Docs/a.docx)` を探し、Vault の中で場所を調べる。種類ごとに、文書(このスキルの `convert` で読む)、図(`diagram-reader` の `describe`)、画像(`read`)、古い形式(読めない)に分けて出る。
 - **ノートを読んで、Office・PDF・メールの埋め込み・リンクがあり、その中身が答えに要るときは、中身が分からないまま進めず、`links` → `convert` で読む。** file-finder の `read` でノートを読んだときも、最後にその案内が出る。
-- **Web のリンク**(`[手順](https://…)`、`<https://…>`、本文にそのまま書かれた URL)も一覧に出る(コードの中は除く)。社内のページはログインが要るので、**Web を取得する道具(webfetch など)では読まず、スキル `browser-session` で読む**(`run.bat open <URL>` → `run.bat text`。ログインの画面が出たら、人にブラウザでログインしてもらう。ログインは専用のプロファイルに残る)。ページが多いときは、サブエージェント `browser` に任せる(`browser` も `browser-session` を使う)。
+- **Web のリンク**(`[手順](https://…)`、`<https://…>`、本文にそのまま書かれた URL)も一覧に出る(コードの中は除く)。社内のページはログインが要るので、**Web を取得する道具(webfetch など)では読まず、スキル `browser-session` で読む**(URL を `.handoff/browser/url.json` に `{"url": "…"}` で書いて `run.bat open --url-file .handoff/browser/url.json` → `run.bat text`。ログインの画面が出たら、人にブラウザでログインしてもらう。ログインは専用のプロファイルに残る)。ページが多いときは、サブエージェント `browser` に任せる(`browser` も `browser-session` を使う)。
 - 「Web の上のファイル」(`.pdf` `.xlsx` `.msg` などを指す URL)は、`browser-session` の `run.bat download <URL>` で保存し(ログインしたまま `.handoff/browser/downloads/` に入る)、出たパスを `convert` で読む。「ログインの画面なら…」と出たら、人にログインしてもらってから、もう一度 `download`。
 - 「(読んでよい場所の外。読めない)」と出たものは、回避せずに報告する。
 - **リンク切れ:** `links` は、ノートのリンクのうち、見つからないもの(ノートへの `[[…]]`、添付・図・画像・CAD など、相対パス、`file:///` の共有フォルダ)を「リンク切れ N 個」として行番号つきで出し、**ノートをファイルマネージャーで開く URL** も出す(コードの中と Web のリンクは対象外)。リンク切れは**自分では直さず**、答えの最後に、次の形でユーザーに報告する(直すのはユーザー)。

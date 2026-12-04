@@ -3,7 +3,7 @@
   start    : 自動化の専用のプロファイルで、ブラウザを起動する (デバッグの口は 127.0.0.1 だけ)。起動済みなら、それを使う
   status   : ブラウザと、作業中のタブ
   tabs     : タブの一覧
-  open     : 新しいタブで URL を開き、作業中のタブにする
+  open     : 新しいタブで URL を開き、作業中のタブにする。開いた URL が、渡した URL と同じかを確かめる (違えば終了コード 5)
   use      : 既存のタブ (tabs の番号) を、作業中のタブにする
   snapshot : 作業中のタブの要素の一覧 (見出し・入力欄・ボタン・リンク・表。指定に使えるセレクタつき)
   text     : 作業中のタブの文字
@@ -11,6 +11,7 @@
   download : ファイルの URL を、ログインしたまま .handoff/browser/downloads/ に保存する (新しいタブで。作業中のタブは変えない)
   close    : 作業中のタブを閉じる
 
+URL は --url-file でファイルから渡せる (シェルが & % ^ などで URL を切ったり変えたりしないので、確実)。
 ブラウザもタブも、コマンドが終わっても閉じない。作業中のタブの ID は .handoff/browser/session.json に残り、
 次のコマンドは、そのタブにつなぎ直す (ログインや入力の状態が、そのまま続く)。
 """
@@ -145,7 +146,7 @@ def connect(port: int, session: Session, allow_submit: bool = False) -> Page:
 
 
 def describe_target(target: dict[str, Any]) -> str:
-    return f"{(target.get('title') or '(題名なし)')[:60]} | {target.get('url', '')[:120]}"
+    return f"{(target.get('title') or '(題名なし)')[:60]} | {target.get('url', '')}"  # URL は省略しない (写して使われる)
 
 
 def cmd_start(config: dict[str, Any], headless: bool, out: TextIO) -> int:
@@ -197,26 +198,78 @@ def cmd_tabs(port: int, session: Session, out: TextIO) -> int:
     return 0
 
 
+URL_MISMATCH = 5  # 開いた URL が、渡した URL と違う
+
+
+def read_url(url: str | None, url_file: str | None, cwd: Path) -> str:
+    """URL を、引数かファイルから受け取る。ファイルは JSON ({"url": "…"} か "…") か、URL だけを書いた文字のファイル。"""
+    if bool(url) == bool(url_file):
+        raise CliError("URL か --url-file の、どちらか 1 つを指定する")
+    if url_file:
+        path = Path(url_file)
+        path = path if path.is_absolute() else cwd / path
+        try:
+            raw = path.read_text(encoding="utf-8-sig").strip()
+        except OSError as exc:
+            raise CliError(f"URL のファイルを読めません: {url_file} ({exc})") from exc
+        if raw.startswith(("{", '"')):
+            try:
+                data = json.loads(raw)
+            except ValueError as exc:
+                raise CliError(f"URL のファイルの JSON が壊れています: {url_file} ({exc})") from exc
+            url = data.get("url") if isinstance(data, dict) else data
+            if not isinstance(url, str):
+                raise CliError(f'URL のファイルには {{"url": "https://…"}} の形で書く: {url_file}')
+        else:
+            url = raw
+    url = (url or "").strip()
+    if not url or "\n" in url or "\r" in url:
+        raise CliError("URL が空か、改行を含んでいます (1 つの URL だけを渡す)")
+    return url
+
+
+def new_blank_tab(port: int) -> dict[str, Any]:
+    """空のタブを作る。URL は、ここ (HTTP の /json/new) では渡さない。
+
+    /json/new?<URL> は、& から後ろを捨て、%26 などを戻し、# から後ろを捨てるので、URL が変わってしまう。
+    URL は、タブにつないでから Page.navigate (JSON) で、そのまま渡す。
+    """
+    try:
+        return http_json(port, "/json/new?about:blank", method="PUT")
+    except CdpError:
+        return http_json(port, "/json/new?about:blank")
+
+
+def report_url_check(check: dict[str, Any], out: TextIO) -> int:
+    if not check["sent_ok"]:
+        out.write("エラー: ブラウザが受け取った URL が、渡した URL と違います (渡し方の不具合)。このことを人に報告する\n"
+                  f"  渡した URL: {check['requested']}\n  受け取った URL: {check['received']}\n  開いた URL: {check['current']}\n")
+        return URL_MISMATCH
+    if not check["match"]:
+        out.write("注意: 開いた URL が、渡した URL と違います (転送された: ログインの画面、別のページへの案内など)。"
+                  "ログインの画面なら、人にログインしてもらってから、もう一度 open する。そうでなければ、両方の URL を報告する\n"
+                  f"  渡した URL: {check['requested']}\n  開いた URL: {check['current']}\n")
+        return URL_MISMATCH
+    out.write("URL の確認: 渡した URL のとおりに開きました\n")
+    return 0
+
+
 def cmd_open(port: int, session: Session, url: str, out: TextIO) -> int:
     require_browser(port)
     if not url.lower().startswith(("http://", "https://")) and url != "about:blank":
         raise CliError(f"開けるのは http:// か https:// の URL だけです: {url}")
-    from urllib.parse import quote
-    try:
-        target = http_json(port, "/json/new?" + quote(url, safe=":/?&=%#"), method="PUT")
-    except CdpError:
-        target = http_json(port, "/json/new?" + quote(url, safe=":/?&=%#"))
+    target = new_blank_tab(port)
     data = session.load()
     data.update({"port": port, "target_id": target["id"]})
     data.setdefault("opened", []).append(target["id"])
     session.save(data)
     page = connect(port, session)
     try:
-        page.wait_load(30)
+        page.goto(url, 30)
         out.write(f"開きました (作業中のタブ): {page.info()}\n")
+        return report_url_check(page.check_url(url), out)
     finally:
         page.close()
-    return 0
 
 
 def cmd_use(port: int, session: Session, number: int, out: TextIO) -> int:
@@ -290,10 +343,7 @@ def cmd_download(port: int, session: Session, url: str, out: TextIO) -> int:
     require_browser(port)
     if not url.lower().startswith(("http://", "https://")):
         raise CliError(f"保存できるのは http:// か https:// の URL だけです: {url}")
-    try:
-        target = http_json(port, "/json/new?about:blank", method="PUT")
-    except CdpError:
-        target = http_json(port, "/json/new?about:blank")
+    target = new_blank_tab(port)
     page = Page(Cdp(target["webSocketDebuggerUrl"]), port, target["id"], session.dir)
     try:
         path = page.download(url)
@@ -307,7 +357,7 @@ def cmd_download(port: int, session: Session, url: str, out: TextIO) -> int:
     page.close()
     http_text(port, f"/json/close/{target['id']}")
     shown = os.path.relpath(path, session.dir.parent.parent)
-    out.write(f"保存しました: {Path(shown).as_posix()} ({path.stat().st_size:,} バイト)\n")
+    out.write(f"保存しました: {Path(shown).as_posix()} ({path.stat().st_size:,} バイト)\n  URL: {url}\n")
     out.write("Office・PDF・メールは、スキル doc-convert の convert で読む\n")
     return 0
 
@@ -332,7 +382,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="ブラウザと作業中のタブ")
     sub.add_parser("tabs", help="タブの一覧")
     open_ = sub.add_parser("open", help="新しいタブで開いて、作業中のタブにする")
-    open_.add_argument("url")
+    open_.add_argument("url", nargs="?", help="URL (& %% ^ などを含む URL は、--url-file で渡す)")
+    open_.add_argument("--url-file", help='URL を書いたファイル (JSON の {"url": "…"} か、URL だけの 1 行。例: .handoff/browser/url.json)')
     use = sub.add_parser("use", help="既存のタブを、作業中のタブにする")
     use.add_argument("number", type=int)
     snapshot = sub.add_parser("snapshot", help="要素の一覧 (見出し・入力欄・ボタン・リンク・表)")
@@ -345,7 +396,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--allow-submit", action="store_true", help="送信・確定などのボタンと、POST のフォームの Enter を許す (依頼に書かれた操作だけ)")
     run.add_argument("script_args", nargs="*")
     download = sub.add_parser("download", help="ファイルの URL を、ログインしたまま .handoff/browser/downloads/ に保存する")
-    download.add_argument("url")
+    download.add_argument("url", nargs="?", help="URL (& %% ^ などを含む URL は、--url-file で渡す)")
+    download.add_argument("--url-file", help='URL を書いたファイル (JSON の {"url": "…"} か、URL だけの 1 行)')
     sub.add_parser("close", help="作業中のタブを閉じる (自動化で開いたタブだけ)")
     return parser
 
@@ -369,13 +421,13 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
         if args.command == "tabs":
             return cmd_tabs(port, session, out)
         if args.command == "open":
-            return cmd_open(port, session, args.url, out)
+            return cmd_open(port, session, read_url(args.url, args.url_file, work), out)
         if args.command == "use":
             return cmd_use(port, session, args.number, out)
         if args.command in ("snapshot", "text"):
             return cmd_read(port, session, args.command, getattr(args, "selector", None), args.limit, out)
         if args.command == "download":
-            return cmd_download(port, session, args.url, out)
+            return cmd_download(port, session, read_url(args.url, args.url_file, work), out)
         if args.command == "run":
             return cmd_run(port, session, args.script, args.script_args, args.allow_submit, work, out, err)
         return cmd_close(port, session, out)

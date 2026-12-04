@@ -4,6 +4,7 @@
 ブラウザもタブも閉じないので、次のスクリプトは、前のスクリプトが終わった画面の続きから動ける。
 
     page.goto("http://intranet/…")          # 開いて、読み込みを待つ
+    page.check_url("http://intranet/…")     # 渡した URL のとおりに開いたか (match / sent_ok)
     print(page.snapshot())                   # 画面の要素の一覧 (見出し・入力欄・ボタン・リンクと、指定のしかた)
     page.fill("#keyword", "見積")            # 入力欄に書く
     page.click(text="検索")                  # 文字でボタンを押す (CSS セレクタでも可: page.click("#search"))
@@ -47,6 +48,52 @@ KEYS = {
 }
 
 MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
+
+
+_PCT = re.compile(r"%[0-9a-fA-F]{2}")
+# そのまま残す文字 (これ以外は、両方の URL を同じ規則で %XX にしてから比べる。すでにある %XX は戻さない)
+_URL_SAFE = "!$&()*+,-./:;=?@_~#[]%"
+
+
+def normalize_url(url: str) -> str:
+    """比べるための URL の形。ブラウザが行う書き換え (スキームとホストの小文字、既定のポート、空のパス、
+    日本語・空白などの %XX 化) をそろえる。%26 と & のように、意味が変わる違いは残す (同じと見なさない)。"""
+    from urllib.parse import quote, urlsplit, urlunsplit
+    text = (url or "").strip()
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return text
+    if parts.scheme.lower() not in ("http", "https"):
+        return text
+    scheme = parts.scheme.lower()
+    host = parts.hostname or ""
+    try:
+        host = host.encode("idna").decode("ascii")
+    except UnicodeError:
+        pass
+    if ":" in host:
+        host = f"[{host}]"  # IPv6
+    try:
+        port = parts.port
+    except ValueError:
+        return text
+    if port and port != {"http": 80, "https": 443}[scheme]:
+        host = f"{host}:{port}"
+    userinfo = text.split("//", 1)[1].split("/", 1)[0].rpartition("@")[0] if "@" in parts.netloc else ""
+    netloc = f"{userinfo}@{host}" if userinfo else host
+
+    def enc(piece: str) -> str:
+        return _PCT.sub(lambda m: m.group(0).upper(), quote(piece, safe=_URL_SAFE))
+
+    path = enc(parts.path.replace("\\", "/")) or "/"
+    query = enc(parts.query)
+    fragment = enc(parts.fragment)
+    return urlunsplit((scheme, netloc, path, query, fragment))
+
+
+def same_url(a: str, b: str) -> bool:
+    return normalize_url(a) == normalize_url(b)
 
 
 def safe_filename(name: str) -> str:
@@ -321,6 +368,27 @@ class Page:
         if result.get("errorText"):
             raise CdpError(f"開けませんでした: {url} ({result['errorText']})")
         self.wait_load(timeout)
+
+    def navigation_urls(self) -> tuple[str, str]:
+        """(ブラウザが受け取った URL, いま開いている URL)。受け取った URL は、転送される前のもの (分からなければ空)。"""
+        history = self._cdp.call("Page.getNavigationHistory")
+        entries = history.get("entries") or []
+        entry = entries[history.get("currentIndex", len(entries) - 1)] if entries else {}
+        try:
+            current = self.url
+        except CdpError:
+            current = entry.get("url", "")
+        return entry.get("userTypedURL") or "", current or entry.get("url", "")
+
+    def check_url(self, requested: str) -> dict[str, Any]:
+        """渡した URL と、ブラウザが受け取った URL・いま開いている URL を比べる。
+
+        sent_ok: ブラウザが、渡した URL をそのまま受け取ったか (False なら、渡し方の不具合)
+        match:   いま開いている URL が、渡した URL と同じか (False なら、転送された・ページが書き換えた)
+        """
+        received, current = self.navigation_urls()
+        return {"requested": requested, "received": received, "current": current,
+                "sent_ok": (not received) or same_url(received, requested), "match": same_url(current, requested)}
 
     def wait_load(self, timeout: float = 30.0) -> None:
         deadline = time.monotonic() + timeout
