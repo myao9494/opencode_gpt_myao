@@ -38,12 +38,16 @@ OL_MEETING = 1
 FOLDERS = {"inbox": 6, "sent": 5, "drafts": 16}
 SORT_FIELDS = {"inbox": "[ReceivedTime]", "sent": "[SentOn]", "drafts": "[LastModificationTime]"}
 TIME_ATTRS = {"inbox": "ReceivedTime", "sent": "SentOn", "drafts": "LastModificationTime"}
-# キャッシュ (outlook_cache) に取り込む種類: 受信トレイとその下、送信済みとその下
-CACHE_SORT_FIELDS = {"inbox": "[ReceivedTime]", "sent": "[SentOn]"}
-CACHE_TIME_ATTRS = {"inbox": "ReceivedTime", "sent": "SentOn"}
+# キャッシュ (outlook_cache) に取り込むフォルダの種類: 受信トレイとその下、送信済みとその下、
+# ほかのメールのフォルダ (メールボックスの直下に作ったフォルダ、PST のフォルダ。受信と送信が混ざる)
+CACHE_SORT_FIELDS = {"inbox": "[ReceivedTime]", "sent": "[SentOn]", "other": "[ReceivedTime]"}
+CACHE_TIME_ATTRS = {"inbox": "ReceivedTime", "sent": "SentOn", "other": "ReceivedTime"}
 
 OL_FOLDER_DELETED = 3
 OL_FOLDER_JUNK = 23
+OL_MAIL_ITEM = 0  # Folder.DefaultItemType がこれのものだけが、メールのフォルダ (予定表・連絡先などは除く)
+# キャッシュに取り込まない既定のフォルダ: 削除済み、送信トレイ、下書き、競合、同期の問題、ローカルエラー、サーバーエラー、迷惑メール
+CACHE_EXCLUDED_DEFAULTS = (3, 4, 16, 19, 20, 21, 22, 23)
 ROOTS = ("inbox", "mailbox")  # inbox: 受信トレイの下、mailbox: メールボックス全体の直下
 MOVE_LIMIT = 50  # 1 回で移動できる通数
 _BAD_FOLDER_CHARS = re.compile(r'[\\/:*?"<>|]')
@@ -399,6 +403,13 @@ def _count(collection: Any) -> int:
         return 0
 
 
+def _int(value: Any, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def date_formats() -> tuple[str, ...]:
     override = os.environ.get("OPENCODE_OUTLOOK_DATE_FORMAT")
     return (override,) if override else DEFAULT_DATE_FORMATS
@@ -439,36 +450,44 @@ class OutlookClient:
         preview_chars: int = 80,
         scan_limit: int = 500,
     ) -> dict[str, Any]:
-        folder = folder.lower()
-        if folder not in FOLDERS:
-            raise ValueError(f"フォルダは {', '.join(FOLDERS)} のどれかを指定してください")
-        items = self.ns.GetDefaultFolder(FOLDERS[folder]).Items
-        items.Sort(SORT_FIELDS[folder], True)  # 新しい順
+        key = folder.lower()
+        if key in FOLDERS:
+            items = self.ns.GetDefaultFolder(FOLDERS[key]).Items
+            sort_field, time_attr = SORT_FIELDS[key], TIME_ATTRS[key]
+        else:  # 自分で作ったフォルダのパス (メールボックスの直下から。見つからなければ受信トレイの下から)
+            items = self._find_folder(folder).Items
+            sort_field, time_attr = "[ReceivedTime]", "ReceivedTime"
+        items.Sort(sort_field, True)  # 新しい順
 
         rows: list[dict[str, Any]] = []
         new_aliases: dict[str, str] = {}
-        scanned = 0
+        scanned = errors = 0
         scan_limited = False
         for item in items:
             scanned += 1
             if scanned > scan_limit:
                 scan_limited = True
                 break
-            when = naive(getattr(item, TIME_ATTRS[folder], None))
-            if since and when and when < since:
-                break  # 新しい順なので、これより後ろは全部古い
-            if until and when and when >= until:
+            try:  # 読めない 1 通 (保護されたメールなど) で、一覧を止めない
+                when = naive(getattr(item, time_attr, None))
+                if since and when and when < since:
+                    break  # 新しい順なので、これより後ろは全部古い
+                if until and when and when >= until:
+                    continue
+                if unread_only and not getattr(item, "Unread", False):
+                    continue
+                sender_name = str(getattr(item, "SenderName", "") or "")
+                sender_addr = str(getattr(item, "SenderEmailAddress", "") or "")
+                if sender and sender.lower() not in f"{sender_name} {sender_addr}".lower():
+                    continue
+                subject_text = str(getattr(item, "Subject", "") or "")
+                if subject and subject.lower() not in subject_text.lower():
+                    continue
+                entry_id = str(getattr(item, "EntryID", "") or "")
+                unread = bool(getattr(item, "Unread", False))
+            except Exception:  # noqa: BLE001 - COM のエラーは型が多様
+                errors += 1
                 continue
-            if unread_only and not getattr(item, "Unread", False):
-                continue
-            sender_name = str(getattr(item, "SenderName", "") or "")
-            sender_addr = str(getattr(item, "SenderEmailAddress", "") or "")
-            if sender and sender.lower() not in f"{sender_name} {sender_addr}".lower():
-                continue
-            subject_text = str(getattr(item, "Subject", "") or "")
-            if subject and subject.lower() not in subject_text.lower():
-                continue
-            entry_id = str(getattr(item, "EntryID", "") or "")
             alias = make_alias("m", entry_id)
             new_aliases[alias] = entry_id
             try:
@@ -481,7 +500,7 @@ class OutlookClient:
                     "time": fmt_time(when),
                     "sender": sender_name,
                     "subject": subject_text,
-                    "unread": bool(getattr(item, "Unread", False)),
+                    "unread": unread,
                     "attachments": _count(getattr(item, "Attachments", None)),
                     "preview": preview,
                 }
@@ -489,7 +508,21 @@ class OutlookClient:
             if len(rows) >= limit:
                 break
         remember_aliases(new_aliases)
-        return {"items": rows, "scanned": scanned, "scan_limited": scan_limited}
+        return {"items": rows, "scanned": scanned, "scan_limited": scan_limited, "errors": errors}
+
+    def _find_folder(self, path: str) -> Any:
+        """'案件A/2026' のようなパスのフォルダ。メールボックスの直下から探し、無ければ受信トレイの下から探す。"""
+        parts = split_folder_path(path)
+        if not parts:
+            raise ValueError("フォルダは inbox、sent、drafts か、folder-list に出るパスを指定してください")
+        mailbox = self._root_folder("mailbox")
+        folder, missing = self._walk(mailbox, parts)
+        if missing:
+            inbox_folder, inbox_missing = self._walk(self._root_folder("inbox"), parts)
+            if not inbox_missing:
+                return inbox_folder
+            raise self._not_found(folder, missing)
+        return folder
 
     def get_mail(self, ref: str, strip_quotes: bool = False) -> dict[str, Any]:
         entry_id = resolve_id(ref)
@@ -518,21 +551,88 @@ class OutlookClient:
 
     # --- キャッシュ用の読み取り (outlook_cache.sync が使う) -----------------
 
-    def mail_folders(self) -> list[tuple[str, Any]]:
-        """キャッシュに取り込むフォルダ。受信トレイとその下、送信済みとその下 (削除済み・迷惑メールは除く)。"""
-        forbidden = self._forbidden_ids()
-        found: list[tuple[str, Any]] = []
+    def mail_folders(self) -> list[tuple[str, Any, str]]:
+        """キャッシュに取り込むフォルダ (種類, フォルダ, 表示のパス)。
 
-        def visit(kind: str, folder: Any, level: int) -> None:
-            if str(getattr(folder, "EntryID", "")) in forbidden or level > 10:
+        メールボックスのメールのフォルダの全部 (受信トレイとその下、送信済みとその下、直下に作ったフォルダ) と、
+        PST (個人用フォルダ) のメールのフォルダ。削除済み・迷惑メール・下書き・送信トレイ・同期の問題と、
+        予定表・連絡先などのメール以外のフォルダは除く。時間切れに備えて、受信トレイ → 送信済み → ほか の順に並べる。
+        """
+        found: list[tuple[str, Any, str]] = []
+        seen: set[str] = set()
+
+        def visit(kind: str, folder: Any, excluded: set[str], prefix: str, level: int) -> None:
+            folder_id = str(getattr(folder, "EntryID", "") or "")
+            if folder_id in excluded or folder_id in seen or level > 12:
                 return
-            found.append((kind, folder))
-            for child in folder.Folders:
-                visit(kind, child, level + 1)
+            seen.add(folder_id)
+            if _int(getattr(folder, "DefaultItemType", OL_MAIL_ITEM)) != OL_MAIL_ITEM:
+                return  # 予定表・連絡先・タスクなど (その下も、メールのフォルダではない)
+            path = folder_path(folder) or str(getattr(folder, "Name", ""))
+            found.append((kind, folder, f"{prefix}{path}"))
+            try:
+                children = list(folder.Folders)
+            except Exception:  # noqa: BLE001 - 開けないフォルダの下は飛ばす
+                return
+            for child in children:
+                visit(kind, child, excluded, prefix, level + 1)
 
-        for kind in CACHE_SORT_FIELDS:
-            visit(kind, self.ns.GetDefaultFolder(FOLDERS[kind]), 0)
+        excluded = self._default_ids(self.ns.GetDefaultFolder, CACHE_EXCLUDED_DEFAULTS)
+        inbox = self.ns.GetDefaultFolder(FOLDERS["inbox"])
+        sent = self.ns.GetDefaultFolder(FOLDERS["sent"])
+        visit("inbox", inbox, excluded, "", 0)
+        visit("sent", sent, excluded, "", 0)
+        root = getattr(inbox, "Parent", None)
+        if root is not None and getattr(root, "Folders", None) is not None:
+            for child in list(root.Folders):
+                visit("other", child, excluded, "", 1)
+        for store in self._pst_stores():
+            try:
+                pst_root = store.GetRootFolder()
+                pst_excluded = self._default_ids(store.GetDefaultFolder, CACHE_EXCLUDED_DEFAULTS)
+                prefix = f"{getattr(store, 'DisplayName', '') or getattr(pst_root, 'Name', 'PST')}/"
+                for child in list(pst_root.Folders):
+                    visit("other", child, pst_excluded, prefix, 1)
+            except Exception:  # noqa: BLE001 - 開けない PST (別の PC の場所など) は飛ばす
+                continue
         return found
+
+    def _pst_stores(self) -> list[Any]:
+        """プロファイルに追加された PST (個人用フォルダ)。共有メールボックスやオンライン アーカイブは含めない。"""
+        stores: list[Any] = []
+        try:
+            for store in self.ns.Stores:
+                if str(getattr(store, "FilePath", "") or "").lower().endswith(".pst"):
+                    stores.append(store)
+        except Exception:  # noqa: BLE001
+            pass
+        return stores
+
+    @staticmethod
+    def _default_ids(getter: Any, folder_ids: tuple[int, ...]) -> set[str]:
+        ids: set[str] = set()
+        for folder_id in folder_ids:
+            try:
+                ids.add(str(getter(folder_id).EntryID))
+            except Exception:  # noqa: BLE001 - 環境に無い既定のフォルダもある
+                pass
+        return ids
+
+    def own_addresses(self) -> set[str]:
+        """自分のアドレス (Exchange の形と SMTP の形)。ほかのフォルダのメールが、自分の送ったものかを見分けるのに使う。"""
+        if getattr(self, "_own", None) is None:
+            own: set[str] = set()
+            try:
+                user = self.ns.CurrentUser
+                own.add(str(getattr(user, "Address", "") or "").lower())
+                exchange_user = user.AddressEntry.GetExchangeUser()
+                if exchange_user is not None:
+                    own.add(str(getattr(exchange_user, "PrimarySmtpAddress", "") or "").lower())
+            except Exception:  # noqa: BLE001
+                pass
+            own.discard("")
+            self._own = own
+        return self._own
 
     @staticmethod
     def mail_record(item: Any, when: datetime) -> dict[str, Any]:

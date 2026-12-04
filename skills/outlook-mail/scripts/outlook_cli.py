@@ -3,7 +3,8 @@
 使い方は `outlook_cli.py --help`、または各サブコマンドの `--help` を見る。
 読み取り、返信の下書き保存、予定の作成、フォルダの作成、メールのフォルダ間の移動ができる。
 移動は記録され、mail-undo で戻せる。送信と削除はできない。
-読み取りは、キャッシュ (cache-search / cache-show) が速い。受信トレイと送信済みを取っておき、前回より新しい分だけを足す。
+読み取りは、キャッシュ (cache-search / cache-show) が速い。メールのフォルダの全部 (受信トレイ、送信済み、自分で作ったフォルダ、PST) を
+取っておき、前回より新しい分だけを足す。
 出力が長いときは `--out .handoff/ファイル名` でファイルに書ける。
 """
 from __future__ import annotations
@@ -95,6 +96,8 @@ def format_mail_list(result: dict[str, Any], header: str) -> str:
     lines = [f"件数: {len(result['items'])} ({header})"]
     if result["scan_limited"]:
         lines.append(f"注意: 新しい順に {result['scanned'] - 1} 件まで調べて打ち切りました。期間や条件を絞ると、続きが見えます")
+    if result.get("errors"):
+        lines.append(f"注意: {result['errors']} 通は読めず、飛ばしました (保護されたメールなど)")
     for index, row in enumerate(result["items"], start=1):
         flags = ("未読 " if row["unread"] else "") + (f"添付{row['attachments']} " if row["attachments"] else "")
         lines.append(f"[{index}] {row['id']} | {row['time']} | {row['sender']} | {flags}{row['subject']}")
@@ -192,7 +195,10 @@ def format_sync(result: dict[str, Any]) -> str:
     if result["removed"]:
         lines.append(f"Outlook に無くなった {result['removed']} 通を、キャッシュから除きました")
     if result["errors"]:
-        lines.append(f"注意: {result['errors']} 通は読めず、取り込んでいません")
+        lines.append(f"注意: {result['errors']} 通は読めず、取り込んでいません (保護されたメールなど。最初のエラー: {result.get('first_error') or '不明'})")
+    if result.get("failed_folders"):
+        names = ", ".join(result["failed_folders"][:10])
+        lines.append(f"注意: 途中で読めなくなったフォルダがあります ({names})。取り込めた分は検索できます。次の cache-sync で、もう一度試します")
     if result["timed_out"]:
         lines.append("注意: 時間切れで、取り込みが途中です。もう一度 cache-sync を実行すると、続きから取り込みます (取り込んだ分は検索できます)")
     return "\n".join(lines)
@@ -206,7 +212,8 @@ def format_cache_status(status: dict[str, Any]) -> str:
         f"場所: {status['path']}",
     ]
     if status["partial_folders"]:
-        lines.append(f"注意: {status['partial_folders']} 個のフォルダは、取り込みが途中です (cache-sync で続きを取り込む)")
+        names = ", ".join(status.get("partial_paths", [])[:10])
+        lines.append(f"注意: {status['partial_folders']} 個のフォルダは、取り込みが途中です ({names})。cache-sync で続きを取り込む")
     return "\n".join(lines)
 
 
@@ -512,7 +519,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("check", help="Outlook に接続できるか確認する")
 
     p = sub.add_parser("mail-list", help="メールの一覧 (新しい順)")
-    p.add_argument("--folder", default="inbox", choices=sorted(oc.FOLDERS), help="既定: inbox")
+    p.add_argument("--folder", default="inbox", help="inbox (既定)、sent、drafts か、自分で作ったフォルダのパス (folder-list --root mailbox に出るもの。例: 案件A/2026)")
     p.add_argument("--since", help="この日時以降 (例: 2026-11-01)")
     p.add_argument("--until", help="この日まで (日付だけの指定は、その日を含む)")
     p.add_argument("--from", dest="sender", help="差出人 (名前かアドレスの一部)")
@@ -528,15 +535,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-quote", action="store_true", help="引用された過去のやり取りを省く")
     add_out(p)
 
-    p = sub.add_parser("cache-search", help="キャッシュからメールを探す (受信と送信。先に、新しい分だけを Outlook から取り込む)")
+    p = sub.add_parser("cache-search", help="キャッシュからメールを探す (メールのフォルダの全部。先に、新しい分だけを Outlook から取り込む)")
     p.add_argument("words", nargs="*", help="探す語 (件名・差出人・宛先・本文。スペースで並べると AND)。省略すると、条件に合う全部")
-    p.add_argument("--folder", default="all", choices=["all", "inbox", "sent"], help="all: 受信と送信 (既定)、inbox: 受信トレイとその下、sent: 送信済み")
+    p.add_argument("--folder", default="all", choices=["all", "inbox", "sent"], help="all: 受信と送信 (既定)、inbox: 受信したメール、sent: 自分が送ったメール (どのフォルダにあっても)")
     p.add_argument("--since", help="この日時以降 (例: 2026-11-01、today)")
     p.add_argument("--until", help="この日まで (日付だけの指定は、その日を含む)")
     p.add_argument("--from", dest="sender", help="差出人 (名前かアドレスの一部)")
     p.add_argument("--to", help="宛先・Cc (名前かアドレスの一部)")
     p.add_argument("--subject", help="件名の一部")
-    p.add_argument("--in-folder", help="フォルダのパスの一部 (例: 案件A)")
+    p.add_argument("--in-folder", help="フォルダのパスの一部 (例: 案件A。自分で作ったフォルダ、PST も)")
     p.add_argument("--thread", metavar="ID", help="この ID のメールと同じ件 (件名から RE: などを除いて一致) のやり取りを、受信も送信も、古い順に出す")
     p.add_argument("--limit", type=int, default=20, help=f"最大件数 (既定 20、上限 {DEFAULT_LIMIT_MAX})")
     p.add_argument("--preview", type=int, default=120, help="本文の抜粋の文字数 (検索語のあたり。0 で非表示)")

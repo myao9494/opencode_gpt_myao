@@ -1,4 +1,4 @@
-"""Outlook のメールのキャッシュ (受信トレイとその下、送信済みとその下)。
+"""Outlook のメールのキャッシュ (メールボックスと PST の、メールのフォルダの全部。削除済み・迷惑メール・下書きは除く)。
 
 Outlook を毎回読み直すと遅いので、メールの見出しと本文を、ローカルの SQLite に取っておく。
   - 取り込み (sync): 新しい順にたどり、キャッシュに無いメールだけを読む。2 回目以降は、前回より新しい分だけ
@@ -115,12 +115,13 @@ class CacheStore:
     def status(self) -> dict[str, Any]:
         row = self.db.execute("SELECT COUNT(*) AS n, MIN(time) AS oldest, MAX(time) AS newest FROM mails").fetchone()
         kinds = {r["kind"]: r["n"] for r in self.db.execute("SELECT kind, COUNT(*) AS n FROM mails GROUP BY kind")}
-        folders = self.db.execute("SELECT COUNT(*) AS n, SUM(covered_from IS NULL) AS partial FROM folders").fetchone()
+        folders = self.db.execute("SELECT COUNT(*) AS n FROM folders").fetchone()
+        partial = [r["path"] for r in self.db.execute("SELECT path FROM folders WHERE covered_from IS NULL OR covered_from = '' ORDER BY path")]
         return {
             "path": str(self.path), "count": row["n"], "oldest": row["oldest"] or "", "newest": row["newest"] or "",
             "inbox": kinds.get("inbox", 0), "sent": kinds.get("sent", 0), "days": self.days(),
             "last_sync": self.get_meta("last_sync") or "", "last_full": self.get_meta("last_full") or "",
-            "folders": folders["n"], "partial_folders": int(folders["partial"] or 0),
+            "folders": folders["n"], "partial_folders": len(partial), "partial_paths": partial,
         }
 
     # --- 書き込み (キャッシュのファイルだけ) -------------------------------
@@ -287,6 +288,7 @@ def sync(
     新しい順にたどる。キャッシュにあるメールは、ID と日時だけを見て飛ばす (本文を読まない) ので、速い。
     前回に期間の端まで取り込んだフォルダは、前回の最新のあたりで止める (差分)。full=True は、期間の全部を見直し、
     Outlook に無くなったメールを、キャッシュから除く。max_seconds を超えたら止め、次回に続きを取り込む。
+    読めない 1 通 (保護されたメールなど) や、開けないフォルダは飛ばして、ほかを取り込む (数と最初のエラーを返す)。
     """
     now = now or datetime.now()
     if days is not None:
@@ -297,47 +299,66 @@ def sync(
     known = store.known_ids()
     added = {"inbox": 0, "sent": 0}
     removed = errors = 0
+    first_error = ""
+    failed_folders: list[str] = []
     timed_out = False
     all_seen: set[str] = set()
     scanned_paths: set[str] = set()
     folders = client.mail_folders()
-    for kind, folder in folders:
+    own = client.own_addresses() if hasattr(client, "own_addresses") else set()
+
+    def note_error(exc: Exception) -> None:
+        nonlocal errors, first_error
+        errors += 1
+        first_error = first_error or f"{type(exc).__name__}: {exc}"[:200]
+
+    for kind, folder, path in folders:
         folder_id = str(getattr(folder, "EntryID", "") or "")
-        path = oc.folder_path(folder) or str(getattr(folder, "Name", ""))
         state = store.folder_state(folder_id)
         covered = bool(state and state["covered_from"] and state["covered_from"] <= since)
         stop_at = None
         if covered and not full and state["newest"]:
             stop_at = datetime.strptime(state["newest"], TIME_FORMAT) - DELTA_MARGIN
-        items = folder.Items
-        items.Sort(oc.CACHE_SORT_FIELDS[kind], True)  # 新しい順
         seen: set[str] = set()
         newest: datetime | None = None
         finished = True
-        for item in items:
-            if clock() - started > max_seconds:
-                finished, timed_out = False, True
-                break
-            when = oc.naive(getattr(item, oc.CACHE_TIME_ATTRS[kind], None))
-            if when is None:
-                continue  # 日時の無いアイテム (メール以外) は取り込まない
-            if when < window_start or (stop_at is not None and when < stop_at):
-                break  # 新しい順なので、これより後ろは、期間の外か、取り込み済み
-            newest = newest or when
-            entry_id = str(getattr(item, "EntryID", "") or "")
-            if not entry_id:
-                continue
-            seen.add(entry_id)
-            if entry_id in known:
-                store.touch_location(entry_id, folder_id, path)
-                continue
-            try:
-                store.add_mail(client.mail_record(item, when), kind, folder_id, path)
-            except Exception:  # noqa: BLE001 - 1 通の失敗で、ほかを止めない (COM のエラーは型が多様)
-                errors += 1
-                continue
-            known.add(entry_id)
-            added[kind] += 1
+        try:
+            items = folder.Items
+            items.Sort(oc.CACHE_SORT_FIELDS[kind], True)  # 新しい順
+            for item in items:
+                if clock() - started > max_seconds:
+                    finished, timed_out = False, True
+                    break
+                try:
+                    when = oc.naive(getattr(item, oc.CACHE_TIME_ATTRS[kind], None))
+                    entry_id = str(getattr(item, "EntryID", "") or "") if when is not None else ""
+                except Exception as exc:  # noqa: BLE001 - 日時や ID も読めないメールがある (COM のエラーは型が多様)
+                    note_error(exc)
+                    continue
+                if when is None:
+                    continue  # 日時の無いアイテム (メール以外) は取り込まない
+                if when < window_start or (stop_at is not None and when < stop_at):
+                    break  # 新しい順なので、これより後ろは、期間の外か、取り込み済み
+                newest = newest or when
+                if not entry_id:
+                    continue
+                seen.add(entry_id)
+                if entry_id in known:
+                    store.touch_location(entry_id, folder_id, path)
+                    continue
+                try:
+                    record = client.mail_record(item, when)
+                    mail_kind = kind if kind != "other" else ("sent" if record["sender_addr"].lower() in own else "inbox")
+                    store.add_mail(record, mail_kind, folder_id, path)
+                except Exception as exc:  # noqa: BLE001 - 1 通の失敗で、ほかを止めない
+                    note_error(exc)
+                    continue
+                known.add(entry_id)
+                added[mail_kind] += 1
+        except Exception as exc:  # noqa: BLE001 - 開けない・たどれないフォルダは飛ばし、次のフォルダへ進む
+            note_error(exc)
+            failed_folders.append(path)
+            finished = False
         if finished:
             all_seen.update(seen)
             scanned_paths.add(path)
@@ -347,17 +368,19 @@ def sync(
             store.save_folder_state(folder_id, kind, path, latest, reached, _stamp(now))
             if full:
                 removed += store.prune_folder(folder_id, since, seen)
+        elif not state:
+            store.save_folder_state(folder_id, kind, path, None, "", _stamp(now))  # 途中のフォルダとして数える (cache-status)
         store.db.commit()  # フォルダごとに保存する (途中で止まっても、取り込んだ分は残る)
         if timed_out:
             break
-    if full and not timed_out:
-        removed += store.prune_missing_folders({str(getattr(f, "EntryID", "") or "") for _, f in folders})
+    if full and not timed_out and not failed_folders:
+        removed += store.prune_missing_folders({str(getattr(f, "EntryID", "") or "") for _, f, _ in folders})
         removed += store.prune_unseen(since, all_seen, scanned_paths)
         store.set_meta("last_full", _stamp(now))
     if not timed_out:
         store.set_meta("last_sync", _stamp(now))
     store.db.commit()
     return {
-        "added": added, "removed": removed, "errors": errors, "timed_out": timed_out, "full": full,
-        "folders": len(folders), "seconds": clock() - started, "days": store.days(),
+        "added": added, "removed": removed, "errors": errors, "first_error": first_error, "failed_folders": failed_folders,
+        "timed_out": timed_out, "full": full, "folders": len(folders), "seconds": clock() - started, "days": store.days(),
     }

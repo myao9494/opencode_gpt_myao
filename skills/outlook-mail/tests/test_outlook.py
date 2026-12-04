@@ -62,7 +62,8 @@ class FakeItems(FakeCollection):
     def Sort(self, field, descending=False):  # noqa: N802
         self.sort_calls.append((field, descending))
         attr = field.strip("[]")
-        self._items.sort(key=lambda item: getattr(item, attr), reverse=descending)
+        # 本物の Outlook は、読めないメールでも並べ替えられる (BrokenMail は _sort_key で並ぶ)
+        self._items.sort(key=lambda item: item.__dict__.get("_sort_key") or getattr(item, attr), reverse=descending)
 
     def Restrict(self, condition):  # noqa: N802
         self.restrict_calls.append(condition)
@@ -195,7 +196,8 @@ class FakeNamespace:
     def __init__(self, defaults: dict[int, FakeFolder], registry: dict[str, FakeFolder]) -> None:
         self.defaults = defaults
         self.registry = registry
-        self.CurrentUser = type("U", (), {"Name": "テスト 太郎"})()
+        self.CurrentUser = type("U", (), {"Name": "テスト 太郎", "Address": "/o=example/cn=taro"})()
+        self.Stores: list = []
 
     def GetDefaultFolder(self, folder_id: int) -> FakeFolder:  # noqa: N802
         return self.defaults[folder_id]
@@ -775,6 +777,38 @@ class CountingMail(FakeMail):
         self._body = value
 
 
+class BrokenMail(FakeMail):
+    """日時を読むとエラーになるメール (保護されたメールなど)。"""
+
+    @property
+    def ReceivedTime(self):  # noqa: N802
+        raise RuntimeError("操作に失敗しました")
+
+    @ReceivedTime.setter
+    def ReceivedTime(self, value) -> None:  # noqa: N802
+        self._sort_key = value
+
+
+class BrokenItems(FakeItems):
+    """たどると途中でエラーになるフォルダの Items。"""
+
+    def __iter__(self):
+        raise RuntimeError("フォルダを開けません")
+
+
+class FakeStore:
+    def __init__(self, root: FakeFolder, file_path: str) -> None:
+        self.root = root
+        self.FilePath = file_path
+        self.DisplayName = root.Name
+
+    def GetRootFolder(self) -> FakeFolder:  # noqa: N802
+        return self.root
+
+    def GetDefaultFolder(self, folder_id: int):  # noqa: N802
+        raise RuntimeError("PST に既定のフォルダはありません")
+
+
 NOW = datetime(2026, 11, 10, 9, 0)
 
 
@@ -1051,6 +1085,65 @@ class CacheTests(OutlookTestCase):
             self.assertFalse(result["timed_out"])
             self.assertEqual(result["added"], {"inbox": 1, "sent": 1})
             self.assertEqual(store.status()["count"], 4)
+
+    def test_自分で作ったフォルダとPSTも取り込み_予定表_下書きは除く(self) -> None:
+        # メールボックスの直下に作ったフォルダ (人がフォルダで整理している)
+        project = FakeFolder("案件B", parent=self.app.root, registry=self.app.namespace.registry)
+        sub = project.Folders.Add("2026")
+        self.add(sub, CountingMail(long_id("p"), "仕様の確認", "高橋", datetime(2026, 11, 4, 9, 0), body="仕様書を見ました。"))
+        mine = self.add(project, CountingMail(long_id("q"), "RE: 仕様の確認", "テスト 太郎", datetime(2026, 11, 4, 10, 0), body="回答します。"))
+        mine.SenderEmailAddress = "/O=EXAMPLE/CN=TARO"
+        self.add(self.app.namespace.defaults[16], CountingMail(long_id("r"), "書きかけ", "テスト 太郎", datetime(2026, 11, 9, 9, 0)))
+        self.app.namespace.defaults[9].DefaultItemType = 1  # 予定表
+        # PST (個人用フォルダ)
+        pst_root = FakeFolder("個人用フォルダー", registry=self.app.namespace.registry)
+        pst_folder = FakeFolder("保管", parent=pst_root, registry=self.app.namespace.registry)
+        self.add(pst_folder, CountingMail(long_id("s"), "保管した連絡", "伊藤", datetime(2026, 11, 3, 9, 0), body="PST の中のメール"))
+        self.app.namespace.Stores = [FakeStore(pst_root, "C:/mail/archive.pst"), FakeStore(self.app.root, "C:/ost/main.ost")]
+        code, out, _ = self.run_cli(["cache-sync"], self.app)
+        self.assertEqual(code, 0)
+        self.assertIn("新規 7 通 (受信 5 / 送信 2)", out)
+        _, listing, _ = self.offline(["cache-search", "--no-sync", "--limit", "50"])
+        self.assertIn("受信 案件B/2026 | 高橋", listing)
+        self.assertIn("送信 案件B | テスト 太郎", listing)  # 自分が送ったメールは、どのフォルダでも「送信」
+        self.assertIn("受信 個人用フォルダー/保管 | 伊藤", listing)
+        self.assertNotIn("書きかけ", listing)  # 下書きは取り込まない
+        _, out, _ = self.offline(["cache-search", "--in-folder", "案件B", "--folder", "sent", "--no-sync"])
+        self.assertIn("表示 1 件", out)
+        _, out, _ = self.run_cli(["cache-sync", "--full"], self.app)  # 取り直しても、増えも減りもしない
+        self.assertIn("新規 0 通", out)
+        self.assertIn("キャッシュ: 7 通", out)
+
+    def test_読めないメールがあっても_止まらずに残りを取り込む(self) -> None:
+        # 保護されたメールなどで、日時や ID を読むとエラーになるものがある。そこで止まると、何度実行しても先へ進まない
+        self.add(self.app.inbox, BrokenMail(long_id("x"), "保護されたメール", "社外", datetime(2026, 11, 7, 9, 0)))
+        code, out, _ = self.run_cli(["cache-sync"], self.app)
+        self.assertEqual(code, 0)
+        self.assertIn("新規 4 通 (受信 3 / 送信 1)", out)
+        self.assertIn("注意: 1 通は読めず", out)
+        self.assertIn("RuntimeError: 操作に失敗しました", out)
+        self.assertNotIn("途中", out)
+
+    def test_開けないフォルダは飛ばして_ほかを取り込む(self) -> None:
+        broken = FakeFolder("壊れたフォルダ", parent=self.app.root, registry=self.app.namespace.registry)
+        broken.Items = BrokenItems()
+        code, out, _ = self.run_cli(["cache-sync"], self.app)
+        self.assertEqual(code, 0)
+        self.assertIn("新規 4 通", out)
+        self.assertIn("途中で読めなくなったフォルダがあります (壊れたフォルダ)", out)
+        self.assertIn("1 個のフォルダは、取り込みが途中です (壊れたフォルダ)", out)
+
+    def test_mail_listで自分で作ったフォルダを直接読める(self) -> None:
+        project = FakeFolder("案件B", parent=self.app.root, registry=self.app.namespace.registry)
+        self.add(project, CountingMail(long_id("p"), "仕様の確認", "高橋", datetime(2025, 1, 4, 9, 0), body="古い仕様"))
+        code, out, _ = self.run_cli(["mail-list", "--folder", "案件B"], self.app)
+        self.assertEqual(code, 0)
+        self.assertIn("仕様の確認", out)
+        code, out, _ = self.run_cli(["mail-list", "--folder", "案件A"], self.app)  # 受信トレイの下も
+        self.assertIn("RE: 見積のご連絡", out)
+        code, out, err = self.run_cli(["mail-list", "--folder", "無いフォルダ"], self.app)
+        self.assertNotEqual(code, 0)
+        self.assertIn("見つかりません", out + err)
 
     def test_長い本文は切って_印を付ける(self) -> None:
         self.add(self.app.inbox, CountingMail(long_id("h"), "長文", "田中", datetime(2026, 11, 9, 12, 0), body="あ" * (cache.BODY_MAX_CHARS + 50)))
