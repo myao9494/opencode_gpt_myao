@@ -178,6 +178,7 @@ class PdfImageTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         folder = self.tmp / ".handoff" / "converted" / "scan.pdf_画像"
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ["p002_1.jpg", "p003_1.png", "p004_1.png"])
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK — 3 枚を読み直し"), out)
         self.assertEqual((folder / "p002_1.jpg").read_bytes(), FAKE_JPEG, "JPEG はそのまま")
         width, height, color, depth, rows = png_pixels((folder / "p003_1.png").read_bytes())
         self.assertEqual((width, height, color, depth), (W, H, 0, 1))

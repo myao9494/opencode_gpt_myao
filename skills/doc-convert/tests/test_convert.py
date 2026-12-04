@@ -547,6 +547,35 @@ class CliTests(Base):
             self.assertEqual(text.splitlines()[int(number) - 1], heading)
         self.assertEqual(hashlib.sha256(self.docx.read_bytes()).hexdigest(), before)  # 元のファイルは変わらない
 
+    def test_最後の行は検査OK(self) -> None:
+        code, out, _ = self.run_cli("convert", "報告書.docx")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK — .handoff/converted/報告書.docx.md を読み直して"), out)
+
+    def test_書いた中身が欠けたら_検査NG(self) -> None:
+        real = Path.write_text
+
+        def short_write(path, text, *args, **kwargs):  # ディスクがいっぱいなどで、途中までしか書けなかった
+            return real(path, text[:20], *args, **kwargs)
+
+        with patch.object(Path, "write_text", short_write):
+            code, out, _ = self.run_cli("convert", "報告書.docx")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — 変換した .md の中身が、書いたものと違います", out)
+
+    def test_変換の間に元のファイルが変わったら_検査NG(self) -> None:
+        real = core.convert_file
+
+        def touching(source, options):
+            result = real(source, options)
+            source.write_bytes(source.read_bytes() + b"x")  # 誰かが保存した
+            return result
+
+        with patch.object(core, "convert_file", touching):
+            code, out, _ = self.run_cli("convert", "報告書.docx")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("元のファイルが、変換の間に変わっています", out)
+
     def test_文字数は文字で数える(self) -> None:
         _, out, _ = self.run_cli("convert", "報告書.docx")
         text = (self.work / ".handoff" / "converted" / "報告書.docx.md").read_text(encoding="utf-8")

@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -115,7 +116,7 @@ def unique_file(directory: Path, filename: str) -> Path:
     return candidate
 
 
-def save_attachments(files: list[tuple[str, bytes]], directory: Path) -> list[Path]:
+def save_attachments(files: list[tuple[str, bytes]], directory: Path) -> list[tuple[Path, bytes]]:
     number = 2
     base = directory
     while directory.exists():
@@ -126,8 +127,32 @@ def save_attachments(files: list[tuple[str, bytes]], directory: Path) -> list[Pa
     for name, data in files:
         target = unique_file(directory, safe_file_name(name))
         target.write_bytes(data)
-        saved.append(target)
+        saved.append((target, data))
     return saved
+
+
+VERIFY_FAILED = 6  # 書いた後の検査で、問題が見つかった
+IMAGE_MAGIC = {"png": b"\x89PNG\r\n\x1a\n", "jpg": b"\xff\xd8\xff"}
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def report_check(problems: list[str], ok_text: str, out: TextIO) -> int:
+    """書いたファイルを読み直して確かめた結果を、最後の行に書く。問題があれば、終了コード 6。"""
+    if problems:
+        out.write("検査: NG — " + " / ".join(problems) + "。このことを、そのまま人に報告する\n")
+        return VERIFY_FAILED
+    out.write(f"検査: OK — {ok_text}\n")
+    return 0
+
+
+def check_written(path: Path, expected: bytes, label: str) -> list[str]:
+    try:
+        return [] if path.read_bytes() == expected else [f"{label} の中身が、書いたものと違います"]
+    except OSError as exc:
+        return [f"{label} を読み直せません ({exc})"]
 
 
 def build_options(args: argparse.Namespace) -> core.Options:
@@ -139,6 +164,7 @@ def build_options(args: argparse.Namespace) -> core.Options:
 
 def cmd_convert(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextIO) -> int:
     source = check_input(args.file, cwd, roots)
+    source_digest = digest(source)
     result = core.convert_file(source, build_options(args))
     directory = cwd / OUT_SUBDIR
     directory.mkdir(parents=True, exist_ok=True)
@@ -154,10 +180,11 @@ def cmd_convert(args: argparse.Namespace, cwd: Path, roots: list[str], out: Text
         out.write("目次 (行番号: 見出し。必要な部分だけ read の offset / limit で読む):\n")
         for number, line in headings:
             out.write(f"  {number}: {line}\n")
+    saved: list[tuple[Path, bytes]] = []
     if result.files and args.attachments:
         saved = save_attachments(result.files, directory / (target.name[: -len(".md")] + "_添付"))
         out.write(f"添付を取り出しました ({len(saved)} 個。Office・PDF・メールは convert、画像は read で読む):\n")
-        for path in saved:
+        for path, _ in saved:
             out.write(f"  {path.relative_to(cwd).as_posix()}\n")
     elif result.files:
         out.write(f"添付: {len(result.files)} 個 (取り出すには --attachments)\n")
@@ -168,7 +195,13 @@ def cmd_convert(args: argparse.Namespace, cwd: Path, roots: list[str], out: Text
     if len(result.markdown.strip()) == 0:
         out.write("注意: 変換結果が空です\n")
         return 4
-    return 0
+    problems = check_written(target, text.encode("utf-8"), "変換した .md")
+    for path, data in saved:
+        problems += check_written(path, data, f"添付 {path.name}")
+    if digest(source) != source_digest:
+        problems.append("元のファイルが、変換の間に変わっています")
+    extra = f"、添付 {len(saved)} 個も同じ中身" if saved else ""
+    return report_check(problems, f"{shown} を読み直して書いた中身と同じ{extra}。元のファイルは変わっていない", out)
 
 
 def cmd_info(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextIO) -> int:
@@ -203,6 +236,7 @@ def cmd_images(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextI
         pages = pages[:IMAGES_MAX_PAGES]
     result = pdf_images.extract(reader, pages)
     status = 0
+    problems: list[str] = []
     if result.images:
         directory = new_directory(cwd / OUT_SUBDIR / (safe_name(source.name) + "_画像"))
         counts: dict[int, int] = {}
@@ -211,6 +245,9 @@ def cmd_images(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextI
             counts[image.page] = counts.get(image.page, 0) + 1
             target = directory / f"p{image.page:03d}_{counts[image.page]}.{image.ext}"
             target.write_bytes(image.data)
+            problems += check_written(target, image.data, target.name)
+            if not image.data.startswith(IMAGE_MAGIC.get(image.ext, b"")):
+                problems.append(f"{target.name} が、{image.ext} の画像の形になっていません")
             size = f"{len(image.data) / 1024:,.0f} KB" if len(image.data) >= 1024 else f"{len(image.data)} バイト"
             warn = " (20 MiB を超えるので read で開けない)" if len(image.data) > READ_LIMIT_BYTES else ""
             out.write(f"  ページ {image.page}: {target.relative_to(cwd).as_posix()} ({image.width}×{image.height}、{image.kind}、{size}){warn}\n")
@@ -225,6 +262,8 @@ def cmd_images(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextI
         out.write(f"取り出せなかった: ページ {page}: {reason}\n")
     if result.unsupported:
         out.write("取り出せなかったページは「未確認」とし、要るなら、そのページを画像 (PNG など) にしてもらうよう人に頼む\n")
+    if result.images:
+        return report_check(problems, f"{len(result.images)} 枚を読み直し、書いた中身と同じで、画像の形 (PNG・JPEG) になっている", out)
     return status
 
 

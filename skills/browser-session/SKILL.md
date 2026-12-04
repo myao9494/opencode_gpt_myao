@@ -31,7 +31,7 @@ description: Edge・Chrome を開いたまま同じタブにつなぎ直し、Py
    - `open` は、開いた URL が、渡した URL と同じかを確かめる。同じなら「URL の確認: 渡した URL のとおりに開きました」。**違えば、両方の URL を出して、終了コード 5**: 「開いた URL が、渡した URL と違います」(転送された。ログインの画面なら人にログインしてもらって、もう一度 `open`。そうでなければ、両方の URL を報告する)、「ブラウザが受け取った URL が…違います (渡し方の不具合)」(人に報告する)。違ったまま、別のページの内容で答えない。
    - `?` も `&` も `%` も無い短い URL なら、`run.bat open https://intranet.example/parts` でもよい。
 
-   - **ファイルの URL(社内の `.xlsx` `.pdf` など)を保存するだけなら、スクリプトは要らない:** `run.bat download --url-file .handoff/browser/url.json`(短い URL なら `download <URL>`)。ログインしたまま(Cookie つきで)`.handoff/browser/downloads/` に保存し、パスを出す(同じ名前は `_2`)。新しいタブで行い、終わったら閉じる(作業中のタブは変えない)。HTML が返ったら(ログインの画面など)、保存せず、そのタブを作業中のタブとして残す → 人にログインしてもらい、もう一度 `download`。保存したファイルは、スキル `doc-convert` の `convert` で読む。
+   - **ファイルの URL(社内の `.xlsx` `.pdf` など)を保存するだけなら、スクリプトは要らない:** `run.bat download --url-file .handoff/browser/url.json`(短い URL なら `download <URL>`)。ログインしたまま(Cookie つきで)`.handoff/browser/downloads/` に保存し、パスを出す(同じ名前は `_2`)。新しいタブで行い、終わったら閉じる(作業中のタブは変えない)。HTML が返ったら(ログインの画面など)、保存せず、そのタブを作業中のタブとして残す → 人にログインしてもらい、もう一度 `download`。保存したファイルは、スキル `doc-convert` の `convert` で読む。最後の行の「検査: OK / NG」は、保存したファイルを読み直し、受け取った中身・サーバーの知らせた大きさと比べた結果。NG(終了コード 6)なら、そのまま報告する。
 4. **画面を調べてから、操作を書く。** `snapshot` で、入力欄・ボタン・リンク・表と、指定に使えるセレクタ(`→ #kw` など)を読む。足りなければ `text`。
 
    ```

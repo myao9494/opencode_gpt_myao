@@ -14,6 +14,7 @@
   - リンク先のノートが Vault にあるか。未レビューの AI のノートを出典にしていないか
   - 「未確認」「要確認」「TODO」の残り (注意として一覧にする)
 書くのは .handoff/ の中だけ。上書きはしない。
+join は最後に、下書きを読み直して確かめ、最後の行に「検査: OK / NG」を出す (NG は終了コード 6)。
 """
 from __future__ import annotations
 
@@ -32,6 +33,7 @@ PENDING_RE = re.compile(r"未確認|要確認|TODO|TBD")
 DESU_END = ("です", "ます", "ました", "ません", "でした", "ましょう", "ください", "でしょう")
 DEARU_END = ("である", "だ", "であった", "ではない")
 MAX_FILE_BYTES = 2_000_000
+VERIFY_FAILED = 6
 
 OUTLINE_TEMPLATE = """# {title}
 
@@ -339,7 +341,31 @@ def cmd_join(folder: Path, cwd: Path, with_title: bool, out: TextIO) -> int:
     if report.notes or report.pending:
         out.write(f"注意 {len(report.notes)} 件、未確認の残り {len(report.pending)} 件があります (check で一覧を見て、報告に書く)\n")
     out.write("Vault に保存するなら vault-notes の new-note --body-file に、このファイルを渡す\n")
+    problems = verify_draft(target, text, [p for p in parts if p])
+    if problems:
+        out.write("検査: NG — " + " / ".join(problems) + "。ここで止めて、そのまま人に報告する\n")
+        return VERIFY_FAILED
+    out.write(f"検査: OK — 読み直し、書いた中身と同じで、節 {len(sections)} 個が目次の順に入っている\n")
     return 0
+
+
+def verify_draft(target: Path, text: str, parts: list[str]) -> list[str]:
+    """下書きを読み直し、書いた中身と同じか、各節がそのまま目次の順に入っているかを確かめる。"""
+    try:
+        written = target.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        return [f"下書きを読み直せません ({exc})"]
+    problems = []
+    if written != text:
+        problems.append(f"ファイルの中身が、書いたものと違います ({len(written):,} 文字 / 書いたもの {len(text):,} 文字)")
+    position = 0
+    for number, part in enumerate(parts, 1):
+        found = written.find(part, position)
+        if found < 0:
+            problems.append(f"{number} 番目の部分が、そのまま (または目次の順に) 入っていません")
+            break
+        position = found + len(part)
+    return problems
 
 
 def build_parser() -> argparse.ArgumentParser:

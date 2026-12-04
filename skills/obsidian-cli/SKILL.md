@@ -18,7 +18,7 @@ description: 公式の Obsidian CLI で、ノートを開く・名前の変更�
 ## 守ること
 
 - ノートの新規作成と本文の修正は、スキル `vault-notes`。CLI の `create`・`append`・`prepend` は使わない(frontmatter の値 1 つだけなら `property:set` でよい。先に `vault-notes` の `backup`)。
-- **名前の変更・移動は、必ず CLI で**(下の「整理する」)。シェルや `git mv` で動かすと、リンクが直らない。
+- **名前の変更・移動は、必ずこのスキルのスクリプトで**(中で CLI を使う。下の「整理する」)。シェルや `git mv` で動かすと、リンクが直らない。
 - **消さない。** `delete`、`history:restore`、`sync:restore`、`plugin:install`・`plugin:uninstall`・`theme:install`・`theme:uninstall`、`publish:*`、削除のプラグインのコマンドは使わない(人が行う)。
 - `eval`・`dev:*` は、プラグインやテーマの開発を頼まれたときだけ。`.obsidian/` の中は書き換えない。
 
@@ -34,24 +34,22 @@ obsidian open path="01_data/2026/11/07/報告書.md"
 
 ## 整理する(名前の変更・移動)
 
-Obsidian が、ほかのノートのリンクと埋め込みを自動で直す。承認は待たない。
+Obsidian が、ほかのノートのリンクと埋め込みを自動で直す。承認は待たない。**動かすのは、必ずスクリプトで**(`<スキルのフォルダ>\run.bat`。Mac・Linux は `run.sh`。作業フォルダから実行する)。CLI の `move`・`rename` を直接使わない。
 
-1. Vault の `.obsidian/app.json` が `"alwaysUpdateLinks": true` か確かめる。違えば動かさず、設定を頼む。
-2. 3 つ以上動かすときは、`.handoff/obsidian_整理_話題.md` に「元 → 先、理由」の表を書く。Vault の `AGENTS.md` のフォルダの決まりに合わせ、分からないものは動かさず「要確認」にする。
-3. 動かす前に、`obsidian unresolved total`(切れたリンクの数)を控える。
-4. 1 つずつ動かす。`Error:` が出たら、そこで止めて報告する。
+1. 3 つ以上動かすときは、`.handoff/obsidian_整理_話題.md` に「元 → 先、理由」の表を書く。Vault の `AGENTS.md` のフォルダの決まりに合わせ、分からないものは動かさず「要確認」にする。
+2. 1 つずつ動かす。
 
    ```
-   obsidian rename file="見積の件" name="見積_足場"
-   obsidian move file="締付メモ" to="01_data/手順"
-   obsidian move path="01_data/000_適宜移す/構成図.png" to="01_data/画像/構成図_A橋.png"
+   run.bat rename --file "見積の件" --name "見積_足場"
+   run.bat move --file "締付メモ" --to "01_data/手順"
+   run.bat move --path "01_data/000_適宜移す/構成図.png" --to "01_data/画像/構成図_A橋.png"
    ```
 
-   - `rename` の `name=` は拡張子なしでよい。`move` の `to=` は、フォルダか、新しい名前つきのパス。
-   - **移動先のフォルダが無いと失敗する。** 先にシェルで作る(Windows は `mkdir "01_data\手順"`、Mac は `mkdir -p "01_data/手順"`)。
-   - 添付ファイル(画像・PDF など)も、この方法で動かす。
-5. 確かめる: `obsidian unresolved total` が増えていないこと、`obsidian file path=新しいパス` で見つかること。Vault が Git にあれば、`git status` で変更と出たノートだけが、リンクを書き換えられたノート(移動だけなら、名前だけのリンク `[[見積の件]]` は書き換わらない)。
-6. 報告する: 動かしたもの(元 → 先)、リンクを書き換えられたノートの数(確かめた数。0 なら 0)、切れたリンクの数の前後、要確認のもの。
+   - スクリプトが、毎回同じ順で行う: リンクの自動更新の設定(`.obsidian/app.json` の `alwaysUpdateLinks`。オフなら動かさずに止まる)→ 切れたリンクの数を控える → 移動先のフォルダを作る → CLI で動かす → 切れたリンクの数・新しいパスで見つかるか・元の場所に残っていないかを確かめる。
+   - **出力の最後の行の「検査: OK / NG」を見る。** NG(終了コード 6)か「エラー:」(終了コード 2)なら、そこで止めて、その行をそのまま報告する(残りは動かさない)。
+   - `--file` はリンクと同じ解決(名前に `.` があれば拡張子まで)。同名が複数あるときや添付ファイルは `--path`。ほかの Vault は `--vault 名前`。
+3. Vault が Git にあれば、`git status` で変更と出たノートが、リンクを書き換えられたノート(移動だけなら、名前だけのリンク `[[見積の件]]` は書き換わらない)。
+4. 報告する: 動かしたもの(元 → 先)、検査の行、リンクを書き換えられたノートの数(確かめた数。0 なら 0)、要確認のもの。
 
 - 名前の変更・移動だけでは中身は変わらないので、`vault-notes` の `backup` と `mark-edit` は付けない。
 - 動かした後、元のフォルダが空になったか `obsidian files` などで確かめ、空なら消さずに報告する(確かめずに「空」と書かない)。

@@ -113,8 +113,21 @@ def unique(path: Path) -> Path:
     return candidate
 
 
+VERIFY_FAILED = 6  # 書いた後の検査で、問題が見つかった
+
+
+def report_check(problems: list[str], ok_text: str, out: TextIO) -> int:
+    """書いた (移した) 結果を読み直して確かめた結果を、最後の行に書く。問題があれば、終了コード 6。"""
+    if problems:
+        out.write("検査: NG — " + " / ".join(problems) + "。このことを、そのまま人に報告する\n")
+        return VERIFY_FAILED
+    out.write(f"検査: OK — {ok_text}\n")
+    return 0
+
+
 def cmd_fix(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextIO) -> int:
     path = check_path(args.file, cwd, roots)
+    source_bytes = path.read_bytes()
     decoded = read_file(path, args.encoding)
     lines = decoded.text.splitlines(keepends=True)
     repaired: list[tuple[int, str, str]] = []
@@ -153,7 +166,20 @@ def cmd_fix(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextIO) 
     if remaining:
         out.write(f"注意: 直せなかった文字化けの疑いが {len(remaining)} 行あります (例: {remaining[:5]} 行目)\n")
     out.write("元のファイルを置き換えるかは、人が決める (自分で上書きしない)\n")
-    return 0
+    problems = []
+    written = target.read_bytes()
+    if written != data:
+        problems.append("書いたファイルの中身が、書いたものと違います")
+    try:
+        reread = written.decode("cp932" if args.to == "cp932" else "utf-8-sig")
+    except UnicodeDecodeError as exc:
+        reread = ""
+        problems.append(f"書いたファイルを、{args.to} として読み直せません ({exc})")
+    if reread and len(reread.splitlines()) != len(decoded.text.splitlines()):
+        problems.append(f"行の数が変わっています ({len(decoded.text.splitlines())} → {len(reread.splitlines())} 行)")
+    if path.read_bytes() != source_bytes:
+        problems.append("元のファイルが変わっています")
+    return report_check(problems, f"書いたファイルを {args.to} として読み直せ、行の数は元と同じ。元のファイルは変わっていない", out)
 
 
 def cmd_text(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextIO) -> int:

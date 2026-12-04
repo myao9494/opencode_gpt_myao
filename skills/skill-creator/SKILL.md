@@ -31,6 +31,7 @@ Anthropic の skill-creator(元の手順書は `references/upstream-SKILL.md`。
    ```
 
    `--script` は、`run.bat`・`run.sh`・`scripts/`・`tests/` も置く(計算・変換・集計など、毎回同じ処理があるとき)。
+   出力の最後の行の「検査: OK / NG」を見る。スクリプトが置いたファイルを読み直し、雛形と同じか、`SKILL.md` の `name` が合っているか、`run.sh` が実行できるかを、機械的に確かめた結果。NG(終了コード 6)なら、やり直さずに、その行をそのまま報告する。
 3. **`description` を書く。** 「何をするか」と「いつ使うか(言いそうな言葉を 2〜3 個)」を、80 文字くらいまで(説明文の合計に上限がある)。いつ使うかは、本文ではなくここに書く(本文は、使うと決めた後にしか読まれない)。
 4. **本文を書く**(下の「書き方」)。300 行まで。長い資料は `references/` に分け、本文に「〜のときだけ `references/〜.md` を読む」と書く。
 5. `--script` のときは、`scripts/` の処理と `tests/` を、スキル `python-coding` に従って書き、テストを通す(`python -m unittest discover -s <スキルのフォルダ>/tests`)。Word・Excel などは、スクリプトで直接開かず、手順に「先に `doc-convert` で変換し、できた `.md` をスクリプトに渡す」と書く(`openpyxl` などを探さない・入れない)。

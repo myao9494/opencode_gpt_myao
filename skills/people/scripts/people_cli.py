@@ -330,6 +330,41 @@ def stamp(now: dt.datetime) -> str:
     return now.strftime("%Y-%m-%d %H:%M:%S")
 
 
+VERIFY_FAILED = 6  # 書いた後の検査で、問題が見つかった
+
+
+def reload_person(path: Path) -> Person:
+    """書いた人物ノートを、ファイルから読み直す (load_people と同じ読み方)。"""
+    lines, body = split_note(path.read_text(encoding="utf-8", errors="replace"))
+    front = parse_front(lines)
+    name = front.get("name") if isinstance(front.get("name"), str) else ""
+    return Person(path, str(name or path.stem), front, body)
+
+
+def verify_person(path: Path, values: dict[str, str | list[str]], sections: dict[str, list[str]], out: TextIO, ok_text: str) -> int:
+    """書いた人物ノートを読み直し、項目と、節に足した行が、そのとおりかを確かめる。最後の行に 検査: OK / NG。"""
+    problems = []
+    try:
+        person = reload_person(path)
+    except OSError as exc:
+        problems.append(f"人物ノートを読み直せません ({exc})")
+    else:
+        for key, value in values.items():
+            got = person.items(key) if isinstance(value, list) else person.text(key)
+            if got != value:
+                problems.append(f"{key} が違います ({got or 'なし'})")
+        for heading, lines in sections.items():
+            have = person.section(heading)
+            missing = [line for line in lines if line not in have]
+            if missing:
+                problems.append(f"「{heading.lstrip('# ')}」に、足した行がありません ({missing[0][:30]})")
+    if problems:
+        out.write("検査: NG — " + " / ".join(problems) + "。このことを、そのまま人に報告する\n")
+        return VERIFY_FAILED
+    out.write(f"検査: OK — {ok_text}\n")
+    return 0
+
+
 def write_note(path: Path, text: str) -> None:
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
@@ -685,7 +720,8 @@ def cmd_new(folder: Path, vault: Path, people: list[Person], args: argparse.Name
     folder.mkdir(parents=True, exist_ok=True)
     write_note(target, text)
     out.write(f"人物ノートを作りました: {relative}\n  ai_reviewed: false (人が Obsidian で確かめて ✓ にするまで、根拠にしない)\n")
-    return 0
+    expected = {k: v for k, v in values.items() if k not in ("tags", "created")}
+    return verify_person(target, expected, {POINT_HEADING: points}, out, "読み直し、氏名・アドレス・所属などと要点が、指定どおり")
 
 
 def mark_edit(front: list[str], values: dict[str, str | list[str]], now: dt.datetime) -> list[str]:
@@ -727,7 +763,8 @@ def cmd_set(vault: Path, people: list[Person], args: argparse.Namespace, now: dt
         return 0
     write_note(person.path, updated)
     out.write(f"直しました: {relative} ({', '.join(changed)})\n  ai_edited: {stamp(now)} / ai_reviewed: false (人が確かめて ✓ にする)\n")
-    return 0
+    expected = {**values, "ai_edited": stamp(now), "ai_reviewed": "false"}
+    return verify_person(person.path, expected, {POINT_HEADING: points}, out, "読み直し、直した項目と足した要点がそのとおり (元の別名・アドレスも残っている)")
 
 
 def cmd_memo(vault: Path, people: list[Person], args: argparse.Namespace, now: dt.datetime, out: TextIO) -> int:
@@ -747,7 +784,7 @@ def cmd_memo(vault: Path, people: list[Person], args: argparse.Namespace, now: d
         return 0
     write_note(person.path, updated)
     out.write(f"メモを足しました: {relative}\n- {line}\n  ai_reviewed: false (人が確かめて ✓ にする)\n")
-    return 0
+    return verify_person(person.path, {"ai_edited": stamp(now), "ai_reviewed": "false"}, {MEMO_HEADING: [line]}, out, "読み直し、メモの節に、この行がある")
 
 
 def cmd_check(vault: Path, people: list[Person], now: dt.datetime, out: TextIO) -> int:

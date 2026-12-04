@@ -166,6 +166,18 @@ def unique_dir(parent: Path, name: str) -> Path:
     return candidate
 
 
+VERIFY_FAILED = 6  # 書いた後の検査で、問題が見つかった
+
+
+def report_check(problems: list[str], ok_text: str, out: TextIO) -> int:
+    """書いた (移した) 結果を読み直して確かめた結果を、最後の行に書く。問題があれば、終了コード 6。"""
+    if problems:
+        out.write("検査: NG — " + " / ".join(problems) + "。このことを、そのまま人に報告する\n")
+        return VERIFY_FAILED
+    out.write(f"検査: OK — {ok_text}\n")
+    return 0
+
+
 def cmd_sweep(cwd: Path, days: int | None, dry_run: bool, now: float, out: TextIO, stamp: str | None = None) -> int:
     base = find_base(cwd)
     if base is None:
@@ -218,7 +230,21 @@ def cmd_sweep(cwd: Path, days: int | None, dry_run: bool, now: float, out: TextI
         out.write(f"… ほか {len(failed) - 10} 個\n")
     if over:
         out.write(f"注意: 一度に移動できるのは {MAX_SWEEP_FILES} 個までです。残り {over} 個は、もう一度 sweep してください\n")
-    return 0 if not failed else 4
+    problems = []
+    for entry, destination in moved:
+        if entry.path.exists():
+            problems.append(f"{entry.rel} が、元の場所に残っています")
+        elif not destination.is_file() or destination.stat().st_size != entry.size:
+            problems.append(f"{entry.rel} が、{TRASH_NAME}/ に同じ大きさで見つかりません")
+    if moved:
+        recorded = (trash / f"{batch.name}.manifest.txt").read_text(encoding="utf-8").splitlines() if (trash / f"{batch.name}.manifest.txt").is_file() else []
+        if len(recorded) != len(moved):
+            problems.append(f"移動の記録が {len(recorded)} 行です ({len(moved)} 個を移動)")
+    if problems:
+        return report_check(problems, "", out)
+    if failed:
+        return 4
+    return report_check([], f"{len(moved)} 個が {TRASH_NAME}/ に同じ大きさであり、元の場所には無い。移動の記録も {len(moved)} 行", out)
 
 
 def build_parser() -> argparse.ArgumentParser:

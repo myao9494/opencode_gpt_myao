@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
@@ -77,8 +78,21 @@ class DocTests(unittest.TestCase):
         draft = (folder / "draft.md").read_text(encoding="utf-8")
         self.assertTrue(draft.startswith("# 締付の作業手順書\n\n## 概要"))
         self.assertLess(draft.index("## 概要"), draft.index("## 手順"))
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK — 読み直し、書いた中身と同じで、節 2 個"), out)
         self.run_cli("join", ".handoff/doc_締付の手順")
         self.assertTrue((folder / "draft_2.md").exists())  # 上書きしない
+
+    def test_下書きが途中で切れていたら_検査NG(self) -> None:
+        self.make({
+            "01_概要.md": "## 概要\n\n締付トルクは 25 N·m とする。\n\n出典: 作業標準.pdf p.4\n",
+            "02_手順.md": "## 手順\n\n1. 作業票を用意する。\n\n出典: 作業標準.pdf p.5\n",
+        })
+        real = Path.write_text
+        with mock.patch.object(Path, "write_text", lambda path, text, *a, **k: real(path, text[:20], *a, **k)):
+            code, out, _ = self.run_cli("join", ".handoff/doc_締付の手順")
+        self.assertEqual(code, cli.VERIFY_FAILED, out)
+        self.assertIn("検査: NG — ファイルの中身が、書いたものと違います", out)
+        self.assertIn("1 番目の部分が", out)
 
     def test_用語_値_出典_番号_文体の問題を見つける(self) -> None:
         self.make({

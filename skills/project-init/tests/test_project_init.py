@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
@@ -104,6 +105,7 @@ class ApplyTests(Base):
         for entry in (".handoff/", ".venv/", "__pycache__/"):
             self.assertIn(entry + "\n", ignore)
         self.assertIn("埋まっていない【 】が 2 個残っています", out)
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK — 読み直し、AGENTS.md・.handoff/・.gitignore が決めたとおり"), out)
 
     def test_二回目は何もしない(self) -> None:
         self.run_cli("apply", str(self.proj))
@@ -112,6 +114,7 @@ class ApplyTests(Base):
         self.assertEqual(code, 0)
         self.assertEqual(self.snapshot(), before)
         self.assertIn("何もする必要がありません", out)
+        self.assertIn("検査: OK — 置くものは無く", out)
 
     def test_既存のAGENTS_mdは触らない(self) -> None:
         (self.proj / "AGENTS.md").write_text("既存の内容\n", encoding="utf-8")
@@ -175,6 +178,31 @@ class ApplyTests(Base):
         with self.assertRaises(FileExistsError):
             cli.create_new_file(target, "新\n")
         self.assertEqual(target.read_text(encoding="utf-8"), "元\n")
+
+
+class VerifyTests(Base):
+    def test_AGENTS_mdが途中までしか書けていなければ_検査NG(self) -> None:
+        real = cli.create_new_file
+        with mock.patch.object(cli, "create_new_file", lambda path, text: real(path, text[:10])):
+            code, out, _ = self.run_cli("apply", str(self.proj))
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — AGENTS.md の中身が、置こうとしたものと違います", out)
+
+    def test_gitignoreの元の行が変わったら_検査NG(self) -> None:
+        (self.proj / ".gitignore").write_text("*.log\n", encoding="utf-8")
+        def broken(path: Path, data: bytes) -> None:
+            path.write_bytes(data)  # 追記ではなく上書きしてしまう
+        with mock.patch.object(cli, "append_to_file", broken):
+            code, out, _ = self.run_cli("apply", str(self.proj))
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn(".gitignore の元の行が変わっています", out)
+
+    def test_足した行が無ければ_検査NG(self) -> None:
+        (self.proj / ".gitignore").write_text("*.log\n", encoding="utf-8")
+        with mock.patch.object(cli, "append_to_file", lambda path, data: None):
+            code, out, _ = self.run_cli("apply", str(self.proj))
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn(".gitignore に .handoff/ .venv/ __pycache__/ の行がありません", out)
 
 
 class GitignoreTests(Base):

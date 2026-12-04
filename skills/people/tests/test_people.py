@@ -76,6 +76,32 @@ class Base(unittest.TestCase):
         self.assertEqual(code, 0, err)
 
 
+class VerifyTests(Base):
+    """書いた人物ノートを読み直して確かめる。違えば「検査: NG」と終了コード 6。"""
+
+    def test_うまくいけば_最後の行が検査OK(self) -> None:
+        for argv in (("new", "山田 太郎", "--email", "taro.yamada@abc.co.jp", "--alias", "山田さん", "--point", "見積は部長決裁"),
+                     ("set", "山田さん", "--role", "仕様の窓口", "--alias", "Yamada", "--point", "図面は PDF"),
+                     ("memo", "山田さん", "改訂は PDF で送る決まり")):
+            code, out, err = self.run_cli(*argv)
+            self.assertEqual(code, 0, err)
+            self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK"), out)
+
+    def test_メモの行が書かれなかったら_NG(self) -> None:
+        self.add_yamada()
+        with mock.patch.object(cli, "add_to_section", lambda body, heading, line: body):
+            code, out, _ = self.run_cli("memo", "山田さん", "改訂は PDF で送る決まり")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — 「やり取りのメモ」に、足した行がありません", out)
+
+    def test_アドレスが書かれなかったら_NG(self) -> None:
+        real = cli.update_front
+        with mock.patch.object(cli, "update_front", lambda front, values: real(front, {**values, "emails": []})):
+            code, out, _ = self.run_cli("new", "山田 太郎", "--email", "taro.yamada@abc.co.jp")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("emails が違います", out)
+
+
 class NewTests(Base):
     def test_作る_frontmatterと節(self) -> None:
         self.add_yamada()

@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -376,6 +377,7 @@ class RealDownloadTests(RealBrowserTests):
         code, out, err = self.run_cli("download", f"{self.site}/dl/report")
         self.assertEqual(code, 0, out + err)
         self.assertIn("保存しました: .handoff/browser/downloads/見積.xlsx", out)
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK — 保存したファイルを読み直し"), out)
         self.assertEqual((downloads / "見積.xlsx").read_bytes(), XLSX_BYTES)
         code, out, err = self.run_cli("download", f"{self.site}/dl/doc.pdf")
         self.assertEqual(code, 0, out + err)
@@ -391,6 +393,20 @@ class RealDownloadTests(RealBrowserTests):
             time.sleep(0.2)  # 閉じたタブが一覧から消えるのは、少し後
         self.assertEqual(len(cli.page_targets(self.port)), before)  # 保存に使ったタブは閉じる
         self.assertEqual((downloads / "見積_2.xlsx").read_bytes(), XLSX_BYTES)  # 同じ名前は _2 (上書きしない)
+
+    def test_保存したファイルが壊れていたら_検査NG(self) -> None:
+        self.assertEqual(self.run_cli("open", f"{self.site}/dl/login")[0], 0)
+        real = browser_lib.Page.download
+
+        def broken(page, url, timeout=60.0):  # 書いている途中で、ほかのアプリが書き換えた
+            path = real(page, url, timeout)
+            path.write_bytes(path.read_bytes()[:10])
+            return path
+
+        with mock.patch.object(browser_lib.Page, "download", broken):
+            code, out, _ = self.run_cli("download", f"{self.site}/dl/doc.pdf")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — 保存したファイルの中身が、受け取ったものと違います", out)
 
     def test_httpとhttps以外は保存しない(self) -> None:
         code, _, err = self.run_cli("download", "file:///etc/passwd")

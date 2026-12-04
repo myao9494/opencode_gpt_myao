@@ -27,6 +27,7 @@ Playwright も使える (同じタブ。自動の待ち、locator、iframe):
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import re
 import sys
@@ -618,6 +619,11 @@ class Page:
                 name = filename_from_disposition(headers.get("content-disposition", "")) or filename_from_url(params["request"]["url"])
                 path = unique_path(self._out("downloads/" + safe_filename(name)))
                 path.write_bytes(data)
+                declared = headers.get("content-length", "")
+                self.last_download = {  # 保存の後の検査 (run.bat download) に使う
+                    "sha256": hashlib.sha256(data).hexdigest(), "size": len(data),
+                    "declared": int(declared) if declared.isdigit() and not headers.get("content-encoding") else None,
+                }
                 return path
         finally:
             try:

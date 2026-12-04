@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -111,6 +112,7 @@ class CliTest(Workspace):
         self.assertEqual(written.read_bytes().decode("utf-8"), "1 行目は正常\r\n見積の件です\r\n項目 と が\r\n")
         self.assertEqual((self.root / "メモ.txt").read_bytes(), content.encode("utf-8"))  # 元は変えない
         self.assertIn("直した行: 1 行", out)
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK"), out)
         self.run_cli("fix", "メモ.txt", "--to", "utf-8-bom", "--newline", "lf")
         self.assertTrue((self.root / ".handoff/mojibake/メモ_2.txt").read_bytes().startswith(b"\xef\xbb\xbf"))
 
@@ -170,3 +172,13 @@ class CliTest(Workspace):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FixVerifyTest(Workspace):
+    def test_行が消えたら_検査NG(self) -> None:
+        (self.root / "a.txt").write_bytes("1 行目\n2 行目\n3 行目\n".encode("utf-8"))
+        real = cli.core.normalize_invisible
+        with mock.patch.object(cli.core, "normalize_invisible", lambda text: (lambda r: (r[0].split("\n", 1)[1], r[1]))(real(text))):
+            code, out, _ = self.run_cli("fix", "a.txt")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — 行の数が変わっています (3 → 2 行)", out)

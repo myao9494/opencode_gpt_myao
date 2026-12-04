@@ -15,6 +15,8 @@
   2. .handoff/   サブエージェントの受け渡し用フォルダ
   3. .gitignore  .handoff/ .venv/ __pycache__/ の行を、足りないものだけ末尾に足す (追記のみ。無ければ作る)
 
+apply の最後に、置いたものを読み直して確かめ、最後の行に「検査: OK / NG」を出す (NG は終了コード 6)。
+
 守ること: 既存のファイルは上書きしない。削除しない。指定したフォルダの外には書かない。
 git は、このスクリプトからは実行しない (他のプログラムを起動しない)。.git が無いフォルダの git init は、
 スキルの手順に従って、エージェントが、plan で確かめてから実行する。ネットワークも使わない。標準ライブラリだけ。
@@ -59,6 +61,9 @@ TITLE_PLACEHOLDER = "# 【プロジェクト名】"
 MAX_TEMPLATE_BYTES = 200_000
 MAX_GITIGNORE_BYTES = 2_000_000
 SYSTEM_TOP_DIRS = {"windows", "program files", "program files (x86)", "programdata", "etc", "usr", "bin", "sbin", "system", "library", "dev", "proc", "boot"}
+
+
+VERIFY_FAILED = 6
 
 
 class InitError(Exception):
@@ -396,6 +401,56 @@ def execute(state: State, out: TextIO) -> int:
     return done
 
 
+def snapshot(state: State) -> dict[str, bytes]:
+    """apply の前の、追記する .gitignore と、触らない AGENTS.md / CLAUDE.md の中身 (検査で、壊していないかを比べる)。"""
+    names = names_in(state.target)
+    saved: dict[str, bytes] = {}
+    for key in (".gitignore", "agents.md", "claude.md"):
+        path = state.target / names[key] if key in names else None
+        if path is not None and path.is_file() and not path.is_symlink():
+            saved[names[key]] = path.read_bytes()
+    return saved
+
+
+def verify_apply(state: State, before: dict[str, bytes]) -> list[str]:
+    """置いたものを読み直して、決めたとおりかを確かめる。問題の一覧を返す (空なら OK)。"""
+    problems: list[str] = []
+    names = names_in(state.target)
+    for action in state.actions:
+        if action.kind == "create_file":
+            path = state.target / action.name
+            try:
+                written = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                problems.append(f"{action.name} を読み直せません")
+                continue
+            if written != action.text:
+                problems.append(f"{action.name} の中身が、置こうとしたものと違います ({len(written):,} 文字 / 予定 {len(action.text):,} 文字)")
+        elif action.kind == "create_dir":
+            path = state.target / ".handoff"
+            if path.is_symlink() or not path.is_dir():
+                problems.append(".handoff/ がフォルダとしてありません")
+        elif action.kind == "append_lines":
+            name = names.get(".gitignore")
+            if not name:
+                problems.append(".gitignore がありません")
+                continue
+            data = (state.target / name).read_bytes()
+            old = before.get(name, b"")
+            if not data.startswith(old):
+                problems.append(".gitignore の元の行が変わっています (追記だけのはず)")
+            lines = {ln.strip() for ln in data.decode("utf-8-sig", errors="replace").splitlines()}
+            lost = [entry for entry in action.lines if entry not in lines]
+            if lost:
+                problems.append(".gitignore に " + " ".join(lost) + " の行がありません")
+    for name, data in before.items():
+        if name.lower() != ".gitignore":
+            path = state.target / name
+            if not path.is_file() or path.read_bytes() != data:
+                problems.append(f"触らないはずの {name} が変わっています")
+    return problems
+
+
 def show_state(state: State, out: TextIO) -> None:
     out.write(f"フォルダ: {state.target}\n")
     out.write(f"Git: {state.git}\n")
@@ -499,10 +554,18 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
             out.write("実際には何も書いていません\n")
             return 0
         show_state(state, out)
-        execute(state, out)
+        before = snapshot(state)
+        done = execute(state, out)
         created = next((a for a in state.actions if a.kind == "create_file"), None)
         left = placeholders(created.text) if created else []
         out.write("削除・上書きはしていません" + (f"。AGENTS.md に、埋まっていない【 】が {len(left)} 個残っています" if left else "") + "\n")
+        problems = verify_apply(state, before)
+        if problems:
+            out.write("検査: NG — " + " / ".join(problems) + "。ここで止めて、そのまま人に報告する\n")
+            return VERIFY_FAILED
+        made = [a.name for a in state.actions if a.kind != "keep"]
+        out.write(f"検査: OK — 読み直し、{'・'.join(made)} が決めたとおりで、既存のファイルは変わっていない\n" if done
+                  else "検査: OK — 置くものは無く、既存のファイルは変わっていない\n")
         return 0
     except InitError as exc:
         err.write(f"エラー: {exc}\n")

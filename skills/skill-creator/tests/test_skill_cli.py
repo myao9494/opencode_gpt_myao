@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
@@ -46,6 +47,19 @@ class InitTests(Base):
         self.assertEqual(code, 0, out)
         self.assertTrue((self.work / ".opencode" / "skills" / "cost-report" / "SKILL.md").is_file())
         self.assertFalse((self.work / ".opencode" / "skills" / "cost-report" / "run.bat").exists())
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK — 読み直し、1 個のファイルが雛形どおりで、SKILL.md の name は cost-report"), out)
+
+    def test_雛形が途中で切れていたら_検査NG(self) -> None:
+        def broken(path: Path, text: str, *, executable: bool = False) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text[:5], encoding="utf-8")
+        with mock.patch.object(cli, "write_new", broken):
+            code, out = self.run_cli("init", "cost-report", "--script")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — SKILL.md の中身が、雛形と違います", out)
+        self.assertIn("SKILL.md の name が cost-report ではありません", out)
+        if os.name != "nt":
+            self.assertIn("run.sh に実行の権限がありません", out)
 
     def test_ハーネスのリポジトリではskillsに置く(self) -> None:
         (self.work / "skills").mkdir()

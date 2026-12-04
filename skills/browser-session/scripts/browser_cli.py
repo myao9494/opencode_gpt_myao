@@ -18,6 +18,7 @@ URL は --url-file でファイルから渡せる (シェルが & % ^ などで 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -354,12 +355,28 @@ def cmd_download(port: int, session: Session, url: str, out: TextIO) -> int:
         data.setdefault("opened", []).append(target["id"])
         session.save(data)
         raise
+    received = getattr(page, "last_download", None) or {}
     page.close()
     http_text(port, f"/json/close/{target['id']}")
     shown = os.path.relpath(path, session.dir.parent.parent)
     out.write(f"保存しました: {Path(shown).as_posix()} ({path.stat().st_size:,} バイト)\n  URL: {url}\n")
     out.write("Office・PDF・メールは、スキル doc-convert の convert で読む\n")
+    problems = []
+    saved = path.read_bytes()
+    if received and hashlib.sha256(saved).hexdigest() != received["sha256"]:
+        problems.append("保存したファイルの中身が、受け取ったものと違います")
+    if not saved:
+        problems.append("保存したファイルが空です")
+    if received.get("declared") is not None and received["declared"] != len(saved):
+        problems.append(f"大きさが、サーバーの知らせた大きさと違います ({len(saved):,} / {received['declared']:,} バイト。途中で切れた可能性)")
+    if problems:
+        out.write("検査: NG — " + " / ".join(problems) + "。このことを、そのまま人に報告する\n")
+        return VERIFY_FAILED
+    out.write(f"検査: OK — 保存したファイルを読み直し、受け取った {len(saved):,} バイトと同じ中身\n")
     return 0
+
+
+VERIFY_FAILED = 6  # 保存の後の検査で、問題が見つかった
 
 
 def cmd_close(port: int, session: Session, out: TextIO) -> int:

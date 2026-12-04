@@ -1,6 +1,6 @@
 """スキル (SKILL.md のフォルダ) の雛形を置き、点検するコマンド (スキル skill-creator から呼ぶ)。
 
-  init  : 新しいスキルの雛形を置く (同名があれば止まる。上書きしない)
+  init  : 新しいスキルの雛形を置く (同名があれば止まる。上書きしない)。最後に読み直して「検査: OK / NG」を出す (NG は終了コード 6)
   check : スキルのフォルダを点検する (読み取り専用)。エラーがあれば終了コード 1
 
 標準ライブラリだけで動く。ファイルを消す機能は無い。
@@ -17,6 +17,7 @@ from typing import TextIO
 
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 NAME_MAX = 64
+VERIFY_FAILED = 6
 DESCRIPTION_MAX = 1024  # OpenCode の上限
 DESCRIPTION_SOFT = 120  # これを超えたら注意 (説明文は毎回すべての会話で読まれる)
 BODY_LINES_SOFT = 300  # これを超えたら注意 (references/ へ分ける)
@@ -171,23 +172,48 @@ def cmd_init(args: argparse.Namespace, out: TextIO) -> int:
     if folder.exists():
         raise SkillError(f"すでにあります: {folder}(上書きしません。別の名前にするか、既存のスキルを直してください)")
     module = module_name(name)
-    created = [folder / "SKILL.md"]
-    write_new(folder / "SKILL.md", SKILL_TEMPLATE.format(name=name, run_line=RUN_LINE if args.script else ""))
+    files = [(folder / "SKILL.md", SKILL_TEMPLATE.format(name=name, run_line=RUN_LINE if args.script else ""), False)]
     if args.script:
-        files = [
+        files += [
             (folder / "run.bat", RUN_BAT.format(module=module), False),
             (folder / "run.sh", RUN_SH.format(module=module), True),
             (folder / "scripts" / f"{module}.py", CLI_TEMPLATE.format(name=name), False),
             (folder / "tests" / f"test_{name.replace('-', '_')}.py", TEST_TEMPLATE.format(module=module), False),
         ]
-        for path, text, executable in files:
-            write_new(path, text, executable=executable)
-            created.append(path)
+    for path, text, executable in files:
+        write_new(path, text, executable=executable)
     print(f"作成: {folder}", file=out)
-    for path in created:
+    for path, _, _ in files:
         print(f"  {path.relative_to(folder).as_posix()}", file=out)
     print("次に: SKILL.md の「(ここに」をすべて書き換え、check で点検する。", file=out)
+    problems = verify_init(folder, name, files)
+    if problems:
+        print("検査: NG — " + " / ".join(problems) + "。ここで止めて、そのまま人に報告する", file=out)
+        return VERIFY_FAILED
+    print(f"検査: OK — 読み直し、{len(files)} 個のファイルが雛形どおりで、SKILL.md の name は {name}", file=out)
     return 0
+
+
+def verify_init(folder: Path, name: str, files: list[tuple[Path, str, bool]]) -> list[str]:
+    """置いた雛形を読み直し、書いた中身と同じか、name が合っているか、run.sh が実行できるかを確かめる。"""
+    problems: list[str] = []
+    for path, text, executable in files:
+        rel = path.relative_to(folder).as_posix()
+        try:
+            written = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            problems.append(f"{rel} を読み直せません")
+            continue
+        if written != text:
+            problems.append(f"{rel} の中身が、雛形と違います")
+        if executable and os.name != "nt" and not os.access(path, os.X_OK):
+            problems.append(f"{rel} に実行の権限がありません")
+        if path.name == "run.bat" and not path.read_bytes().isascii():
+            problems.append("run.bat に ASCII 以外の文字があります (cmd.exe で文字化けする)")
+    front, _ = split_frontmatter((folder / "SKILL.md").read_text(encoding="utf-8")) if (folder / "SKILL.md").is_file() else (None, "")
+    if top_level_keys(front or "").get("name") != name:
+        problems.append(f"SKILL.md の name が {name} ではありません")
+    return problems
 
 
 def split_frontmatter(text: str) -> tuple[str | None, str]:

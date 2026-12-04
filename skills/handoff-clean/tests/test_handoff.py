@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -113,6 +114,20 @@ class SweepTests(Base):
         manifest = (self.base / "_trash" / f"{batch.name}.manifest.txt").read_text(encoding="utf-8")
         self.assertIn(str(old), manifest)
         self.assertIn(str(batch / "playwright" / "old.md"), manifest)
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK — 1 個が _trash/"), out)
+
+    def test_移したはずのファイルが元の場所に残ったら_検査NG(self) -> None:
+        old = self.make("old.md", 20, "古い")
+
+        def copy_only(path, target):  # 移動ではなく写しになった (ほかのアプリが開いていて、元を消せなかった)
+            Path(target).write_bytes(Path(path).read_bytes())
+            return Path(target)
+
+        with mock.patch.object(Path, "rename", copy_only):
+            code, out, _ = self.run_cli("sweep", "--older-than-days", "7")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — old.md が、元の場所に残っています", out)
+        self.assertTrue(old.exists())
 
     def test_ファイルの総数と内容が保たれる(self) -> None:
         for i in range(12):

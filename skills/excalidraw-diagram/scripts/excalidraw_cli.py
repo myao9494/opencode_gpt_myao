@@ -6,6 +6,7 @@
 図を読む (画像を見なくても分かる文章にする) 機能は、スキル diagram-reader にある。
 読めるのは、いまのフォルダ、または Vault (上へたどって見つかる .obsidian のあるフォルダ) の中だけ。
 書き込むのは build の出力だけ (Vault の中で、ドットで始まらない場所)。削除はしない。
+build は最後に、作った図を読み直して確かめ、最後の行に「検査: OK / NG」を出す (書けていなければ終了コード 6、図の点検のエラーは 4)。
 """
 from __future__ import annotations
 
@@ -26,8 +27,31 @@ MAX_FILE_BYTES = 30 * 1024 * 1024
 RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
 
 
+VERIFY_FAILED = 6
+
+
 class CliError(Exception):
     pass
+
+
+def verify_written(path: Path, content: str, doc: dict) -> list[str]:
+    """書いた図を読み直し、書いた中身と同じで、図として読めて、要素が揃っているかを確かめる。"""
+    try:
+        written = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        return [f"作った図を読み直せません ({exc})"]
+    problems = []
+    if written != content:
+        problems.append(f"ファイルの中身が、書いたものと違います ({len(written):,} 文字 / 書いたもの {len(content):,} 文字)")
+    try:
+        again = checker.load_plain(written, path.name)
+    except checker.CheckError as exc:
+        return problems + [f"図として読めません ({exc})"]
+    want = [e.get("id") for e in doc["elements"]]
+    got = [e.get("id") for e in again["elements"] if isinstance(e, dict)]
+    if got != want:
+        problems.append(f"要素が揃っていません ({len(got)} 個 / 作ったもの {len(want)} 個)")
+    return problems
 
 
 def find_vault(start: Path) -> Path | None:
@@ -139,7 +163,16 @@ def cmd_build(args: argparse.Namespace, cwd: Path, out: TextIO) -> int:
         out.write(f"注意: ほか {len(warns) - 20} 件\n")
     if args.dry_run:
         out.write("実際には何も作っていません\n")
-    return 4 if errors else 0
+        return 4 if errors else 0
+    problems = verify_written(final, content, doc)
+    if problems:
+        out.write("検査: NG — " + " / ".join(problems) + "。ここで止めて、そのまま人に報告する\n")
+        return VERIFY_FAILED
+    if errors:
+        out.write(f"検査: NG — 図は書けましたが、点検のエラーが {len(errors)} 件あります (上の一覧)。仕様を直して作り直す\n")
+        return 4
+    out.write(f"検査: OK — 読み直し、書いた中身と同じで、要素 {len(doc['elements'])} 個が揃い、点検のエラーは無い\n")
+    return 0
 
 
 def cmd_check(args: argparse.Namespace, cwd: Path, out: TextIO) -> int:

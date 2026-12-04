@@ -12,6 +12,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from unittest.mock import patch
 
@@ -530,6 +531,7 @@ class CliTests(Base):
         self.assertIn("種類 flow / 箱 7 個 / 矢印 8 本", out)
         self.assertIn("ノートへの埋め込み: ![[申請.excalidraw]]", out)
         self.assertNotIn("注意:", out)
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK — 読み直し、書いた中身と同じで、要素"), out)
         code, out, _ = self.run_cli("check", "notes/申請.excalidraw.md")
         self.assertEqual(code, 0)
         self.assertIn("エラー 0 件 / 注意 0 件", out)
@@ -540,6 +542,16 @@ class CliTests(Base):
         self.assertNotIn("埋め込み", out)
         self.assertEqual(json.loads((self.vault / "notes" / "a.excalidraw").read_text(encoding="utf-8"))["source"], "https://excalidraw.com")
         self.assertEqual(self.run_cli("check", "notes/a.excalidraw")[0], 0)
+
+    def test_書いた図が途中で切れていたら_検査NG(self) -> None:
+        real = Path.write_text
+        def broken(path: Path, text: str, *args, **kwargs) -> int:
+            return real(path, text[: len(text) // 2], *args, **kwargs)
+        with mock.patch.object(Path, "write_text", broken):
+            code, out, _ = self.run_cli("build", ".handoff/flow.json", "--out", "notes/切れ.excalidraw.md")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — ファイルの中身が、書いたものと違います", out)
+        self.assertIn("図として読めません", out)
 
     def test_上書きしない(self) -> None:
         for _ in range(3):
