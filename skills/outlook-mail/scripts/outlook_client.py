@@ -190,8 +190,11 @@ def _lookup_mailcache_alias(ref: str) -> str | None:
     if not db_path.is_file():
         return None
     try:
-        with sqlite3.connect(str(db_path)) as db:
+        db = sqlite3.connect(str(db_path))
+        try:  # with sqlite3.connect() は閉じないので、明示して閉じる (開いたままだと、Windows でファイルを消せない)
             rows = db.execute("SELECT DISTINCT entry_id FROM mails WHERE alias = ? LIMIT 2", (ref,)).fetchall()
+        finally:
+            db.close()
     except sqlite3.Error:
         return None
     if len(rows) > 1:

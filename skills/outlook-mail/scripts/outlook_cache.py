@@ -76,13 +76,19 @@ class CacheStore:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or cache_db_path()
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(str(self.path))
-        self.db.row_factory = sqlite3.Row
-        self.db.executescript(_SCHEMA)
+        self.db = sqlite3.connect(str(self.path), timeout=30)  # 別の取り込みが書き込み中なら、30 秒まで待つ
+        try:
+            self.db.row_factory = sqlite3.Row
+            self.db.executescript(_SCHEMA)
+        except BaseException:
+            self.db.close()  # 開けなかったときも、ファイルを開いたままにしない (Windows で消せなくなる)
+            raise
 
     def close(self) -> None:
-        self.db.commit()
-        self.db.close()
+        try:
+            self.db.commit()
+        finally:
+            self.db.close()
 
     def __enter__(self) -> "CacheStore":
         return self

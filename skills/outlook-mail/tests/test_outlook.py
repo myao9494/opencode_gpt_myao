@@ -258,6 +258,31 @@ class OutlookTestCase(unittest.TestCase):
                                            "OPENCODE_OUTLOOK_MAILCACHE": str(self.tmp / "cache" / "mail.sqlite3")})
         env.start()
         self.addCleanup(env.stop)
+        self._connections: list[sqlite3.Connection] = []
+        real_connect = sqlite3.connect
+
+        def tracking_connect(*args, **kwargs):
+            connection = real_connect(*args, **kwargs)
+            self._connections.append(connection)
+            return connection
+
+        tracker = patch.object(sqlite3, "connect", tracking_connect)
+        tracker.start()
+        self.addCleanup(tracker.stop)
+        self.addCleanup(self._assert_connections_closed)  # 一時フォルダを消す前に確かめる (後に足したものが先に動く)
+
+    def _assert_connections_closed(self) -> None:
+        """SQLite の閉じ忘れ。Windows では、開いたままのファイルを消せず、テストの後片付けが失敗する (WinError 32)。"""
+        still_open = []
+        for connection in self._connections:
+            try:
+                connection.execute("SELECT 1")
+                still_open.append(connection)
+            except sqlite3.ProgrammingError:
+                pass  # 閉じている
+        for connection in still_open:
+            connection.close()
+        self.assertEqual(len(still_open), 0, "SQLite の接続を閉じ忘れています")
 
     def sample_app(self, **kwargs) -> FakeApp:
         mails = [
