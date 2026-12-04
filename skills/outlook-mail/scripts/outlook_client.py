@@ -406,6 +406,11 @@ def _count(collection: Any) -> int:
         return 0
 
 
+def _flat(text: str) -> str:
+    """比べるために、空白と改行をそろえる。"""
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
 def _int(value: Any, default: int = 0) -> int:
     try:
         return int(value)
@@ -669,10 +674,85 @@ class OutlookClient:
         remember_aliases({make_alias("d", draft_id): draft_id} if draft_id else {})
         return {
             "id": make_alias("d", draft_id) if draft_id else "",
+            "entry_id": draft_id,
             "to": str(getattr(reply, "To", "") or ""),
             "cc": str(getattr(reply, "CC", "") or ""),
             "subject": str(getattr(reply, "Subject", "") or ""),
         }
+
+    # --- 検査 (書き込んだ後に、Outlook から読み直して確かめる) -----------------
+
+    def verify_draft(self, entry_id: str, body: str) -> list[str]:
+        """下書きが、下書きフォルダに、送られずに、書いた本文つきで残っているか。問題の一覧を返す (空なら OK)。"""
+        if not entry_id:
+            return ["保存した下書きの ID がありません (保存されていない可能性)"]
+        try:
+            item = self.ns.GetItemFromID(entry_id)
+        except Exception as exc:  # noqa: BLE001
+            return [f"保存した下書きを、Outlook から読み直せません ({exc})"]
+        problems = []
+        drafts_id = str(self.ns.GetDefaultFolder(FOLDERS["drafts"]).EntryID)
+        if str(getattr(getattr(item, "Parent", None), "EntryID", "")) != drafts_id:
+            problems.append(f"下書きフォルダにありません (いまの場所: {folder_path(getattr(item, 'Parent', None)) or '不明'})")
+        if bool(getattr(item, "Sent", False)):
+            problems.append("送信済みになっています")
+        if not str(getattr(item, "To", "") or "").strip():
+            problems.append("宛先が空です")
+        saved = _flat(str(getattr(item, "Body", "") or "") or html_to_text(str(getattr(item, "HTMLBody", "") or "")))
+        lines = [_flat(line) for line in body.splitlines() if line.strip()]
+        missing = [line for line in lines if line not in saved]
+        if missing:
+            problems.append(f"書いた本文の {len(missing)} 行が、下書きに見当たりません (最初: {missing[0][:40]})")
+        return problems
+
+    def verify_event(self, entry_id: str, subject: str, start: datetime, duration_min: int, location: str, all_day: bool, attendees: list[str]) -> list[str]:
+        """予定が、予定表に、指定どおりの件名・日時・長さ・場所・出席者で保存されているか。"""
+        if not entry_id:
+            return ["保存した予定の ID がありません (保存されていない可能性)"]
+        try:
+            item = self.ns.GetItemFromID(entry_id)
+        except Exception as exc:  # noqa: BLE001
+            return [f"保存した予定を、Outlook から読み直せません ({exc})"]
+        problems = []
+        calendar_id = str(self.ns.GetDefaultFolder(OL_FOLDER_CALENDAR).EntryID)
+        if str(getattr(getattr(item, "Parent", None), "EntryID", "")) != calendar_id:
+            problems.append("予定表にありません")
+        if str(getattr(item, "Subject", "") or "") != subject:
+            problems.append(f"件名が違います ({getattr(item, 'Subject', '')})")
+        saved_start = naive(getattr(item, "Start", None))
+        if saved_start is None or saved_start.replace(second=0, microsecond=0) != start.replace(second=0, microsecond=0):
+            problems.append(f"開始が違います ({fmt_time(saved_start) or '読めない'} / 指定 {fmt_time(start)})")
+        if all_day:
+            if not bool(getattr(item, "AllDayEvent", False)):
+                problems.append("終日の予定になっていません")
+        elif _int(getattr(item, "Duration", -1), -1) != duration_min:
+            problems.append(f"長さが違います ({getattr(item, 'Duration', '?')} 分 / 指定 {duration_min} 分)")
+        if str(getattr(item, "Location", "") or "") != location:
+            problems.append(f"場所が違います ({getattr(item, 'Location', '')})")
+        recipients = _count(getattr(item, "Recipients", None))
+        if attendees and recipients < len(attendees):
+            problems.append(f"出席者が足りません ({recipients} 人 / 指定 {len(attendees)} 人)")
+        return problems
+
+    def verify_folder(self, path: str, root: str = "inbox") -> list[str]:
+        folder, missing = self._walk(self._root_folder(root), split_folder_path(path))
+        return [f"フォルダ '{'/'.join(missing)}' が、作った後も見つかりません"] if missing else []
+
+    def verify_moves(self, rows: list[dict[str, Any]]) -> list[str]:
+        """移動した (戻した) メールが、移動先のフォルダにあるか。新しい ID で読み直して確かめる。"""
+        problems = []
+        for row in rows:
+            if not row.get("new_entry"):
+                continue
+            try:
+                item = self.ns.GetItemFromID(row["new_entry"])
+                where = str(getattr(getattr(item, "Parent", None), "EntryID", ""))
+            except Exception as exc:  # noqa: BLE001
+                problems.append(f"{row.get('new_id', '?')}: 移動の後のメールを読み直せません ({exc})")
+                continue
+            if where != row.get("target_entry"):
+                problems.append(f"{row.get('new_id', '?')}: 移動先 '{row.get('to_path', '')}' にありません")
+        return problems
 
     # --- 予定 -----------------------------------------------------------
 
@@ -752,7 +832,7 @@ class OutlookClient:
                 appointment.Recipients.Add(address)
             appointment.Recipients.ResolveAll()
         appointment.Save()
-        return {"subject": subject, "start": fmt_time(start), "attendees": list(attendees or [])}
+        return {"subject": subject, "start": fmt_time(start), "attendees": list(attendees or []), "entry_id": str(getattr(appointment, "EntryID", "") or "")}
 
     # --- フォルダと整理 ---------------------------------------------------
 
@@ -889,6 +969,8 @@ class OutlookClient:
                     )
                     row["status"] = "移動しました"
                     row["new_id"] = new_alias
+                    row["new_entry"] = new_entry
+                    row["target_entry"] = str(getattr(target, "EntryID", ""))
             except Exception as exc:  # noqa: BLE001 - 1 通の失敗で、ほかを止めない
                 row["status"] = "失敗"
                 row["error"] = str(exc)
@@ -928,6 +1010,8 @@ class OutlookClient:
                     append_movelog({"action": "undo", "undo_of": record["new_alias"], "new_alias": new_alias, "subject": row["subject"]})
                     row["status"] = "元に戻しました"
                     row["new_id"] = new_alias
+                    row["new_entry"] = new_entry
+                    row["target_entry"] = str(getattr(destination, "EntryID", ""))
             except Exception as exc:  # noqa: BLE001
                 row["status"] = "失敗"
                 row["error"] = str(exc)

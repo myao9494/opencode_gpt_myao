@@ -92,6 +92,18 @@ def check_out_path(raw: str, cwd: Path | None = None) -> Path:
 # 出力の整形
 # ---------------------------------------------------------------------------
 
+VERIFY_FAILED = 6  # 書き込んだ後の検査で、問題が見つかった
+
+
+def report_check(problems: list[str], ok_text: str, stdout: TextIO) -> int:
+    """書き込んだ後の検査の結果を、最後の行に書く。問題があれば、終了コード 6。"""
+    if problems:
+        stdout.write("検査: NG — " + " / ".join(problems) + "。このことを、そのまま人に報告する\n")
+        return VERIFY_FAILED
+    stdout.write(f"検査: OK — {ok_text}\n")
+    return 0
+
+
 def format_mail_list(result: dict[str, Any], header: str) -> str:
     lines = [f"件数: {len(result['items'])} ({header})"]
     if result["scan_limited"]:
@@ -307,7 +319,7 @@ def cmd_mail_get(args: argparse.Namespace, client: oc.OutlookClient, stdout: Tex
     emit(format_mail(mail, args.max_chars), args.out, stdout)
 
 
-def cmd_reply_draft(args: argparse.Namespace, client_factory: Callable[[], Any], stdout: TextIO) -> None:
+def cmd_reply_draft(args: argparse.Namespace, client_factory: Callable[[], Any], stdout: TextIO) -> int:
     body = read_body_file(args.body_file)
     if args.dry_run:
         stdout.write(
@@ -318,23 +330,28 @@ def cmd_reply_draft(args: argparse.Namespace, client_factory: Callable[[], Any],
         return
     with client_factory() as client:
         draft = client.create_reply_draft(args.id, body, reply_all=args.reply_all)
+        problems = client.verify_draft(draft["entry_id"], body)
     stdout.write(
         "下書きを保存しました。送信はしていません。Outlook の下書きフォルダで確認してください。\n"
         f"id: {draft['id']}\n宛先: {draft['to']}\n" + (f"Cc: {draft['cc']}\n" if draft["cc"] else "") + f"件名: {draft['subject']}\n"
     )
+    return report_check(problems, "下書きフォルダにあり、送信されておらず、本文が入っている", stdout)
 
 
 def cmd_folder_list(args: argparse.Namespace, client: oc.OutlookClient, stdout: TextIO) -> None:
     emit(format_folders(client.list_folders(root=args.root, depth=args.depth)), args.out, stdout)
 
 
-def cmd_folder_create(args: argparse.Namespace, client: oc.OutlookClient, stdout: TextIO) -> None:
+def cmd_folder_create(args: argparse.Namespace, client: oc.OutlookClient, stdout: TextIO) -> int:
     result = client.create_folder(args.path, root=args.root, dry_run=args.dry_run)
     prefix = "[dry-run] " if args.dry_run else ""
     if result["created"]:
         stdout.write(f"{prefix}フォルダを作成{'します' if args.dry_run else 'しました'}: {result['path']} (新規: {'/'.join(result['created'])})\n")
     else:
         stdout.write(f"フォルダはすでにあります: {result['path']}\n")
+    if args.dry_run:
+        return 0
+    return report_check(client.verify_folder(args.path, root=args.root), f"フォルダ '{result['path']}' がある", stdout)
 
 
 def note_moves_in_cache(rows: list[dict[str, Any]]) -> None:
@@ -359,14 +376,30 @@ def cmd_mail_move(args: argparse.Namespace, client: oc.OutlookClient, stdout: Te
     result = client.move_mails(args.ids, args.to, root=args.root, create_missing=args.create_missing, dry_run=args.dry_run)
     note_moves_in_cache(result["rows"])
     emit(format_moves(result, args.dry_run), args.out, stdout)
-    return 1 if any(r["status"] == "失敗" for r in result["rows"]) else 0
+    return finish_moves(client, result, args.dry_run, stdout)
+
+
+def finish_moves(client: oc.OutlookClient, result: dict[str, Any], dry_run: bool, stdout: TextIO) -> int:
+    """移動・戻しの後の検査。失敗した行があれば 1、検査で問題があれば 6。"""
+    failed = any(r["status"] == "失敗" for r in result["rows"])
+    if dry_run:
+        return 1 if failed else 0
+    problems = client.verify_moves(result["rows"])
+    moved = sum(1 for r in result["rows"] if r.get("new_entry"))
+    if problems:
+        return report_check(problems, "", stdout)
+    if failed:  # 移動できた分は確かめた。移動できなかった分は、終了コード 1 (これまでどおり)
+        count = sum(1 for r in result["rows"] if r["status"] == "失敗")
+        stdout.write(f"検査: NG — {count} 通は移動できませんでした (上の一覧の「失敗」)。移動できた {moved} 通は、移動先にある\n")
+        return 1
+    return report_check([], f"{moved} 通が、移動先のフォルダにある", stdout)
 
 
 def cmd_mail_undo(args: argparse.Namespace, client: oc.OutlookClient, stdout: TextIO) -> int:
     result = client.undo_moves(refs=args.ids or None, last=args.last, dry_run=args.dry_run)
     note_moves_in_cache(result["rows"])
     emit(format_moves(result, args.dry_run), None, stdout)
-    return 1 if any(r["status"] == "失敗" for r in result["rows"]) else 0
+    return finish_moves(client, result, args.dry_run, stdout)
 
 
 def cmd_move_log(args: argparse.Namespace, client: oc.OutlookClient, stdout: TextIO) -> None:
@@ -382,7 +415,7 @@ def cmd_cal_list(args: argparse.Namespace, client: oc.OutlookClient, stdout: Tex
     emit(format_events(result, f"{oc.fmt_time(since)} から {oc.fmt_time(until)} まで"), args.out, stdout)
 
 
-def cmd_cal_create(args: argparse.Namespace, client_factory: Callable[[], Any], stdout: TextIO) -> None:
+def cmd_cal_create(args: argparse.Namespace, client_factory: Callable[[], Any], stdout: TextIO) -> int:
     start = parse_when(args.start)
     if args.all_day:
         start = datetime.combine(start.date(), datetime.min.time())
@@ -407,11 +440,13 @@ def cmd_cal_create(args: argparse.Namespace, client_factory: Callable[[], Any], 
         stdout.write("[dry-run] 予定を作ります\n" + summary)
         return
     with client_factory() as client:
-        client.create_event(
+        created = client.create_event(
             subject=args.subject, start=start, duration_min=duration, location=args.location or "", body=body,
             attendees=attendees, reminder_min=args.reminder_min, all_day=args.all_day,
         )
+        problems = client.verify_event(created["entry_id"], args.subject, start, duration, args.location or "", args.all_day, attendees)
     stdout.write("予定を保存しました。出席者への招待は送っていません。Outlook で確認してください。\n" + summary)
+    return report_check(problems, "予定表にあり、件名・開始・長さ・場所・出席者が指定どおり", stdout)
 
 
 # ---------------------------------------------------------------------------
@@ -640,10 +675,10 @@ def main(argv: list[str] | None = None, client_factory: Callable[[], Any] | None
     args = build_parser().parse_args(argv)
     factory = client_factory or oc.open_client
     try:
-        if args.command == "reply-draft":
-            cmd_reply_draft(args, factory, out)
-        elif args.command == "cal-create":
-            cmd_cal_create(args, factory, out)
+        if args.command in ("reply-draft", "cal-create"):
+            exit_code = (cmd_reply_draft if args.command == "reply-draft" else cmd_cal_create)(args, factory, out)
+            if exit_code:
+                return int(exit_code)
         elif args.command in CACHE_COMMANDS:  # 接続は、必要なときだけ (cache-show と cache-status は接続しない)
             exit_code = CACHE_COMMANDS[args.command](args, factory, out)
             if exit_code:

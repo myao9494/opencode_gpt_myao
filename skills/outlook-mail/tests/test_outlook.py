@@ -92,6 +92,8 @@ class FakeAttachment:
 
 
 class FakeReply(Trap):
+    save_to: "FakeFolder | None" = None  # 保存すると入るフォルダ (FakeApp が下書きフォルダを入れる)
+
     def __init__(self, html: bool = False) -> None:
         self.BodyFormat = oc.OL_FORMAT_HTML if html else 1
         self.Body = "元の本文\r\n> 引用"
@@ -104,6 +106,10 @@ class FakeReply(Trap):
 
     def Save(self) -> None:  # noqa: N802
         self.saved = True
+        folder = FakeReply.save_to
+        if folder is not None and self not in folder.Items._items:
+            self.Parent = folder
+            folder.Items._items.append(self)
 
 
 class FakeMail(Trap):
@@ -147,12 +153,30 @@ class FakeMail(Trap):
 
 
 class FakeAppointment(Trap):
+    save_to: "FakeFolder | None" = None  # 保存すると入る予定表 (FakeApp が入れる)
+
     def __init__(self) -> None:
         self.Recipients = FakeCollection()
         self.saved = False
+        self.EntryID = ""
+        self.Location = ""
+        self.AllDayEvent = False
+
+    @property
+    def Start(self):  # noqa: N802 - Outlook と同じく、文字で入れても日時で読める
+        return self._start
+
+    @Start.setter
+    def Start(self, value) -> None:  # noqa: N802
+        self._start = datetime.strptime(value, "%Y/%m/%d %H:%M:%S") if isinstance(value, str) else value
 
     def Save(self) -> None:  # noqa: N802
         self.saved = True
+        folder = FakeAppointment.save_to
+        if folder is not None and self not in folder.Items._items:
+            self.EntryID = f"APPT-{len(folder.Items._items)}-{id(self)}"
+            self.Parent = folder
+            folder.Items._items.append(self)
 
 
 class FakeEvent:
@@ -227,6 +251,9 @@ class FakeApp:
         self.junk = FakeFolder("迷惑メール", parent=root, registry=registry)
         self.calendar_items = FakeItems(events or [], accept_format=accept_format)
         calendar = FakeFolder("予定表", self.calendar_items, parent=root, registry=registry)
+        FakeReply.save_to = drafts
+        FakeAppointment.save_to = calendar
+        self.drafts = drafts
         self.root = root
         self.namespace = FakeNamespace({6: self.inbox, 5: sent, 16: drafts, 3: self.deleted, 23: self.junk, 9: calendar}, registry)
         self.appointments: list[FakeAppointment] = []
@@ -539,7 +566,7 @@ class CalendarTests(OutlookTestCase):
         appt = app.appointments[0]
         self.assertTrue(appt.saved)
         self.assertEqual(appt.Subject, "設計レビュー")
-        self.assertEqual(appt.Start, "2026/11/10 14:00:00")
+        self.assertEqual(appt.Start, datetime(2026, 11, 10, 14, 0))
         self.assertEqual(appt.Duration, 45)
         self.assertEqual(appt.Location, "会議室A")
         self.assertEqual(appt.Body, "議題: 設計の確認")
@@ -559,7 +586,7 @@ class CalendarTests(OutlookTestCase):
         self.run_cli(["cal-create", "--subject", "研修", "--start", "2026-11-11 13:00", "--all-day"], app)
         appt = app.appointments[0]
         self.assertTrue(appt.AllDayEvent)
-        self.assertEqual(appt.Start, "2026/11/11 00:00:00")
+        self.assertEqual(appt.Start, datetime(2026, 11, 11, 0, 0))
         self.assertFalse(hasattr(appt, "Duration"))
 
     def test_出席者なしなら会議にしない(self) -> None:
@@ -723,6 +750,84 @@ class MoveTests(OutlookTestCase):
         # Trap は Send / Delete を呼ぶと AssertionError。移動の一連の流れで例外が出ないことを確認する
         code, _, _ = self.run_cli(["mail-move", *self.aliases, "--to", "案件A"], self.app)
         self.assertEqual(code, 0)
+
+
+class VerifyTests(OutlookTestCase):
+    """書き込んだ後に、Outlook から読み直して確かめる。うまくいかなかったら「検査: NG」と終了コード 6。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.body_file = self.tmp / "body.md"
+        self.body_file.write_text("承知しました。\n来週の月曜に伺います。", encoding="utf-8")
+
+    def draft(self, app: FakeApp) -> tuple[int, str]:
+        mail_id = re.search(r"\] (m[0-9a-f]{6}) ", self.run_cli(["mail-list"], app)[1]).group(1)
+        code, out, err = self.run_cli(["reply-draft", mail_id, "--body-file", str(self.body_file)], app)
+        return code, out + err
+
+    def test_うまくいけば_最後に検査OK(self) -> None:
+        app = self.sample_app()
+        code, out = self.draft(app)
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK"))
+        code, out, _ = self.run_cli(["cal-create", "--subject", "設計レビュー", "--start", "2026-11-10 14:00", "--location", "会議室A",
+                                     "--attendees", "a@example.com;b@example.com"], app)
+        self.assertEqual(code, 0, out)
+        self.assertIn("検査: OK", out)
+        code, out, _ = self.run_cli(["folder-create", "案件A/2026"], app)
+        self.assertEqual(code, 0, out)
+        self.assertIn("検査: OK", out)
+        mail_id = re.search(r"\] (m[0-9a-f]{6}) ", self.run_cli(["mail-list"], app)[1]).group(1)
+        code, out, _ = self.run_cli(["mail-move", mail_id, "--to", "案件A/2026"], app)
+        self.assertEqual(code, 0, out)
+        self.assertIn("検査: OK — 1 通が、移動先のフォルダにある", out)
+        code, out, _ = self.run_cli(["mail-undo", "--last", "1"], app)
+        self.assertEqual(code, 0, out)
+        self.assertIn("検査: OK", out)
+
+    def test_下書きが別のフォルダに入ったら_NG(self) -> None:
+        app = self.sample_app()
+        FakeReply.save_to = app.inbox
+        code, out = self.draft(app)
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — 下書きフォルダにありません", out)
+
+    def test_本文が入らなかったら_NG(self) -> None:
+        app = self.sample_app()
+        with patch.object(FakeReply, "Body", property(lambda self: "", lambda self, value: None), create=True):
+            code, out = self.draft(app)
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("書いた本文の 2 行が、下書きに見当たりません", out)
+
+    def test_予定の場所が保存されなかったら_NG(self) -> None:
+        app = FakeApp([])
+        with patch.object(FakeAppointment, "Location", property(lambda self: "", lambda self, value: None), create=True):
+            code, out, _ = self.run_cli(["cal-create", "--subject", "設計", "--start", "2026-11-10 14:00", "--location", "会議室A"], app)
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("場所が違います", out)
+
+    def test_移動したはずのメールが元のフォルダにあったら_NG(self) -> None:
+        app = self.sample_app()
+        self.run_cli(["folder-create", "案件A"], app)
+
+        def fake_move(mail, target):  # 移動したと答えるが、実際は元のフォルダに残る
+            stay = copy.copy(mail)
+            stay.EntryID = "STAY-" + mail.EntryID
+            mail.Parent.Items._items.append(stay)
+            return stay
+
+        mail_id = re.search(r"\] (m[0-9a-f]{6}) ", self.run_cli(["mail-list"], app)[1]).group(1)
+        with patch.object(FakeMail, "Move", fake_move):
+            code, out, _ = self.run_cli(["mail-move", mail_id, "--to", "案件A"], app)
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("移動先 '受信トレイ/案件A' にありません", out)
+
+    def test_フォルダが作られなかったら_NG(self) -> None:
+        app = self.sample_app()
+        with patch.object(FakeFolders, "Add", lambda self, name: FakeFolder(name, registry={})):  # 作ったと答えるが、一覧に入らない
+            code, out, _ = self.run_cli(["folder-create", "案件Z"], app)
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("フォルダ '案件Z' が、作った後も見つかりません", out)
 
 
 class UndoTests(OutlookTestCase):

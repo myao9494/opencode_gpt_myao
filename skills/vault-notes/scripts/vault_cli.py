@@ -242,6 +242,51 @@ def build_note(now: dt.datetime, tags: list[str], body: str) -> str:
     return "\n".join(lines)
 
 
+VERIFY_FAILED = 6  # 書き込んだ後の検査で、問題が見つかった
+
+
+def report_check(problems: list[str], ok_text: str, out: TextIO) -> int:
+    """書いたファイルを読み直して確かめた結果を、最後の行に書く。問題があれば、終了コード 6。"""
+    if problems:
+        out.write("検査: NG — " + " / ".join(problems) + "。このことを、そのまま人に報告する\n")
+        return VERIFY_FAILED
+    out.write(f"検査: OK — {ok_text}\n")
+    return 0
+
+
+def note_tags(front: str) -> list[str]:
+    """frontmatter の tags (- の並び、または [a, b])。"""
+    match = re.search(r"(?m)^tags:[ \t]*(.*)$((?:\r?\n[ \t]+-[^\r\n]*)*)", front)
+    if not match:
+        return []
+    inline = match.group(1).strip()
+    if inline.startswith("["):
+        return [t.strip().strip("'\"") for t in inline.strip("[]").split(",") if t.strip()]
+    return [line.strip()[1:].strip().strip("'\"") for line in match.group(2).splitlines() if line.strip()]
+
+
+def verify_new_note(target: Path, now: dt.datetime, tags: list[str], body: str) -> list[str]:
+    """作ったノートを読み直す: frontmatter の印・タグと、本文が、渡したとおりか。"""
+    try:
+        text = target.read_text(encoding="utf-8")
+    except OSError as exc:
+        return [f"作ったノートを読み直せません ({exc})"]
+    parts = split_front(text)
+    if parts is None:
+        return ["frontmatter がありません"]
+    front, rest = parts
+    problems = []
+    if front_value(front, "created") != stamp(now):
+        problems.append("created が違います")
+    if front_value(front, "ai_generated") != "opencode" or front_value(front, "ai_reviewed") != "false":
+        problems.append("AI が作った印 (ai_generated・ai_reviewed: false) がありません")
+    if note_tags(front) != tags:
+        problems.append(f"タグが違います ({', '.join(note_tags(front)) or 'なし'})")
+    if rest.strip("\n") != body.strip("\n").replace("\r\n", "\n"):
+        problems.append("本文が、渡した本文と違います")
+    return problems
+
+
 def parse_tags(raw: str | None) -> list[str]:
     tags = [t.strip().lstrip("#") for t in (raw or "").replace("、", ",").split(",") if t.strip()]
     for tag in tags:
@@ -458,7 +503,7 @@ def cmd_new_note(vault: Path, pattern: str, now: dt.datetime, title: str, body_f
     if target.stem != name:
         out.write(f"注意: 同じ名前のノートがあったため、'{target.stem}' にしました (上書きしていません)\n")
     out.write("".join(n + "\n" for n in notes))
-    return 0
+    return report_check(verify_new_note(target, now, tags, body), f"{shown} を読み直し、印・タグ・本文が渡したとおり", out)
 
 
 FRONT_KEY_RE = r"(?m)^{key}:[^\r\n]*"  # 行末の CR は含めない (CRLF のノートで、書き換えた行だけ CR が落ちないように)
@@ -539,6 +584,7 @@ def cmd_mark_edit(vault: Path, now: dt.datetime, note: str, cwd: Path, out: Text
     before = front_value(parts[0], "ai_reviewed") if parts else None
     updated = set_front_keys(text, {"ai_edited": stamp(now), "ai_reviewed": "false"})
     path.write_bytes(("\ufeff" if bom else "").encode("utf-8") + updated.encode("utf-8"))
+    problems = verify_mark(path, now, bom, parts[1] if parts else text)
     state = "なし" if before is None else before
     out.write(f"AI が直した印を付けました: {relative}\n  ai_edited: {stamp(now)} / ai_reviewed: {state} → false (人が確かめて ✓ にする)\n")
     if parts is None:
@@ -546,7 +592,28 @@ def cmd_mark_edit(vault: Path, now: dt.datetime, note: str, cwd: Path, out: Text
     backups = vault / ".handoff" / "backup"
     if not any(BACKUP_RE.match(p.stem) and BACKUP_RE.match(p.stem).group(2).startswith(path.stem) for p in (backups.iterdir() if backups.is_dir() else [])):
         out.write("注意: このノートのバックアップが .handoff/backup/ にありません (直す前に backup を取る決まり)\n")
-    return 0
+    return report_check(problems, "読み直し、ai_edited・ai_reviewed: false が入り、本文は変わっていない", out)
+
+
+def verify_mark(path: Path, now: dt.datetime, bom: bool, body_before: str) -> list[str]:
+    """印を付けたノートを読み直す: 2 つのキーが入り、本文 (frontmatter の後) と BOM が変わっていないか。"""
+    try:
+        raw = path.read_bytes()
+        parts = split_front(raw.decode("utf-8-sig"))
+    except (OSError, UnicodeDecodeError, VaultError) as exc:
+        return [f"ノートを読み直せません ({exc})"]
+    if parts is None:
+        return ["frontmatter がありません"]
+    problems = []
+    if front_value(parts[0], "ai_edited") != stamp(now):
+        problems.append("ai_edited が入っていません")
+    if front_value(parts[0], "ai_reviewed") != "false":
+        problems.append("ai_reviewed が false になっていません")
+    if parts[1] != body_before:
+        problems.append("本文が変わっています")
+    if raw.startswith(b"\xef\xbb\xbf") != bom:
+        problems.append("BOM が変わっています")
+    return problems
 
 
 def parse_stamp(value: str | None) -> dt.datetime | None:
@@ -708,7 +775,15 @@ def cmd_backup(vault: Path, now: dt.datetime, note: str, cwd: Path, out: TextIO)
         record.write(f"{target.name}\t{relative}\n")
     out.write(f"バックアップしました: {target.relative_to(vault.resolve()).as_posix()}\n  元: {relative} ({resolved.stat().st_size:,} バイト)\n")
     out.write("戻すときは、このファイルの中身を元のノートに上書きしてください (人間の確認の後)\n")
-    return 0
+    problems = []
+    try:
+        if target.read_bytes() != resolved.read_bytes():
+            problems.append("バックアップの中身が、元のノートと違います")
+        if f"{target.name}\t{relative}\n" not in (folder / BACKUP_INDEX).read_text(encoding="utf-8"):
+            problems.append(f"{BACKUP_INDEX} に記録がありません")
+    except OSError as exc:
+        problems.append(f"バックアップを読み直せません ({exc})")
+    return report_check(problems, "バックアップを読み直し、元のノートと同じ中身", out)
 
 
 def build_parser() -> argparse.ArgumentParser:

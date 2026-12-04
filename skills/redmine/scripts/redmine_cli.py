@@ -81,11 +81,23 @@ def clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+VERIFY_FAILED = 6  # 書き込んだ後の検査で、問題が見つかった
+
+
 class Output:
     """出力をためて、最後に画面かファイルへ。画面は max_chars で切る。"""
 
     def __init__(self) -> None:
         self.lines: list[str] = []
+        self.verify_failed = False  # 書き込んだ後の検査で、問題が見つかった (終了コード 6)
+
+    def check(self, problems: list[str], ok_text: str) -> None:
+        """書き込んだ後に、Redmine から読み直して確かめた結果を、最後の行に書く。"""
+        if problems:
+            self.verify_failed = True
+            self.lines.append("検査: NG — " + " / ".join(problems) + "。Redmine が受け付けなかった可能性 (ワークフロー・権限)。このことを、そのまま人に報告する")
+        else:
+            self.lines.append(f"検査: OK — {ok_text}")
 
     def __call__(self, line: str = "") -> None:
         self.lines.append(line)
@@ -561,13 +573,29 @@ def cmd_create(client: core.Client, config: core.Config, args: argparse.Namespac
     payload = {"project_id": pid, **fields, **({"description": description} if description else {}), **({"uploads": uploads} if uploads else {})}
     issue = client.send_json("POST", "/issues.json", {"issue": payload}).get("issue") or {}
     o(f"作りました: #{issue.get('id')} {issue.get('subject', '')} | {client.url_for('/issues/' + str(issue.get('id')))}")
+    if not issue.get("id"):
+        o.check(["Redmine の応答に、チケットの番号がありません"], "")
+        return
+    try:
+        after = client.get(f"/issues/{issue['id']}.json", {"include": "attachments"}).get("issue") or {}
+    except RedmineError as exc:
+        o.check([f"作った #{issue['id']} を、読み直せません ({exc})"], "")
+        return
+    problems = field_mismatches(after, fields)
+    if description and not (after.get("description") or "").strip():
+        problems.append("説明が入っていません")
+    if uploads and len(after.get("attachments") or []) < len(uploads):
+        problems.append(f"添付が足りません ({len(after.get('attachments') or [])} / {len(uploads)} 個)")
+    o.check(problems, f"#{issue['id']} を読み直し、指定した項目がそのとおり")
 
 
-def verify_update(client: core.Client, issue_id: int, fields: dict[str, Any], before_journals: int, has_notes: bool, o: Output) -> None:
-    after = client.get(f"/issues/{issue_id}.json", {"include": "journals"}).get("issue") or {}
+def field_mismatches(after: dict[str, Any], fields: dict[str, Any]) -> list[str]:
+    """読み直したチケットと、送った項目を比べる。違う項目の名前の一覧。"""
     missed = []
     for key, value in fields.items():
-        if key == "custom_fields" or value == "":
+        if key == "custom_fields":
+            now = {str(c.get("id")): c.get("value") for c in after.get("custom_fields") or []}
+            missed += [f"カスタム {cf['id']}" for cf in value if str(cf["id"]) in now and str(now[str(cf["id"])]) != str(cf["value"])]
             continue
         if key == "parent_issue_id":
             got = (after.get("parent") or {}).get("id")
@@ -575,18 +603,31 @@ def verify_update(client: core.Client, issue_id: int, fields: dict[str, Any], be
             got = (after.get(key[:-3]) or {}).get("id")
         else:
             got = after.get(key)
-        if str(got) != str(value) and not (isinstance(got, float) and float(value) == got):
-            missed.append(FIELD_NAMES.get(key, key))
-    if has_notes and len(after.get("journals") or []) <= before_journals:
-        missed.append("注記")
-    if missed:
-        o(f"注意: 送りましたが、{', '.join(missed)} が変わっていません。ワークフロー (その状態へ移れない) か権限で、Redmine が受け付けなかった可能性があります。issue {issue_id} で確かめ、人に伝えてください")
-    else:
-        o("確認: 読み直して、変わったことを確かめました")
+        if value == "":
+            if got not in (None, ""):
+                missed.append(FIELD_NAMES.get(key, key) if key != "parent_issue_id" else "親")
+            continue
+        if str(got) != str(value) and not (isinstance(got, (int, float)) and float(value) == float(got)):
+            missed.append(FIELD_NAMES.get(key, key) if key != "parent_issue_id" else "親")
+    return [f"{name} が変わっていません" for name in missed]
+
+
+def verify_update(client: core.Client, issue_id: int, fields: dict[str, Any], before: dict[str, Any], has_notes: bool, uploads: int, o: Output) -> None:
+    try:
+        after = client.get(f"/issues/{issue_id}.json", {"include": "journals,attachments"}).get("issue") or {}
+    except RedmineError as exc:
+        o.check([f"#{issue_id} を、読み直せません ({exc})"], "")
+        return
+    problems = field_mismatches(after, fields)
+    if has_notes and len(after.get("journals") or []) <= len(before.get("journals") or []):
+        problems.append("注記が増えていません")
+    if uploads and len(after.get("attachments") or []) < len(before.get("attachments") or []) + uploads:
+        problems.append("添付が増えていません")
+    o.check(problems, f"#{issue_id} を読み直し、送った項目・注記がそのとおり")
 
 
 def cmd_update(client: core.Client, config: core.Config, args: argparse.Namespace, cwd: Path, o: Output) -> None:
-    current = client.get(f"/issues/{args.id}.json", {"include": "journals"}).get("issue") or {}
+    current = client.get(f"/issues/{args.id}.json", {"include": "journals,attachments"}).get("issue") or {}
     pid = str((current.get("project") or {}).get("id") or "")
     fields = common_fields(client, args, pid)
     notes = text_arg(args.notes, args.notes_file, cwd, "注記")
@@ -610,7 +651,7 @@ def cmd_update(client: core.Client, config: core.Config, args: argparse.Namespac
         payload["uploads"] = uploads
     client.send_json("PUT", f"/issues/{args.id}.json", {"issue": payload})
     o(f"送りました: #{args.id} | {client.url_for('/issues/' + str(args.id))}")
-    verify_update(client, args.id, fields, len(current.get("journals") or []), bool(notes), o)
+    verify_update(client, args.id, fields, current, bool(notes), len(uploads or []), o)
 
 
 def cmd_log_time(client: core.Client, config: core.Config, args: argparse.Namespace, o: Output) -> None:
@@ -635,6 +676,28 @@ def cmd_log_time(client: core.Client, config: core.Config, args: argparse.Namesp
         return
     saved = client.send_json("POST", "/time_entries.json", {"time_entry": entry}).get("time_entry") or {}
     o(f"記録しました: 作業時間 ID {saved.get('id')}")
+    if not saved.get("id"):
+        o.check(["Redmine の応答に、作業時間の ID がありません"], "")
+        return
+    try:
+        after = client.get(f"/time_entries/{saved['id']}.json").get("time_entry") or {}
+    except RedmineError:
+        after = {}
+    problems = []
+    if not after:
+        problems.append("記録した作業時間を、読み直せません")
+    else:
+        if float(after.get("hours") or 0) != float(args.hours):
+            problems.append(f"時間が違います ({after.get('hours')})")
+        if str(after.get("spent_on")) != entry["spent_on"]:
+            problems.append(f"日付が違います ({after.get('spent_on')})")
+        if args.issue and (after.get("issue") or {}).get("id") != args.issue:
+            problems.append("チケットが違います")
+        if "activity_id" in entry and (after.get("activity") or {}).get("id") != entry["activity_id"]:
+            problems.append("作業分類が違います")
+        if (after.get("comments") or "") != entry.get("comments", ""):
+            problems.append("コメントが違います")
+    o.check(problems, f"作業時間 ID {saved['id']} を読み直し、日付・時間・チケット・コメントがそのとおり")
 
 
 # --- 入口 -----------------------------------------------------------------------
@@ -795,7 +858,7 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
                 o.lines.clear()
         if o.lines:
             o.emit(out, work, getattr(args, "out", None), getattr(args, "max_chars", 12000))
-        return 0
+        return VERIFY_FAILED if o.verify_failed else 0
     except core.Unreachable as exc:
         err.write(f"エラー: {exc}\n")
         return 3

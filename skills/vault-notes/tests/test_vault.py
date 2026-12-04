@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -212,6 +213,52 @@ class BackupTests(Base):
             self.draft()
             self.assertEqual(self.run_cli("backup", bad)[0], 2, bad)
         self.assertFalse((self.vault / ".handoff/backup").exists())
+
+
+class VerifyTests(Base):
+    """書いた後に読み直して確かめる。うまくいかなかったら「検査: NG」と終了コード 6。"""
+
+    def test_うまくいけば_最後の行が検査OK(self) -> None:
+        code, out, _ = self.run_cli("new-note", "--title", "検討メモ", "--body-file", self.draft("# 検討\r\n\r\n結論: やる。\r\n"), "--tags", "検討,メモ")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK"), out)
+        note = next(p for p in self.vault.rglob("検討メモ.md"))
+        rel = note.relative_to(self.vault).as_posix()
+        code, out, _ = self.run_cli("backup", rel)
+        self.assertEqual(code, 0, out)
+        self.assertIn("検査: OK — バックアップを読み直し", out)
+        code, out, _ = self.run_cli("mark-edit", rel)
+        self.assertEqual(code, 0, out)
+        self.assertIn("検査: OK — 読み直し", out)
+
+    def test_タグが書かれなかったら_NG(self) -> None:
+        real = cli.build_note
+        with mock.patch.object(cli, "build_note", lambda now, tags, body: real(now, [], body)):
+            code, out, _ = self.run_cli("new-note", "--title", "t", "--body-file", self.draft(), "--tags", "検討")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — タグが違います (なし)", out)
+
+    def test_本文が欠けたら_NG(self) -> None:
+        real = cli.build_note
+        with mock.patch.object(cli, "build_note", lambda now, tags, body: real(now, tags, body[:3])):
+            code, out, _ = self.run_cli("new-note", "--title", "t", "--body-file", self.draft())
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("本文が、渡した本文と違います", out)
+
+    def test_印を付けて本文が変わったら_NG(self) -> None:
+        (self.vault / "a.md").write_text("---\ntags:\n---\n本文\n", encoding="utf-8")
+        real = cli.set_front_keys
+        with mock.patch.object(cli, "set_front_keys", lambda text, values: real(text, values) + "余計な行\n"):
+            code, out, _ = self.run_cli("mark-edit", "a.md")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("本文が変わっています", out)
+
+    def test_バックアップの中身が違ったら_NG(self) -> None:
+        (self.vault / "a.md").write_text("元の内容", encoding="utf-8")
+        with mock.patch.object(cli.shutil, "copy2", lambda src, dst: Path(dst).write_text("途中まで", encoding="utf-8")):
+            code, out, _ = self.run_cli("backup", "a.md")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("バックアップの中身が、元のノートと違います", out)
 
 
 class GanttIdTests(Base):

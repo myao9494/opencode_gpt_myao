@@ -6,6 +6,7 @@ import io
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -190,3 +191,29 @@ class AddTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VerifyTests(Base):
+    """書いた後に、ファイルから読み直して確かめる。うまくいかなかったら「検査: NG」と終了コード 6。"""
+
+    def test_うまくいけば_最後の行が検査OK(self) -> None:
+        self.write("01_data/対象.md", "\ufeff---\r\ntags:\r\n  - 会議\r\n---\r\n本文\r\n")
+        code, out, err = self.run_cli("add", "01_data/対象.md", "--tags", "見積")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK"), out)
+
+    def test_書いたファイルで本文が変わっていたら_NG(self) -> None:
+        self.write("01_data/対象.md", "---\ntags:\n  - 会議\n---\n本文\n")
+        real = cli.set_front_keys
+        with mock.patch.object(cli, "set_front_keys", lambda text, values: real(text, values).replace("本文", "本")):
+            code, out, _ = self.run_cli("add", "01_data/対象.md", "--tags", "見積")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — 本文が変わっています", out)
+
+    def test_元のタグが消えたら_NG(self) -> None:
+        self.write("01_data/対象.md", "---\ntags:\n  - 会議\n---\n本文\n")
+        real = cli.set_front_keys
+        with mock.patch.object(cli, "set_front_keys", lambda text, values: real(text, values).replace("  - 会議\n", "")):
+            code, out, _ = self.run_cli("add", "01_data/対象.md", "--tags", "見積")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("元のタグが消えています (会議)", out)

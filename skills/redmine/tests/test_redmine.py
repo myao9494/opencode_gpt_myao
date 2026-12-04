@@ -73,6 +73,9 @@ class FakeRedmine:
         self.issues = make_issues()
         self.requests: list[tuple[str, str, dict, object]] = []
         self.blocked_status = {5}  # ワークフローで移れない (Redmine は黙って無視する)
+        self.time_entries: dict = {}
+        self.drop_on_create = False  # 作ったと答えるが、読み直すと無い (検査の試験)
+        self.hours_override = None  # 記録した時間を、別の値で返す (検査の試験)
         self.search_enabled = True
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self.handler())
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -163,9 +166,30 @@ class FakeRedmine:
             data = body["issue"]  # type: ignore[index]
             if not data.get("subject"):
                 return 422, {"errors": ["題名を入力してください"]}, None
+            created = {"id": 2000, "subject": data["subject"], "project": {"id": data["project_id"]}, "description": data.get("description", ""),
+                       "status": ref(STATUSES, data.get("status_id", 1)), "journals": [],
+                       "attachments": [{"id": 900 + i, "filename": u["filename"]} for i, u in enumerate(data.get("uploads") or [])]}
+            for key in ("tracker_id", "priority_id"):
+                if key in data:
+                    created[key[:-3]] = {"id": data[key]}
+            if data.get("assigned_to_id"):
+                created["assigned_to"] = {"id": data["assigned_to_id"]}
+            for key in ("start_date", "due_date", "done_ratio", "estimated_hours"):
+                if key in data:
+                    created[key] = data[key]
+            if not self.drop_on_create:
+                self.issues[2000] = created
             return 201, {"issue": {"id": 2000, "subject": data["subject"]}}, None
         if method == "POST" and path == "/time_entries.json":
-            return 201, {"time_entry": {"id": 77, **body["time_entry"]}}, None  # type: ignore[index]
+            entry = {"id": 77, **body["time_entry"]}  # type: ignore[index]
+            stored = {"id": 77, "hours": entry["hours"], "spent_on": entry["spent_on"], "comments": entry.get("comments", ""),
+                      **({"issue": {"id": entry["issue_id"]}} if "issue_id" in entry else {}),
+                      **({"activity": {"id": entry["activity_id"]}} if "activity_id" in entry else {})}
+            self.time_entries[77] = {**stored, "hours": self.hours_override or stored["hours"]}
+            return 201, {"time_entry": entry}, None
+        if method == "GET" and (m := re.fullmatch(r"/time_entries/(\d+)\.json", path)):
+            row = self.time_entries.get(int(m.group(1)))
+            return (200, {"time_entry": row}, None) if row else (404, None, None)
         if method == "GET" and path == "/time_entries.json":
             rows = [
                 {"spent_on": "2026-12-01", "hours": 1.5, "activity": {"name": "設計"}, "issue": {"id": 1234}, "comments": "図面", "user": {"name": "佐藤 太郎"}},
@@ -425,12 +449,12 @@ class WriteTests(RedmineTestCase):
         (method, path, _, body), = self.fake.writes()
         self.assertEqual((method, path), ("PUT", "/issues/1234.json"))
         self.assertEqual(body, {"issue": {"status_id": 2, "done_ratio": 50, "notes": "進めます", "private_notes": True}})
-        self.assertIn("確認: 読み直して", out)
+        self.assertIn("検査: OK — #1234 を読み直し", out)
 
-    def test_ワークフローで変わらなければ注意(self) -> None:
+    def test_ワークフローで変わらなければ_検査NGで終了コード6(self) -> None:
         code, out, _ = self.run_cli("update", "1234", "--status", "終了", "--apply")
-        self.assertEqual(code, 0)
-        self.assertIn("状態 が変わっていません", out)
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — 状態 が変わっていません", out)
 
     def test_担当を外す(self) -> None:
         self.run_cli("update", "1234", "--assignee", "none", "--apply")
@@ -470,6 +494,13 @@ class WriteTests(RedmineTestCase):
         self.assertEqual(issue["custom_fields"], [{"id": 4, "value": "B社"}])
         self.assertEqual(issue["uploads"], [{"token": "tok-図.png", "filename": "図.png", "content_type": "image/png"}])
         self.assertIn("作りました: #2000 再提出", out)
+        self.assertIn("検査: OK — #2000 を読み直し", out)
+
+    def test_作ったはずのチケットが読み直せなければ_検査NG(self) -> None:
+        self.fake.drop_on_create = True
+        code, out, _ = self.run_cli("create", "--project", "橋梁A", "--subject", "再提出", "--apply")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — 作った #2000 を、読み直せません", out)
 
     def test_起票の入力の誤り(self) -> None:
         code, _, err = self.run_cli("create", "--project", "bridge-a")
@@ -487,6 +518,15 @@ class WriteTests(RedmineTestCase):
         self.assertEqual(self.fake.writes()[0][3], {"time_entry": {"hours": 1.5, "spent_on": "2026-12-02", "issue_id": 1234, "activity_id": 9, "comments": "図面確認"}})
         code, _, err = self.run_cli("log-time", "--hours", "1")
         self.assertIn("どちらか一方", err)
+
+    def test_作業時間の検査(self) -> None:
+        code, out, _ = self.run_cli("log-time", "--issue", "1234", "--hours", "1.5", "--activity", "設計", "--comment", "図面確認", "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("検査: OK — 作業時間 ID 77 を読み直し", out)
+        self.fake.hours_override = 0.5  # Redmine が、別の時間で記録した
+        code, out, _ = self.run_cli("log-time", "--issue", "1234", "--hours", "1.5", "--apply")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — 時間が違います (0.5)", out)
 
 
 class SafetyTests(unittest.TestCase):

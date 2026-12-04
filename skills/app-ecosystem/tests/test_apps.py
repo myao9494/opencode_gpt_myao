@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import copy
 import io
 import json
 import re
@@ -110,9 +111,23 @@ class AppsTestCase(unittest.TestCase):
         self.tmp = Path(self._tmp.name).resolve()
         self.write_config({name: app.url for name, app in self.apps.items()})
         gantt = self.apps["gantt"]
+        snapshot = copy.deepcopy(TASKS)
+        self.addCleanup(lambda: (TASKS.clear(), TASKS.update(snapshot)))  # 書いた内容を、テストごとに元に戻す
         gantt.routes[("GET", r"/api/tasks/(\d+)")] = self.get_task
-        gantt.routes[("POST", "/api/tasks")] = lambda q, b: (200, {"id": 99, **b})
-        gantt.routes[("PUT", r"/api/tasks/(\d+)")] = lambda q, b: (200, {**TASKS[2], **b})
+        gantt.routes[("POST", "/api/tasks")] = self.post_task
+        gantt.routes[("PUT", r"/api/tasks/(\d+)")] = self.put_task
+        self.ignore_writes = False  # ガントが、書いたと答えるが保存しない (検査の試験)
+
+    def post_task(self, query, body):
+        if not self.ignore_writes:
+            TASKS[99] = {"id": 99, "progress": 0, "parent": 0, **body}
+        return 200, {"id": 99, **body}
+
+    def put_task(self, query, body):
+        task_id = int(self.apps["gantt"].requests[-1][1].rsplit("/", 1)[1])
+        if not self.ignore_writes:
+            TASKS[task_id].update(body)
+        return 200, {**TASKS[task_id], **body}
 
     def get_task(self, query, body):
         task_id = int(self.apps["gantt"].requests[-1][1].rsplit("/", 1)[1])
@@ -363,8 +378,16 @@ class TaskNoteTests(AppsTestCase):
     def setUp(self) -> None:
         super().setUp()
         gantt = self.apps["gantt"]
-        gantt.routes[("POST", "/api/tasks/with-note")] = lambda q, b: (200, {"task_id": 99, "note_path": self.NOTE, "created": True, "task": {"id": 99, **b, "hyperlink": self.NOTE}})
-        gantt.routes[("POST", r"/api/tasks/(\d+)/note")] = lambda q, b: (200, {"task_id": 2, "note_path": "/v/01_data/図面のチェック【2】.md", "created": False})
+        def with_note(q, b):
+            TASKS[99] = {"id": 99, "progress": 0, "parent": 0, **b, "hyperlink": self.NOTE}
+            return 200, {"task_id": 99, "note_path": self.NOTE, "created": True, "task": TASKS[99]}
+
+        def task_note(q, b):
+            TASKS[2]["hyperlink"] = "/v/01_data/図面のチェック【2】.md"
+            return 200, {"task_id": 2, "note_path": "/v/01_data/図面のチェック【2】.md", "created": False}
+
+        gantt.routes[("POST", "/api/tasks/with-note")] = with_note
+        gantt.routes[("POST", r"/api/tasks/(\d+)/note")] = task_note
 
     def test_task_addのwith_noteの試行は何も書かず_ノートも作ると示す(self) -> None:
         code, out, _ = self.run_cli("task-add", "--title", "提出", "--start", "2026-11-10", "--with-note", "--dry-run")
@@ -575,3 +598,28 @@ class SafetyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VerifyTests(AppsTestCase):
+    """書いた後に、ガントからタスクを読み直して確かめる。違えば「検査: NG」と終了コード 6。"""
+
+    def test_うまくいけば_最後の行が検査OK(self) -> None:
+        for argv in (["task-add", "--title", "提出", "--start", "2026-11-10", "--last-day", "2026-11-14", "--parent", "1"],
+                     ["task-update", "2", "--progress", "60", "--last-day", "2026-11-20"]):
+            code, out, err = self.run_cli(*argv)
+            self.assertEqual(code, 0, out + err)
+            self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK"), out)
+
+    def test_ガントが保存しなかったら_NG(self) -> None:
+        self.ignore_writes = True
+        code, out, _ = self.run_cli("task-update", "2", "--progress", "60")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("検査: NG — 進捗 が違います (ガントでは 0.4)", out)
+        code, out, _ = self.run_cli("task-add", "--title", "提出", "--start", "2026-11-10")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("タスク 99 を、ガントから読み直せません", out)
+        note = self.tmp / "図面のチェック【2】.md"
+        note.write_text("x", encoding="utf-8")
+        code, out, _ = self.run_cli("task-link", "2", "--note", str(note))
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("ノートのリンク が違います", out)

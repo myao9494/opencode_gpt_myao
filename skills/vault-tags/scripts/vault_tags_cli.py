@@ -476,12 +476,47 @@ def cmd_add(args: argparse.Namespace, cwd: Path, out: TextIO, now: dt.datetime) 
     if not all(norm_key(t) in {norm_key(x) for x in front_tags(after_front)} for t in adding):
         raise TagError("タグを書いた後の frontmatter を読み直せませんでした。何も書いていません (frontmatter の形を人に確かめてもらう)")
     note.path.write_bytes(("﻿" if bom else "").encode("utf-8") + updated.encode("utf-8"))
+    problems = verify_add(note, raw, copy, adding, now)
     out.write(f"タグを付けました: {', '.join(note.tags) or 'なし'} → {', '.join(front_tags(after_front))}\n")
     if created:
         out.write(f"新しいタグ (ユーザーの了承済み): {', '.join(created)}\n")
     out.write(f"AI が直した印: ai_edited: {stamp(now)} / ai_reviewed: false (人が確かめて ✓ にする)\n")
     out.write(f"バックアップ: {copy.relative_to(note.vault).as_posix()} (戻すときは、人の確認の後に中身を写す)\n")
+    if problems:
+        out.write("検査: NG — " + " / ".join(problems) + "。このことを、そのまま人に報告する (バックアップから戻せる)\n")
+        return VERIFY_FAILED
+    out.write("検査: OK — 読み直し、元のタグは残り、足したタグが入り、本文は変わっていない。バックアップは元と同じ\n")
     return 0
+
+
+VERIFY_FAILED = 6  # 書いた後の検査で、問題が見つかった
+
+
+def verify_add(note: Note, before: bytes, copy: Path, adding: list[str], now: dt.datetime) -> list[str]:
+    """タグを書いたノートを、ファイルから読み直して確かめる。"""
+    try:
+        raw = note.path.read_bytes()
+        front, body = split_note(raw.decode("utf-8-sig"))
+        saved_copy = copy.read_bytes()
+    except (OSError, UnicodeDecodeError) as exc:
+        return [f"ノートを読み直せません ({exc})"]
+    problems = []
+    tags = {norm_key(t) for t in front_tags(front)}
+    lost = [t for t in note.tags if norm_key(t) not in tags]
+    missing = [t for t in adding if norm_key(t) not in tags]
+    if lost:
+        problems.append(f"元のタグが消えています ({', '.join(lost)})")
+    if missing:
+        problems.append(f"足したタグが入っていません ({', '.join(missing)})")
+    if body != split_note(before.decode("utf-8-sig"))[1]:
+        problems.append("本文が変わっています")
+    if raw.startswith(b"\xef\xbb\xbf") != before.startswith(b"\xef\xbb\xbf"):
+        problems.append("BOM が変わっています")
+    if not re.search(rf"(?m)^ai_edited: {re.escape(stamp(now))}\r?$", front) or not re.search(r"(?m)^ai_reviewed: false\r?$", front):
+        problems.append("AI が直した印 (ai_edited・ai_reviewed: false) が入っていません")
+    if saved_copy != before:
+        problems.append("バックアップの中身が、直す前のノートと違います")
+    return problems
 
 
 def build_parser() -> argparse.ArgumentParser:

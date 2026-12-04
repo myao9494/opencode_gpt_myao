@@ -208,6 +208,43 @@ def cmd_task(config: core.Config, task_id: int, max_chars: int, out: TextIO) -> 
     return 0
 
 
+VERIFY_FAILED = 6  # 書き込んだ後の検査で、問題が見つかった
+FIELD_LABELS = {"text": "名前", "start_date": "開始日", "end_date": "終了日", "progress": "進捗", "ToDo": "ToDo", "memo": "メモ",
+                "parent": "親", "hyperlink": "ノートのリンク"}
+
+
+def verify_task(config: core.Config, task_id: int, expected: dict[str, Any]) -> list[str]:
+    """ガントからタスクを読み直して、送った項目がそのとおりかを比べる。違う項目の一覧 (空なら OK)。"""
+    try:
+        task = get_task(config, task_id)
+    except core.AppsError as exc:
+        return [f"タスク {task_id} を、ガントから読み直せません ({exc})"]
+    problems = []
+    for key, value in expected.items():
+        got = task.get(key)
+        if key in ("start_date", "end_date"):
+            same = str(got or "")[:10] == str(value)[:10]
+        elif key == "progress":
+            same = abs(float(got or 0) - float(value)) < 0.005
+        elif key == "parent":
+            same = int(got or 0) == int(value or 0)
+        else:
+            same = str(got or "").strip() == str(value or "").strip()
+        if not same:
+            shown = str(got)[:40] if got not in (None, "") else "(なし)"
+            problems.append(f"{FIELD_LABELS.get(key, key)} が違います (ガントでは {shown})")
+    return problems
+
+
+def report_check(problems: list[str], ok_text: str, out: TextIO) -> int:
+    """書き込んだ後の検査の結果を、最後の行に書く。問題があれば、終了コード 6。"""
+    if problems:
+        out.write("検査: NG — " + " / ".join(problems) + "。このことを、そのまま人に報告する\n")
+        return VERIFY_FAILED
+    out.write(f"検査: OK — {ok_text}\n")
+    return 0
+
+
 def describe_change(label: str, before: Any, after: Any) -> str:
     return f"  {label}: {before} → {after}"
 
@@ -242,12 +279,13 @@ def cmd_task_add(config: core.Config, args: argparse.Namespace, cwd: Path, out: 
     if not args.with_note:
         created = core.request_json(config, "gantt", "POST", "/api/tasks", body=body)
         out.write(f"作りました: [{created['id']}] {created['text']}\n")
-        return 0
+        return report_check(verify_task(config, created["id"], body), f"タスク {created['id']} を読み直し、名前・期間・親などが指定どおり", out)
     with note_api_errors():
         result = core.request_json(config, "gantt", "POST", "/api/tasks/with-note", body=body)
     out.write(f"作りました: [{result['task_id']}] {result['task']['text']}\n")
     write_note_result(result, out)
-    return 0
+    problems = verify_task(config, result["task_id"], {**body, "hyperlink": result["note_path"]})
+    return report_check(problems, f"タスク {result['task_id']} を読み直し、名前・期間とノートのリンクが指定どおり", out)
 
 
 NOTE_PLAN = "ガントの「O」と同じ形で、タスクと一緒に作ります (Vault の場所は、ガントのサーバーの設定)。タスクの hyperlink にノートの絶対パスが入ります"
@@ -313,7 +351,7 @@ def cmd_task_update(config: core.Config, args: argparse.Namespace, cwd: Path, ou
         return 0
     updated = core.request_json(config, "gantt", "PUT", f"/api/tasks/{task['id']}", body=body)
     out.write(f"変えました: [{updated['id']}] {updated['text']}\n")
-    return 0
+    return report_check(verify_task(config, task["id"], body), f"タスク {task['id']} を読み直し、変えた項目がそのとおり", out)
 
 
 def cmd_task_note(config: core.Config, args: argparse.Namespace, out: TextIO) -> int:
@@ -327,7 +365,7 @@ def cmd_task_note(config: core.Config, args: argparse.Namespace, out: TextIO) ->
         result = core.request_json(config, "gantt", "POST", f"/api/tasks/{task['id']}/note")
     out.write(f"つなぎました: [{task['id']}] {task['text']}\n")
     write_note_result(result, out)
-    return 0
+    return report_check(verify_task(config, task["id"], {"hyperlink": result["note_path"]}), f"タスク {task['id']} のノートのリンクが {result['note_path']}", out)
 
 
 def cmd_task_link(config: core.Config, args: argparse.Namespace, cwd: Path, out: TextIO) -> int:
@@ -356,7 +394,7 @@ def cmd_task_link(config: core.Config, args: argparse.Namespace, cwd: Path, out:
         return 0
     updated = core.request_json(config, "gantt", "PUT", f"/api/tasks/{task['id']}", body={"hyperlink": new})
     out.write(f"つなぎました: [{updated['id']}] {updated['text']} → {new} (ガントでタスクのリンクを開くと、このノートが開く)\n")
-    return 0
+    return report_check(verify_task(config, task["id"], {"hyperlink": new}), f"タスク {task['id']} のノートのリンクが、このノート", out)
 
 
 # --- 差分 -----------------------------------------------------------------------
