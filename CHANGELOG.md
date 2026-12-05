@@ -21,12 +21,14 @@ myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。この�
 - `project-init`: `apply`(置いた `AGENTS.md` が下書きと同じか、`.handoff/` がフォルダか、`.gitignore` の元の行が変わらず、足した行があるか、既存の `AGENTS.md`・`CLAUDE.md` が変わっていないか)。
 - `excalidraw-diagram`: `build`(作った図を読み直し、書いた中身と同じか、図として読めて、要素が揃っているか)。点検のエラーは、これまでどおり終了コード 4(最後の行は `検査: NG`)。
 - `doc-writing`: `join`(下書きを読み直し、書いた中身と同じか、各節がそのまま目次の順に入っているか)。
+- `automation-builder`(AI_work のテンプレートの中): `new`(置いたファイルを読み直し、雛形と同じか、`SKILL.md` の `name` が合っているか)。AI_work には、テンプレートの `.opencode/skills/automation-builder/` を写し直す。
 - `skill-creator`: `init`(置いたファイルを読み直し、雛形と同じか、`SKILL.md` の `name` が合っているか、`run.sh` が実行できるか)。
 - 新しいスクリプトの `run.bat`・`run.sh` と、テスト(`skills/memory/tests`・`skills/create-subagent/tests`・`skills/obsidian-cli/tests`。Obsidian の CLI は偽物で試す)。README のスキルの表と `run.sh` の一覧。
 
 ### 会社で手で行うこと
 
-- なし(スキルを差し替える)。
+- スキルを差し替える。
+- AI_work の `.opencode/skills/automation-builder/` を、テンプレート(`templates/ai_work/.opencode/skills/automation-builder/`)から写し直す(AI_work は写しなので、差し替えだけでは変わらない)。
 
 ### 未確認
 
@@ -34,6 +36,7 @@ myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。この�
 - 会社の Windows での、新しいスクリプトの動き(`obsidian` コマンドの見つけ方を含む)。
 - `python-coding` は書き方の指針なので、スクリプトにしていない。
 - `.handoff/` に雛形や出力の写しを書くだけのもの(`diagram-reader` と `file-finder` の `--out`、`interview` と `doc-writing` の `init`)には、最後の検査を入れていない。
+- AI が `edit` で自由に書く部分(`vault-notes` のノートの本文の修正、`app-ecosystem` のメモのノートの本文)と、`browser-session` の `run`(画面の操作。何が正しいかは画面ごとに違う)には、スクリプトの検査が無い。
 - 検査は、書いた先を同じ経路(Outlook の COM、Redmine の API など)で読み直す。黙って書けていない失敗は見つかるが、AI が宛先や日付を取り違えて、そのとおりに書けた場合は OK になる。
 
 ## 1.5.0 (2026-12-05)

@@ -9,7 +9,8 @@
 
 守ること: 既存のファイルを上書きしない。削除しない。AI_work の外に書かない。ネットワークを使わない。
 他のプログラムを起動しない。標準ライブラリだけ。ランチャーへの登録は人が行う (このスクリプトは表示するだけ)。
-終了コード: 0 成功、2 入力の誤り・既にある・見つからない
+new は最後に、置いたファイルを読み直して確かめ、最後の行に「検査: OK / NG」を出す。
+終了コード: 0 成功、2 入力の誤り・既にある・見つからない、6 検査が NG (置いたファイルが雛形と違う)
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 KINDS = ("python", "browser", "outlook")
 BUILDER = "automation-builder"
 INDEX_FILE = "自動化一覧.md"
+VERIFY_FAILED = 6
 DEFAULT_ROOT = Path(__file__).resolve().parents[4]  # AI_work/.opencode/skills/automation-builder/scripts/
 DEFAULT_HARNESS = Path.home() / ".config" / "opencode"
 
@@ -373,12 +375,38 @@ def cmd_new(name: str, title: str, kind: str, dry_run: bool, root: Path, harness
         out.write("(--dry-run: 何も書いていません)\n")
         return 0
     for rel, text in files.items():
-        path = target / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("x", encoding="utf-8", newline="") as fh:  # "x": 既にあれば失敗する (上書きしない)
-            fh.write(text)
+        write_new(target / rel, text)
     out.write(f"次: SKILL.md の【 】を埋める → 中身を書く → {INDEX_FILE} に 1 行足す → slash でランチャーのコマンドを示す\n")
+    problems = verify_new(target, name, files)
+    if problems:
+        out.write("検査: NG — " + " / ".join(problems) + "。ここで止めて、そのまま人に報告する\n")
+        return VERIFY_FAILED
+    out.write(f"検査: OK — 読み直し、{len(files)} 個のファイルが雛形どおりで、SKILL.md の name は {name}\n")
     return 0
+
+
+def write_new(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x", encoding="utf-8", newline="") as fh:  # "x": 既にあれば失敗する (上書きしない)
+        fh.write(text)
+
+
+def verify_new(target: Path, name: str, files: dict[str, str]) -> list[str]:
+    """置いたファイルを読み直し、雛形と同じか、SKILL.md の name が合っているかを確かめる。"""
+    problems: list[str] = []
+    for rel, text in files.items():
+        try:
+            with (target / rel).open(encoding="utf-8", newline="") as fh:
+                written = fh.read()
+        except (OSError, UnicodeError):
+            problems.append(f"{rel} を読み直せません")
+            continue
+        if written != text:
+            problems.append(f"{rel} の中身が、雛形と違います")
+    skill = target / "SKILL.md"
+    if not skill.is_file() or read_frontmatter(skill).get("name") != name:
+        problems.append(f"SKILL.md の name が {name} ではありません")
+    return problems
 
 
 def read_frontmatter(path: Path) -> dict[str, str]:

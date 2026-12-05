@@ -35,6 +35,8 @@ description: AI_work に自動化(スキル + Python)を作る・直す・一覧
    run.bat new kintai-input --title 勤怠入力 --kind browser
    ```
 
+   出力の最後の行の「検査: OK / NG」を見る。スクリプトが置いたファイルを読み直し、雛形と同じか、`SKILL.md` の `name` が合っているかを、機械的に確かめた結果。NG(終了コード 6)なら、やり直さずに、その行をそのまま報告する。
+
 4. **中身を書く。**
    - `python`・`outlook`: Python を書く前に、スキル `python-coding` を読み込む。`build_plan`(何をするかを返すだけで、何も変えない)のテストを先に書き、実装する。日付は `date.today()` で取り、引数で渡す(テストで固定できるように)。テストは AI_work で `python -m unittest discover -s .opencode\skills\<名前>\tests`。
    - `browser`: スキル `browser-session` を読み込み、その手順で、`.handoff/browser/` に段階ごとのスクリプトを書いて試す(`start` → `open` → `snapshot` → 段階を `run`)。通しで動いたら `scripts/flow.py` にまとめる。**flow.py は、送信の直前まで進めて、何を送るかを print して終わる形にする**(送信のボタンは、承認の後に `--allow-submit` で押す)。

@@ -17,6 +17,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "new_automation.py"
 spec = importlib.util.spec_from_file_location("new_automation", SCRIPT)
@@ -47,6 +48,7 @@ class NewTests(Base):
         for name, kind, extra in (("calc-a", "python", "tests/test_main.py"), ("yotei-b", "outlook", "scripts/main.py"), ("kintai-c", "browser", "scripts/flow.py")):
             code, out, _ = self.run_cli("new", name, "--title", "題名", "--kind", kind)
             self.assertEqual(code, 0)
+            self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK — 読み直し、"), out)
             for rel in ("SKILL.md", "run.bat", "run.sh", "config.sample.json", extra):
                 self.assertTrue((self.skill(name) / rel).is_file(), f"{name}/{rel}")
             meta = na.read_frontmatter(self.skill(name) / "SKILL.md")
@@ -57,6 +59,16 @@ class NewTests(Base):
             self.assertNotIn(b"\r", (self.skill(name) / "run.sh").read_bytes())
         self.assertFalse((self.skill("kintai-c") / "tests").exists())
         self.assertIn("--allow-submit", (self.skill("kintai-c") / "SKILL.md").read_text(encoding="utf-8"))
+
+    def test_ひな形が途中で切れていたら_検査NG(self) -> None:
+        def broken(path: Path, text: str) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text[:5].encode("utf-8"))
+        with mock.patch.object(na, "write_new", broken):
+            code, out, _ = self.run_cli("new", "calc-a", "--title", "題名", "--kind", "python")
+        self.assertEqual(code, na.VERIFY_FAILED)
+        self.assertIn("検査: NG — SKILL.md の中身が、雛形と違います", out)
+        self.assertIn("SKILL.md の name が calc-a ではありません", out)
 
     def test_dry_runは何も書かない(self) -> None:
         code, out, _ = self.run_cli("new", "calc-a", "--title", "題名", "--kind", "python", "--dry-run")
