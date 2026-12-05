@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import fnmatch
+import html
 import json
 import os
 import posixpath
@@ -28,6 +29,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+SEMANTIC_TIMEOUT_SEC = 90  # 意味の検索 (hybrid・vector) は、サーバーがモデルを読み込む最初の 1 回が遅い (15 秒を超えることがある)
 DEFAULT_LIMITS = {"max_results": 30, "snippet_chars": 160, "timeout_sec": 15}
 HARD_MAX_RESULTS = 100
 CONFIG_ENV = "OPENCODE_FINDER_CONFIG"
@@ -202,6 +204,12 @@ def parse_exts(text: str | None) -> list[str]:
     return [e for e in (normalize_ext(p) for p in re.split(r"[,\s;]+", text or "")) if e]
 
 
+def clean_snippet(text: str) -> str:
+    """全文検索の抜粋は HTML (<mark>一致</mark>、&quot; など)。一致は【 】で示し、ほかのタグを外し、文字に戻す。"""
+    text = re.sub(r"(?i)<mark>(.*?)</mark>", r"【\1】", text or "")
+    return html.unescape(re.sub(r"<[^>]{1,40}>", "", text))
+
+
 def collapse(text: str, limit: int) -> str:
     flat = re.sub(r"\s+", " ", text or "").strip()
     return flat if len(flat) <= limit else flat[:limit] + "…"
@@ -250,7 +258,7 @@ def fulltext_search(config: Config, query: str, folder: str | None = None, exts:
         scope = list(config.fulltext_folders)
     limit = min(limit or config.limits["max_results"], config.limits["max_results"])
     exts = exts or []
-    timeout = config.limits["timeout_sec"]
+    timeout = config.limits["timeout_sec"] if mode == "keyword" else max(config.limits["timeout_sec"], SEMANTIC_TIMEOUT_SEC)
 
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -279,7 +287,7 @@ def fulltext_search(config: Config, query: str, folder: str | None = None, exts:
             items.append({
                 "path": path, "kind": entry.get("result_kind", "file"), "ext": ext,
                 "modified": str(entry.get("mtime", ""))[:10],
-                "snippet": collapse(str(entry.get("salient_sentence") or entry.get("snippet") or ""), config.limits["snippet_chars"]),
+                "snippet": collapse(clean_snippet(str(entry.get("salient_sentence") or entry.get("snippet") or "")), config.limits["snippet_chars"]),
                 # 一致の種類: both (語と意味) / keyword_only (語) / vector_only (意味だけ。語を含まない)
                 "match": entry.get("match_type"),
                 "score": next((entry.get(k) for k in ("hybrid_score", "vector_score", "keyword_score") if isinstance(entry.get(k), (int, float))), None),
@@ -370,7 +378,11 @@ def everything_search(config: Config, terms: str, folder: str | None = None, kin
             "search": " ".join(parts), "json": "1", "path_column": "1", "size_column": "1",
             "date_modified_column": "1", "count": str(min(limit * 3, 300)), "sort": "date_modified", "ascending": "0",  # 新しい順
         }
-        data = http_json(f"{config.everything_url}/?{urllib.parse.urlencode(params)}", headers=headers, timeout=config.limits["timeout_sec"])
+        try:
+            data = http_json(f"{config.everything_url}/?{urllib.parse.urlencode(params)}", headers=headers, timeout=config.limits["timeout_sec"])
+        except BackendError as exc:
+            raise BackendError(f"Everything (名前の検索) につながりません。Everything が起動していて、HTTP サーバーが有効かを、人に確かめてもらう。"
+                               f"それまでは、中身の検索 (content) で探す ({exc})") from exc
         for entry in data.get("results", []):
             name = str(entry.get("name", ""))
             directory = str(entry.get("path", ""))

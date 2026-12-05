@@ -105,7 +105,7 @@ def cmd_links(config: core.Config, raw: str, query: str | None, cwd: Path, out: 
         out.write(f"  {label}: {url}{'' if st.running else '  (停止中。開く前にアプリを起動する)'}\n")
 
     out.write("人がブラウザで開く URL (開くだけで、何も変えない):\n")
-    line("ファイルマネージャー (フォルダ)", "files", "folder", path=str(path))
+    line("ファイルマネージャー (フォルダ)", "files", "folder", path=str(folder))
     if path.is_file() or (not exists and path.suffix):
         line("ファイルマネージャー (このファイルを開く)", "files", "open", folder=str(folder), path=str(path))
     if path.name.lower().endswith(DIAGRAM_SUFFIXES):
@@ -119,12 +119,34 @@ def cmd_links(config: core.Config, raw: str, query: str | None, cwd: Path, out: 
     return 0
 
 
+def stamp_sec(value: Any) -> float:
+    """UNIX 時刻を秒に。ファイルマネージャーはミリ秒で返すので、秒にそろえる。読めなければ 0。"""
+    try:
+        stamp = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if stamp != stamp:  # NaN
+        return 0.0
+    return stamp / 1000 if stamp > 1e11 else stamp  # ミリ秒 (秒なら 5000 年を超える)
+
+
+def fmt_stamp(value: Any) -> str:
+    """UNIX 時刻を「年-月-日 時:分」に。読めなければ ?。"""
+    stamp = stamp_sec(value)
+    if stamp <= 0:
+        return "?"
+    try:
+        return datetime.fromtimestamp(stamp).strftime("%Y-%m-%d %H:%M")
+    except (OverflowError, OSError, ValueError):
+        return "?"
+
+
 def cmd_recent(config: core.Config, limit: int, out: TextIO) -> int:
     items = core.request_json(config, "files", "GET", "/api/history")
-    items = sorted((i for i in items if isinstance(i, dict) and i.get("path")), key=lambda i: i.get("timestamp") or 0, reverse=True)
+    items = sorted((i for i in items if isinstance(i, dict) and i.get("path")), key=lambda i: stamp_sec(i.get("timestamp")), reverse=True)
     out.write(f"最近開いたフォルダ (ファイルマネージャー): {len(items)} 件中 {min(limit, len(items))} 件\n")
     for item in items[:limit]:
-        when = datetime.fromtimestamp(item["timestamp"]).strftime("%Y-%m-%d %H:%M") if item.get("timestamp") else "?"
+        when = fmt_stamp(item.get("timestamp"))
         out.write(f"  {when}  {item.get('count', 1)} 回  {item['path']}\n")
     return 0
 

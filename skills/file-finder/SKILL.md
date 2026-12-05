@@ -63,6 +63,8 @@ run.bat read C:/Docs/案件A/議事録.md --from-line 120
 |---|---|
 | 「設定ファイルがありません」「roots が空です」 | 止めて報告する(`config.sample.json` から `config.local.json` を作る必要がある) |
 | 「サーバーに接続できません」 | Local-fulltext-search・Everything が起動しているか、確かめてもらう(`run.bat check`) |
+| 「Everything (名前の検索) につながりません」 | `content` で探し続ける。`check` が「一部だけ使えます」なら、中身の検索は使える(終了コード 0) |
+| `hybrid`・`vector` の最初の 1 回が遅い | 準備に時間がかかる(最大 90 秒待つ)。2 回目からは速い |
 | 「環境変数 … にパスワードを設定してください」 | 報告する |
 | 「roots の外です」 | 探せないし読めない。報告する |
 

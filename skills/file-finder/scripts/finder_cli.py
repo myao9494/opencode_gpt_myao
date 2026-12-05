@@ -207,6 +207,17 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+EXCLUDE_MARK = "\x00"
+KNOWN_SHORT = {"-h"}
+
+
+def protect_excludes(argv: list[str]) -> list[str]:
+    """検索語の「-語」(除外) を、オプションと見なされないように印を付ける (argparse は - で始まる語をオプションとして断る)。"""
+    if not argv or argv[0] not in ("content", "names"):
+        return argv
+    return [EXCLUDE_MARK + a if len(a) > 1 and a.startswith("-") and not a.startswith("--") and a not in KNOWN_SHORT else a for a in argv]
+
+
 def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: TextIO | None = None, config_path: Path | None = None) -> int:
     out = stdout or sys.stdout
     err = stderr or sys.stderr
@@ -214,10 +225,10 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
         for stream in (sys.stdout, sys.stderr):
             if hasattr(stream, "reconfigure"):
                 stream.reconfigure(encoding="utf-8")  # Windows の標準出力の文字化けを防ぐ
-    args = build_parser().parse_args(argv)
+    args = build_parser().parse_args(protect_excludes(list(sys.argv[1:] if argv is None else argv)))
     for name in ("query", "terms"):  # 並べた語は、スペースでつないで 1 つの検索語にする (AND)
         if isinstance(getattr(args, name, None), list):
-            setattr(args, name, " ".join(getattr(args, name)))
+            setattr(args, name, " ".join(word.lstrip(EXCLUDE_MARK) for word in getattr(args, name)))
     try:
         config = sc.load_config(config_path)
         if args.command == "content":
@@ -250,7 +261,10 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
             results = sc.check_backends(config)
             for name, ok, detail in results:
                 out.write(f"{name}: {'接続OK' if ok else '失敗'} ({detail})\n")
-            if not results or not all(ok for _, ok, _ in results):
+            usable = {name for name, ok, _ in results if ok}
+            if "Local-fulltext-search" in usable and len(usable) < len(results):
+                out.write("一部だけ使えます: 中身の検索 (content・read) は使える。名前の検索 (names) は使えない\n")
+            elif not results or not all(ok for _, ok, _ in results):
                 return 3
     except sc.ConfigError as exc:
         err.write(f"エラー: {exc}\n")

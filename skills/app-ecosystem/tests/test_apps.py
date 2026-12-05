@@ -192,9 +192,9 @@ class LinksTests(AppsTestCase):
         code, out, _ = self.run_cli("links", "図/申請 フロー.excalidraw.md", "--q", "見積 金額")
         self.assertEqual(code, 0)
         quoted = urllib.parse.quote(str(target), safe="")
-        self.assertIn(f"{self.apps['files'].url}/?path={quoted}", out)
-        self.assertIn(f"{self.apps['draw'].url}/?filepath={quoted}", out)
         folder = urllib.parse.quote(str(self.tmp / "図"), safe="")
+        self.assertIn(f"ファイルマネージャー (フォルダ): {self.apps['files'].url}/?path={folder}\n", out)
+        self.assertIn(f"{self.apps['draw'].url}/?filepath={quoted}", out)
         self.assertIn(f"{self.apps['search'].url}/?q=%E8%A6%8B%E7%A9%8D%20%E9%87%91%E9%A1%8D&full_path={folder}", out)
         self.assertIn(f"ファイルマネージャー (このファイルを開く): {self.apps['files'].url}/?path={folder}&open_file={quoted}&open_mode=web", out)
         _, out, _ = self.run_cli("links", "図")
@@ -489,6 +489,12 @@ class ReviewTests(AppsTestCase):
         _, out, _ = self.run_cli("links", "01_data/file_manager 個人開発.md")
         self.assertIn(f"{self.apps['diff'].url}/?markdown_path=" + urllib.parse.quote(str(self.note), safe=""), out)
 
+    def test_ファイルを渡したときの_フォルダのURLは親のフォルダ(self) -> None:
+        (self.tmp / "a.pdf").write_bytes(b"x")
+        _, out, _ = self.run_cli("links", str(self.tmp / "a.pdf"))
+        folder_line = next(line for line in out.splitlines() if "ファイルマネージャー (フォルダ)" in line)
+        self.assertTrue(folder_line.rstrip().endswith(urllib.parse.quote(str(self.tmp), safe="")), folder_line)
+
     def test_linksにフォルダとファイルの差分のURL(self) -> None:
         # 0.18.0: ファイルマネージャーの右クリック「差分を表示」と同じ画面 (?git_path=)
         (self.tmp / "a.pdf").write_bytes(b"x")
@@ -581,6 +587,15 @@ class DiffAndRecentTests(AppsTestCase):
         self.assertIn("2 件中 1 件", out)
         self.assertIn("5 回  C:/new", out)
         self.assertNotIn("C:/old", out)
+
+    def test_recentの時刻がミリ秒でも落ちない(self) -> None:
+        # 本物のファイルマネージャーは、ミリ秒で返す (1796468343642.0)
+        ms = cli.datetime(2026, 12, 5, 19, 59).timestamp() * 1000
+        self.apps["files"].routes[("GET", "/api/history")] = lambda q, b: (200, [{"path": "C:/a", "count": 2, "timestamp": ms}, {"path": "C:/b", "count": 1, "timestamp": "x"}])
+        code, out, err = self.run_cli("recent")
+        self.assertEqual(code, 0, err)
+        self.assertIn("2026-12-05 19:59  2 回  C:/a", out)
+        self.assertIn("?  1 回  C:/b", out)
 
 
 class SafetyTests(unittest.TestCase):

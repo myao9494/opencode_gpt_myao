@@ -674,5 +674,40 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(sc.human_size(""), "")
 
 
+class RealServerShapeTests(FinderTestCase):
+    """本物の Local-fulltext-search と、Everything の無い PC で見つかったこと。"""
+
+    def test_抜粋のHTMLを外し_一致は隅付き括弧で示す(self) -> None:
+        self.backends.fulltext_items = [{"full_path": "C:/Docs/a.md", "file_ext": "md", "source_type": "local", "mtime": "2026-11-01T09:00:00Z",
+                                         "snippet": "前 <mark>見積</mark> の &quot;金額&quot; &amp; 後"}]
+        code, out, err = self.run_cli(["content", "見積"])
+        self.assertEqual(code, 0, err)
+        self.assertIn('前 【見積】 の "金額" & 後', out)
+        self.assertNotIn("<mark>", out)
+
+    def test_マイナスの語は除外として検索語に入る(self) -> None:
+        code, out, err = self.run_cli(["content", "見積", "-下書き", "--limit", "5"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.backends.fulltext_payloads[-1]["q"], "見積 -下書き")
+
+    def test_意味の検索は_待つ時間を長くする(self) -> None:
+        seen = []
+        real = sc.http_json
+        with patch.object(sc, "http_json", lambda url, **kw: (seen.append(kw.get("timeout")), real(url, **kw))[1]):
+            self.run_cli(["content", "見積", "--mode", "hybrid"])
+            self.run_cli(["content", "見積"])
+        half = len(seen) // 2  # roots の数だけ呼ぶ
+        self.assertEqual(seen, [sc.SEMANTIC_TIMEOUT_SEC] * half + [5] * half)
+
+    def test_Everythingが無くても_中身の検索が使えれば_checkは一部使えると言う(self) -> None:
+        self.write_config(everything={"url": "http://127.0.0.1:9", "user": "", "password_env": "X"})
+        code, out, _ = self.run_cli(["check"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("一部だけ使えます", out)
+        code, _, err = self.run_cli(["names", "見積"])
+        self.assertEqual(code, 3)
+        self.assertIn("中身の検索 (content) で探す", err)
+
+
 if __name__ == "__main__":
     unittest.main()

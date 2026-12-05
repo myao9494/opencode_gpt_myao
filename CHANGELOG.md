@@ -4,6 +4,32 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.5.4 (2026-12-06)
+
+**本物の全文検索サーバーとガントのアプリで、スキル file-finder と app-ecosystem を試し、見つかったことを直した。** 利用者の依頼「ガントのアプリとファイル検索は使えます。試してみて。Everything はない」。
+
+### 本物で確かめたこと
+
+- file-finder: `check`・`content`(keyword・hybrid・vector、`--ext`・`--folder`・除外語)・`read`。
+- app-ecosystem: `status`・`tasks`・`task`・`task-add`・`task-update`(日付・進捗・TODO・改行を含むメモ)・`task-link`・`review`・`links`・`diff`・`recent`。書くものは、どれも `検査: OK`。
+
+### 変えたもの
+
+- file-finder: 全文検索サーバーの抜粋に入っている HTML(`<mark>`・`&quot;` など)を外し、当たった語を【】で示す。
+- file-finder: `hybrid`・`vector` は、最初の 1 回の準備に 15 秒を超えるので、待つ時間を 90 秒にした(`keyword` は設定のまま)。
+- file-finder: `content "見積 -下書き"` のように `-` で始まる除外語が、引数の誤りとして断られていたのを直した。
+- file-finder: Everything が無いとき、何をすればよいかを書く(中身の検索で探す)。`check` は、中身の検索が使えれば「一部だけ使えます」と出して終了コード 0 にする。
+- app-ecosystem: `recent` が落ちていたのを直した(ファイルマネージャーは時刻をミリ秒で返す。読めない時刻は ? にする)。
+- app-ecosystem: `links` にファイルを渡したとき、「フォルダ」の URL がファイルのパスになっていたのを、親のフォルダにした。
+
+### まだ本物で試していないもの
+
+- file-finder の `names`(Everything が無い)。app-ecosystem の `task-note`(本番の Vault にノートを作るため)。
+
+### 会社で手で行うこと
+
+- なし(スキルを差し替える)。
+
 ## 1.5.3 (2026-12-05)
 
 **テスト用の Redmine(本物)で、スキル redmine を一通り試し、見つかったことを直した。** 利用者の依頼「テスト用の Redmine を立ち上げたので、使ってみる」。
