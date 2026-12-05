@@ -82,6 +82,38 @@ class WrapAsciiWordTests(unittest.TestCase):
         self.assertEqual(core.wrap_text("あいうえおかきくけこ", core.text_width("あいうえお", 16) + 1, 16), ["あいうえお", "かきくけこ"])
 
 
+
+class WrapSpaceTests(unittest.TestCase):
+    """1.5.6: 日本語の行でも、空白 (語の区切り) で折る。図で「11/10 保全定例 決定 / 事項」になった。"""
+
+    def test_日本語の行でも空白で折る(self) -> None:
+        for fs in (18, 20, 22, 24):
+            self.assertEqual(core.wrap_text("11/10 保全定例 決定事項", 180, fs), ["11/10 保全定例", "決定事項"], fs)
+
+    def test_前の行が短すぎるときは空白で折らない(self) -> None:
+        lines = core.wrap_text("A 橋の支承交換を2027年2月に実施", 120, 18)
+        self.assertNotEqual(lines[0], "A")
+        self.assertEqual("".join(lines), "A 橋の支承交換を2027年2月に実施")
+
+    def test_行の頭と末尾に空白を残さない(self) -> None:
+        for fs in (16, 18, 20, 22, 24, 28):
+            for line in core.wrap_text("点検 計画 の 見直し と 報告書 の 提出", 120, fs):
+                self.assertEqual(line, line.strip(), fs)
+
+
+class TitleSameAsRootTests(unittest.TestCase):
+    def test_題名が中央と同じなら題名を付けない(self) -> None:
+        spec, doc = build({"type": "mindmap", "title": "11/10 定例", "root": {"label": "11/10  定例", "children": [{"label": "a"}]}})
+        self.assertEqual(spec.title, "")
+        self.assertEqual(len([e for e in els(doc, "text") if "11/10" in e["text"]]), 1)
+        self.assertIn("題名は付けませんでした", spec.memos[0])
+
+    def test_題名が違えば付ける(self) -> None:
+        spec, doc = build({"type": "mindmap", "title": "決定事項", "root": {"label": "11/10 定例", "children": [{"label": "a"}]}})
+        self.assertEqual(spec.title, "決定事項")
+        self.assertEqual(spec.memos, [])
+
+
 class Base(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -558,6 +590,15 @@ class CliTests(Base):
             code, out, _ = self.run_cli("build", ".handoff/flow.json", "--out", "notes/同名.excalidraw.md")
         self.assertEqual(sorted(p.name for p in (self.vault / "notes").iterdir()), ["同名.excalidraw.md", "同名_2.excalidraw.md", "同名_3.excalidraw.md"])
         self.assertIn("上書きしていません", out)
+
+    def test_dry_runで折り返しが分かる(self) -> None:
+        spec = {"type": "mindmap", "title": "11/10 保全定例 決定事項", "root": {"label": "11/10 保全定例 決定事項", "children": [{"label": "短い"}]}}
+        (self.vault / ".handoff" / "m.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        code, out, _ = self.run_cli("build", ".handoff/m.json", "--out", "notes/m.excalidraw.md", "--dry-run")
+        self.assertEqual(code, 0, out)
+        self.assertIn("メモ: 題名が中央 (根) の文字と同じなので", out)
+        self.assertNotIn("注意:", out)
+        self.assertFalse((self.vault / "notes" / "m.excalidraw.md").exists())
 
     def test_dry_runは作らない(self) -> None:
         code, out, _ = self.run_cli("build", ".handoff/flow.json", "--out", "notes/x.excalidraw.md", "--dry-run")

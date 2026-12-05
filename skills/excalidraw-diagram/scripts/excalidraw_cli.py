@@ -177,6 +177,11 @@ def cmd_build(args: argparse.Namespace, cwd: Path, out: TextIO) -> int:
             out.write(f"注意: 同じ名前の図があったため、'{final.name}' にしました (上書きしていません)\n")
         if markdown:
             out.write(f"ノートへの埋め込み: ![[{final.name[:-3]}]]\n")
+    for memo in spec.memos:
+        out.write(f"メモ: {memo}\n")
+    wrapped = [n for n in spec.nodes if len([l for l in n.lines if l.strip()]) > 1]
+    for node in wrapped[:10]:  # 折り返しを見せる (作らずに、--dry-run で確かめられる)
+        out.write(f"折り返し: 「{' / '.join(l for l in node.lines if l.strip())}」\n")
     for line in errors:
         out.write(f"エラー: {line}\n")
     for line in warns[:20]:

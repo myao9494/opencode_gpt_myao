@@ -86,6 +86,11 @@ def wrap_text(text: str, max_width: float, fs: float) -> list[str]:
         for ch in paragraph:
             if current and text_width(current + ch, fs) > max_width and ch not in NO_LINE_START:
                 cut = current.rfind(" ") if ch.isascii() and not ch.isspace() and current[-1].isascii() else -1
+                if cut <= 0 and not ch.isspace():
+                    # 日本語でも、行の中の空白 (語の区切り) で折る。ただし、前の行が短すぎる (4 割未満) ときは折らない
+                    space = current.rstrip().rfind(" ")
+                    if space > 0 and text_width(current[:space], fs) >= max_width * 0.4:
+                        cut = space
                 word = ascii_word_start(current) if ch.isascii() and not ch.isspace() else -1
                 if cut > 0:
                     lines.append(current[:cut].rstrip())
@@ -95,10 +100,10 @@ def wrap_text(text: str, max_width: float, fs: float) -> list[str]:
                     lines.append(current[:word])
                     current = current[word:] + ch
                 else:
-                    lines.append(current)
-                    current = ch
+                    lines.append(current.rstrip() or current)
+                    current = "" if ch.isspace() else ch  # 次の行は、空白から始めない
             else:
-                current += ch
+                current += ch if current or not ch.isspace() or not lines else ""
         lines.append(current)
     return lines or [""]
 
@@ -159,6 +164,7 @@ class Spec:
     edges: list[Edge] = field(default_factory=list)
     lanes: list[tuple[str, str, str]] = field(default_factory=list)  # (key, label, color)
     edge_arrows: bool = False  # tree
+    memos: list[str] = field(default_factory=list)  # 作る人への知らせ (直さなくてよいもの)
 
 
 def _str(value: Any, what: str, required: bool = True, limit: int = MAX_LABEL) -> str:
@@ -1039,4 +1045,7 @@ def to_excalidraw_json(doc: dict[str, Any]) -> str:
 
 def build_from_spec(raw: Any) -> tuple[Spec, dict[str, Any]]:
     spec = parse_spec(raw)
+    if spec.title and spec.kind in ("mindmap", "tree") and spec.nodes and " ".join(spec.title.split()) == " ".join(spec.nodes[0].label.split()):
+        spec.title = ""  # 中央 (根) と同じ文字が、図の上にもう 1 つ浮いてしまう
+        spec.memos.append("題名が中央 (根) の文字と同じなので、題名は付けませんでした (このままでよい)")
     return spec, build_document(spec)
