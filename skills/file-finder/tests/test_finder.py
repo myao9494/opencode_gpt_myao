@@ -459,11 +459,54 @@ class NamesTests(FinderTestCase):
         _, out, _ = self.run_cli(["names", "見積", "--limit", "2"])
         self.assertEqual(len([l for l in out.splitlines() if l.startswith("[")]), 2)
 
-    def test_Everythingに接続できないときは分かるエラー(self) -> None:
-        self.write_config(everything={"url": unused_url(), "user": "", "password_env": "X"})
-        code, _, err = self.run_cli(["names", "見積"])
-        self.assertEqual(code, 3)
-        self.assertIn("接続できません", err)
+    def test_Everythingに接続できないときは_フォルダをたどって探す(self) -> None:
+        root = Path(os.path.realpath(self.tmp)) / "docs"
+        (root / "案件A" / ".git").mkdir(parents=True)
+        (root / "案件A" / "見積_v2.xlsx").write_text("x", encoding="utf-8")
+        (root / "案件A" / "見積_下書き.xlsx").write_text("x", encoding="utf-8")
+        (root / "案件A" / "見積.tmp").write_text("x", encoding="utf-8")  # 除外
+        (root / "案件A" / ".git" / "見積.txt").write_text("x", encoding="utf-8")  # 除外のフォルダの中
+        (root / "見積フォルダ").mkdir()
+        outside = Path(os.path.realpath(self.tmp)) / "見積_外.xlsx"  # roots の外
+        outside.write_text("x", encoding="utf-8")
+        self.write_config(roots=[root.as_posix()], everything={"url": unused_url(), "user": "", "password_env": "X"})
+        code, out, err = self.run_cli(["names", "見積"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("フォルダをたどって", out)
+        self.assertIn("見積_v2.xlsx", out)
+        self.assertIn("[フォルダ] " + (root / "見積フォルダ").as_posix(), out)
+        for name in ("見積.tmp", ".git", "見積_外"):
+            self.assertNotIn(name, out)
+        _, out, _ = self.run_cli(["names", "見積", "-下書き", "--kind", "file", "--ext", "xlsx"])
+        hits = "\n".join(l for l in out.splitlines() if l.startswith("["))
+        self.assertIn("見積_v2.xlsx", hits)
+        self.assertNotIn("下書き", hits)
+        self.assertNotIn("見積フォルダ", hits)
+        _, out, _ = self.run_cli(["names", "見積", "v2"])  # スペースは AND
+        self.assertEqual(len([l for l in out.splitlines() if l.startswith("[")]), 1)
+
+    def test_フォルダをたどるのは_時間の上限で止まる(self) -> None:
+        root = Path(os.path.realpath(self.tmp)) / "docs"
+        for i in range(3):
+            (root / f"d{i}").mkdir(parents=True)
+            (root / f"d{i}" / "見積.md").write_text("x", encoding="utf-8")
+        self.write_config(roots=[root.as_posix()], everything={"url": unused_url(), "user": "", "password_env": "X"})
+        with patch.object(sc, "WALK_MAX_SEC", -1):
+            code, out, err = self.run_cli(["names", "見積"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("途中まで", out)
+        self.assertIn("途中までには見つかりませんでした。--folder で場所を絞って", out)
+
+    def test_フォルダをたどるとき_隠しフォルダとキャッシュには入らない_浅い順(self) -> None:
+        root = Path(os.path.realpath(self.tmp)) / "docs"
+        for sub in (".cache", "node_modules", "a/b/c"):
+            (root / sub).mkdir(parents=True)
+            (root / sub / "見積.md").write_text("x", encoding="utf-8")
+        self.write_config(roots=[root.as_posix()], everything={"url": unused_url(), "user": "", "password_env": "X"})
+        _, out, _ = self.run_cli(["names", "見積"])
+        hits = [l for l in out.splitlines() if l.startswith("[")]
+        self.assertEqual(len(hits), 1, out)
+        self.assertIn("a/b/c/見積.md", hits[0])
 
 
 # ---------------------------------------------------------------------------
@@ -704,9 +747,7 @@ class RealServerShapeTests(FinderTestCase):
         code, out, _ = self.run_cli(["check"])
         self.assertEqual(code, 0, out)
         self.assertIn("一部だけ使えます", out)
-        code, _, err = self.run_cli(["names", "見積"])
-        self.assertEqual(code, 3)
-        self.assertIn("中身の検索 (content) で探す", err)
+        self.assertIn("フォルダをたどる", out)
 
 
 if __name__ == "__main__":

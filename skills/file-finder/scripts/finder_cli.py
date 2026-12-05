@@ -86,13 +86,15 @@ def format_content(result: dict[str, Any]) -> str:
 def format_names(result: dict[str, Any]) -> str:
     scope = ", ".join(result["scope"])
     lines = [f"名前検索: '{result['terms']}' ({len(result['items'])} 件を表示 / 対象: {scope})"]
+    if result.get("note"):
+        lines.append(result["note"])
     if result["dropped"]:
         lines.append(f"注意: 対象外・除外・重複の {result['dropped']} 件は除きました")
     for index, item in enumerate(result["items"], start=1):
         extra = " | ".join(part for part in (item["modified"], item["size"]) if part)
         lines.append(f"[{index}] {'[フォルダ] ' if item['kind'] == 'folder' else ''}{item['path']}" + (f" | {extra}" if extra else ""))
     if not result["items"]:
-        lines.append("見つかりませんでした。語を短くする、拡張子の指定をはずす、--folder を広げる")
+        lines.append("途中までには見つかりませんでした。--folder で場所を絞って、もう一度" if result.get("cut") else "見つかりませんでした。語を短くする、拡張子の指定をはずす、--folder を広げる")
     return "\n".join(lines)
 
 
@@ -263,7 +265,7 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
                 out.write(f"{name}: {'接続OK' if ok else '失敗'} ({detail})\n")
             usable = {name for name, ok, _ in results if ok}
             if "Local-fulltext-search" in usable and len(usable) < len(results):
-                out.write("一部だけ使えます: 中身の検索 (content・read) は使える。名前の検索 (names) は使えない\n")
+                out.write("一部だけ使えます: 中身の検索 (content・read) は使える。名前の検索 (names) は、Everything の代わりにフォルダをたどる (遅い)\n")
             elif not results or not all(ok for _, ok, _ in results):
                 return 3
     except sc.ConfigError as exc:

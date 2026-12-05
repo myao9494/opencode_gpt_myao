@@ -21,9 +21,11 @@ import json
 import os
 import posixpath
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -342,13 +344,81 @@ def human_size(value: Any) -> str:
     return ""
 
 
-def everything_search(config: Config, terms: str, folder: str | None = None, kind: str = "any", exts: list[str] | None = None, limit: int | None = None) -> dict[str, Any]:
-    if not config.everything_url:
-        raise ConfigError("everything.url が設定されていません")
+WALK_MAX_SEC = 20  # Everything が無いとき、フォルダをたどる時間の上限
+WALK_MAX_ENTRIES = 2_000_000  # たどる数の上限 (時間の上限が先に効く。念のため)
+WALK_SKIP_DIRS = {"node_modules", "__pycache__", "site-packages", "appdata", "library", "$recycle.bin"}  # 隠しフォルダ (. で始まる) も見ない
+
+
+def name_matcher(terms: str):
+    """Everything 風の語 (スペースで AND、!語・-語で除外、* ? の型) で、名前を比べる関数。大文字と小文字は区別しない。"""
+    include, exclude = [], []
+    for word in terms.replace('"', " ").split():
+        target = exclude if word[:1] in "!-" and len(word) > 1 else include
+        word = word[1:] if target is exclude else word
+        word = word.casefold()
+        target.append(word if any(c in word for c in "*?[") else f"*{word}*")
+    def match(name: str) -> bool:
+        name = name.casefold()
+        return all(fnmatch.fnmatchcase(name, w) for w in include) and not any(fnmatch.fnmatchcase(name, w) for w in exclude)
+    return match
+
+
+def walk_names(config: Config, terms: str, scope: list[str], kind: str, exts: list[str], limit: int, reason: str) -> dict[str, Any]:
+    """Everything の代わりに、roots のフォルダを浅い順にたどって名前で探す (遅い。時間と数に上限)。
+    隠しフォルダ・キャッシュ (WALK_SKIP_DIRS) には入らない。"""
+    match = name_matcher(terms)
+    found: list[tuple[float, dict[str, Any]]] = []
+    started = time.monotonic()
+    seen_entries = 0
+    cut = ""
+    queue = deque(scope)
+    while queue:
+        if time.monotonic() - started > WALK_MAX_SEC or seen_entries > WALK_MAX_ENTRIES:
+            cut = f"時間の上限で、途中まで ({seen_entries:,} 個を見た。浅いフォルダから順に見る)。--folder で場所を絞ると、全部を見られる"
+            break
+        current = queue.popleft()
+        try:
+            with os.scandir(current) as it:
+                entries = sorted(it, key=lambda e: e.name)
+        except OSError:
+            continue
+        for entry in entries:
+            seen_entries += 1
+            full = norm_path(f"{current}/{entry.name}")
+            try:
+                is_folder = entry.is_dir(follow_symlinks=False)
+            except OSError:
+                continue
+            if is_excluded(full, config.exclude):
+                continue
+            if is_folder and not entry.name.startswith(".") and entry.name.casefold() not in WALK_SKIP_DIRS:
+                queue.append(full)
+            if (kind == "file" and is_folder) or (kind == "folder" and not is_folder) or not match(entry.name):
+                continue
+            if exts and (is_folder or "." not in entry.name or entry.name.rsplit(".", 1)[-1].casefold() not in exts):
+                continue
+            try:
+                st = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            found.append((st.st_mtime, {"path": full, "kind": "folder" if is_folder else "file",
+                                        "modified": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d"),
+                                        "size": "" if is_folder else human_size(st.st_size)}))
+    found.sort(key=lambda pair: pair[0], reverse=True)  # 新しい順 (Everything と同じ)
+    note = f"Everything が使えないため、フォルダをたどって名前で探しました (遅い。隠しフォルダ・キャッシュは見ない)。理由: {reason}"
+    return {"terms": terms, "scope": scope, "items": [item for _, item in found[:limit]], "dropped": 0, "total_hint": len(found),
+            "note": note + (f"\n注意: {cut}" if cut else ""), "cut": bool(cut)}
+
+
+def everything_search(config: Config, terms: str, folder: str | None = None, kind: str = "any", exts: list[str] | None = None, limit: int | None = None, fallback: bool = True) -> dict[str, Any]:
     if not terms.strip():
         raise ConfigError("検索語を指定してください")
     if re.search(r"\bcontent\s*:", terms, re.IGNORECASE):
         raise ConfigError("Everything の content: は使えません (遅く、対象を絞れないため)。中身の検索は content コマンドを使ってください")
+    if not config.everything_url:
+        if not fallback:
+            raise ConfigError("everything.url が設定されていません")
+        return walk_names(config, terms, resolve_scope(config, folder), kind, exts or [], min(limit or config.limits["max_results"], config.limits["max_results"]), "everything.url が設定されていない")
     scope = resolve_scope(config, folder)
     limit = min(limit or config.limits["max_results"], config.limits["max_results"])
     exts = exts or []
@@ -381,8 +451,10 @@ def everything_search(config: Config, terms: str, folder: str | None = None, kin
         try:
             data = http_json(f"{config.everything_url}/?{urllib.parse.urlencode(params)}", headers=headers, timeout=config.limits["timeout_sec"])
         except BackendError as exc:
+            if fallback:
+                return walk_names(config, terms, scope, kind, exts, limit, f"{config.everything_url} につながらない")
             raise BackendError(f"Everything (名前の検索) につながりません。Everything が起動していて、HTTP サーバーが有効かを、人に確かめてもらう。"
-                               f"それまでは、中身の検索 (content) で探す ({exc})") from exc
+                               f"それまでは、names はフォルダをたどって探す (遅い) ({exc})") from exc
         for entry in data.get("results", []):
             name = str(entry.get("name", ""))
             directory = str(entry.get("path", ""))
@@ -492,7 +564,7 @@ def check_backends(config: Config) -> list[tuple[str, bool, str]]:
             results.append(("Local-fulltext-search", False, str(exc)))
     if config.everything_url:
         try:
-            everything_search(config, "a", limit=1)
+            everything_search(config, "a", limit=1, fallback=False)
             results.append(("Everything", True, config.everything_url))
         except (BackendError, ConfigError) as exc:
             results.append(("Everything", False, str(exc)))
