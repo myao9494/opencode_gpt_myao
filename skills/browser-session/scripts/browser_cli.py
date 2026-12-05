@@ -38,6 +38,27 @@ from cdp import Cdp, CdpError, http_json, http_text  # noqa: E402
 SKILL_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_PORT = 9222
 
+READ_BACK_TRIES = 3
+READ_BACK_WAIT_SEC = 0.5
+
+
+def read_back(path: Path) -> bytes:
+    """書いた直後のファイルを読み直す。ウイルス対策や OneDrive が一瞬開いていて読めない (使用中) ことがあるので、少し待って 3 回まで試す。"""
+    for attempt in range(READ_BACK_TRIES):
+        try:
+            return Path(path).read_bytes()
+        except PermissionError:
+            if attempt == READ_BACK_TRIES - 1:
+                raise
+            time.sleep(READ_BACK_WAIT_SEC)
+    raise PermissionError(str(path))
+
+
+def read_back_text(path: Path, encoding: str = "utf-8") -> str:
+    """read_back の文字列版 (read_text と同じく、改行を \\n にそろえる)。"""
+    return read_back(path).decode(encoding).replace("\r\n", "\n").replace("\r", "\n")
+
+
 
 class CliError(Exception):
     pass
@@ -362,7 +383,7 @@ def cmd_download(port: int, session: Session, url: str, out: TextIO) -> int:
     out.write(f"保存しました: {Path(shown).as_posix()} ({path.stat().st_size:,} バイト)\n  URL: {url}\n")
     out.write("Office・PDF・メールは、スキル doc-convert の convert で読む\n")
     problems = []
-    saved = path.read_bytes()
+    saved = read_back(path)
     if received and hashlib.sha256(saved).hexdigest() != received["sha256"]:
         problems.append("保存したファイルの中身が、受け取ったものと違います")
     if not saved:

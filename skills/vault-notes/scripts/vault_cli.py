@@ -24,6 +24,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import unicodedata
 from pathlib import Path
 from typing import TextIO
@@ -41,6 +42,27 @@ NON_NOTE_DIRS = {"00_templates", "03_Dataview", "04_pptx", "11_common_prompt", "
 KNOWLEDGE_DIR = "99_knowledge"  # ユーザーに聞いて得た知識を、1 話題 1 ノートで置く Vault 直下のフォルダー
 MAX_SCAN_BYTES = 300_000
 RELATED_POINTS = {"名前": 3, "タグ": 2, "本文": 1}  # related の点数 (語ごとに、名前・タグ・本文のどこに含まれるか)
+
+READ_BACK_TRIES = 3
+READ_BACK_WAIT_SEC = 0.5
+
+
+def read_back(path: Path) -> bytes:
+    """書いた直後のファイルを読み直す。ウイルス対策や OneDrive が一瞬開いていて読めない (使用中) ことがあるので、少し待って 3 回まで試す。"""
+    for attempt in range(READ_BACK_TRIES):
+        try:
+            return Path(path).read_bytes()
+        except PermissionError:
+            if attempt == READ_BACK_TRIES - 1:
+                raise
+            time.sleep(READ_BACK_WAIT_SEC)
+    raise PermissionError(str(path))
+
+
+def read_back_text(path: Path, encoding: str = "utf-8") -> str:
+    """read_back の文字列版 (read_text と同じく、改行を \\n にそろえる)。"""
+    return read_back(path).decode(encoding).replace("\r\n", "\n").replace("\r", "\n")
+
 
 
 class VaultError(Exception):
@@ -268,7 +290,7 @@ def note_tags(front: str) -> list[str]:
 def verify_new_note(target: Path, now: dt.datetime, tags: list[str], body: str) -> list[str]:
     """作ったノートを読み直す: frontmatter の印・タグと、本文が、渡したとおりか。"""
     try:
-        text = target.read_text(encoding="utf-8")
+        text = read_back_text(target)
     except OSError as exc:
         return [f"作ったノートを読み直せません ({exc})"]
     parts = split_front(text)
@@ -598,7 +620,7 @@ def cmd_mark_edit(vault: Path, now: dt.datetime, note: str, cwd: Path, out: Text
 def verify_mark(path: Path, now: dt.datetime, bom: bool, body_before: str) -> list[str]:
     """印を付けたノートを読み直す: 2 つのキーが入り、本文 (frontmatter の後) と BOM が変わっていないか。"""
     try:
-        raw = path.read_bytes()
+        raw = read_back(path)
         parts = split_front(raw.decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError, VaultError) as exc:
         return [f"ノートを読み直せません ({exc})"]
@@ -777,9 +799,9 @@ def cmd_backup(vault: Path, now: dt.datetime, note: str, cwd: Path, out: TextIO)
     out.write("戻すときは、このファイルの中身を元のノートに上書きしてください (人間の確認の後)\n")
     problems = []
     try:
-        if target.read_bytes() != resolved.read_bytes():
+        if read_back(target) != read_back(resolved):
             problems.append("バックアップの中身が、元のノートと違います")
-        if f"{target.name}\t{relative}\n" not in (folder / BACKUP_INDEX).read_text(encoding="utf-8"):
+        if f"{target.name}\t{relative}\n" not in read_back_text(folder / BACKUP_INDEX):
             problems.append(f"{BACKUP_INDEX} に記録がありません")
     except OSError as exc:
         problems.append(f"バックアップを読み直せません ({exc})")

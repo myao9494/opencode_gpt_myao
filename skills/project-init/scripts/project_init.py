@@ -27,6 +27,7 @@ import argparse
 import os
 import re
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TextIO
@@ -61,6 +62,27 @@ TITLE_PLACEHOLDER = "# 【プロジェクト名】"
 MAX_TEMPLATE_BYTES = 200_000
 MAX_GITIGNORE_BYTES = 2_000_000
 SYSTEM_TOP_DIRS = {"windows", "program files", "program files (x86)", "programdata", "etc", "usr", "bin", "sbin", "system", "library", "dev", "proc", "boot"}
+
+READ_BACK_TRIES = 3
+READ_BACK_WAIT_SEC = 0.5
+
+
+def read_back(path: Path) -> bytes:
+    """書いた直後のファイルを読み直す。ウイルス対策や OneDrive が一瞬開いていて読めない (使用中) ことがあるので、少し待って 3 回まで試す。"""
+    for attempt in range(READ_BACK_TRIES):
+        try:
+            return Path(path).read_bytes()
+        except PermissionError:
+            if attempt == READ_BACK_TRIES - 1:
+                raise
+            time.sleep(READ_BACK_WAIT_SEC)
+    raise PermissionError(str(path))
+
+
+def read_back_text(path: Path, encoding: str = "utf-8") -> str:
+    """read_back の文字列版 (read_text と同じく、改行を \\n にそろえる)。"""
+    return read_back(path).decode(encoding).replace("\r\n", "\n").replace("\r", "\n")
+
 
 
 VERIFY_FAILED = 6
@@ -420,7 +442,7 @@ def verify_apply(state: State, before: dict[str, bytes]) -> list[str]:
         if action.kind == "create_file":
             path = state.target / action.name
             try:
-                written = path.read_text(encoding="utf-8")
+                written = read_back_text(path)
             except (OSError, UnicodeError):
                 problems.append(f"{action.name} を読み直せません")
                 continue
@@ -435,7 +457,7 @@ def verify_apply(state: State, before: dict[str, bytes]) -> list[str]:
             if not name:
                 problems.append(".gitignore がありません")
                 continue
-            data = (state.target / name).read_bytes()
+            data = read_back(state.target / name)
             old = before.get(name, b"")
             if not data.startswith(old):
                 problems.append(".gitignore の元の行が変わっています (追記だけのはず)")
@@ -446,7 +468,7 @@ def verify_apply(state: State, before: dict[str, bytes]) -> list[str]:
     for name, data in before.items():
         if name.lower() != ".gitignore":
             path = state.target / name
-            if not path.is_file() or path.read_bytes() != data:
+            if not path.is_file() or read_back(path) != data:
                 problems.append(f"触らないはずの {name} が変わっています")
     return problems
 

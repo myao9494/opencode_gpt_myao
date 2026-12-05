@@ -18,6 +18,7 @@ import argparse
 import json
 import re
 import sys
+import time
 from pathlib import Path
 from typing import TextIO
 
@@ -29,6 +30,27 @@ INDEX_FILE = "自動化一覧.md"
 VERIFY_FAILED = 6
 DEFAULT_ROOT = Path(__file__).resolve().parents[4]  # AI_work/.opencode/skills/automation-builder/scripts/
 DEFAULT_HARNESS = Path.home() / ".config" / "opencode"
+
+READ_BACK_TRIES = 3
+READ_BACK_WAIT_SEC = 0.5
+
+
+def read_back(path: Path) -> bytes:
+    """書いた直後のファイルを読み直す。ウイルス対策や OneDrive が一瞬開いていて読めない (使用中) ことがあるので、少し待って 3 回まで試す。"""
+    for attempt in range(READ_BACK_TRIES):
+        try:
+            return Path(path).read_bytes()
+        except PermissionError:
+            if attempt == READ_BACK_TRIES - 1:
+                raise
+            time.sleep(READ_BACK_WAIT_SEC)
+    raise PermissionError(str(path))
+
+
+def read_back_text(path: Path, encoding: str = "utf-8") -> str:
+    """read_back の文字列版 (read_text と同じく、改行を \\n にそろえる)。"""
+    return read_back(path).decode(encoding).replace("\r\n", "\n").replace("\r", "\n")
+
 
 
 class CliError(Exception):
@@ -396,8 +418,7 @@ def verify_new(target: Path, name: str, files: dict[str, str]) -> list[str]:
     problems: list[str] = []
     for rel, text in files.items():
         try:
-            with (target / rel).open(encoding="utf-8", newline="") as fh:
-                written = fh.read()
+            written = read_back(target / rel).decode("utf-8")
         except (OSError, UnicodeError):
             problems.append(f"{rel} を読み直せません")
             continue

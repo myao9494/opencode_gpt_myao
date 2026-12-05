@@ -22,6 +22,7 @@ import argparse
 import os
 import re
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TextIO
@@ -63,6 +64,27 @@ TERMS_TEMPLATE = """# 用語の表
 | 締付トルク | ボルトを締める回転の力 | 締め付けトルク、トルク値 | 25 N·m | 作業標準.pdf p.4 |
 -->
 """
+
+READ_BACK_TRIES = 3
+READ_BACK_WAIT_SEC = 0.5
+
+
+def read_back(path: Path) -> bytes:
+    """書いた直後のファイルを読み直す。ウイルス対策や OneDrive が一瞬開いていて読めない (使用中) ことがあるので、少し待って 3 回まで試す。"""
+    for attempt in range(READ_BACK_TRIES):
+        try:
+            return Path(path).read_bytes()
+        except PermissionError:
+            if attempt == READ_BACK_TRIES - 1:
+                raise
+            time.sleep(READ_BACK_WAIT_SEC)
+    raise PermissionError(str(path))
+
+
+def read_back_text(path: Path, encoding: str = "utf-8") -> str:
+    """read_back の文字列版 (read_text と同じく、改行を \\n にそろえる)。"""
+    return read_back(path).decode(encoding).replace("\r\n", "\n").replace("\r", "\n")
+
 
 
 class DocError(Exception):
@@ -352,7 +374,7 @@ def cmd_join(folder: Path, cwd: Path, with_title: bool, out: TextIO) -> int:
 def verify_draft(target: Path, text: str, parts: list[str]) -> list[str]:
     """下書きを読み直し、書いた中身と同じか、各節がそのまま目次の順に入っているかを確かめる。"""
     try:
-        written = target.read_text(encoding="utf-8")
+        written = read_back_text(target)
     except (OSError, UnicodeError) as exc:
         return [f"下書きを読み直せません ({exc})"]
     problems = []

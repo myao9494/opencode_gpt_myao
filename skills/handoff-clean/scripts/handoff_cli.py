@@ -24,6 +24,27 @@ DEFAULT_DAYS = 7
 MAX_SWEEP_FILES = 1000
 LIST_LINES = 30
 
+READ_BACK_TRIES = 3
+READ_BACK_WAIT_SEC = 0.5
+
+
+def read_back(path: Path) -> bytes:
+    """書いた直後のファイルを読み直す。ウイルス対策や OneDrive が一瞬開いていて読めない (使用中) ことがあるので、少し待って 3 回まで試す。"""
+    for attempt in range(READ_BACK_TRIES):
+        try:
+            return Path(path).read_bytes()
+        except PermissionError:
+            if attempt == READ_BACK_TRIES - 1:
+                raise
+            time.sleep(READ_BACK_WAIT_SEC)
+    raise PermissionError(str(path))
+
+
+def read_back_text(path: Path, encoding: str = "utf-8") -> str:
+    """read_back の文字列版 (read_text と同じく、改行を \\n にそろえる)。"""
+    return read_back(path).decode(encoding).replace("\r\n", "\n").replace("\r", "\n")
+
+
 
 class CleanError(Exception):
     pass
@@ -237,7 +258,7 @@ def cmd_sweep(cwd: Path, days: int | None, dry_run: bool, now: float, out: TextI
         elif not destination.is_file() or destination.stat().st_size != entry.size:
             problems.append(f"{entry.rel} が、{TRASH_NAME}/ に同じ大きさで見つかりません")
     if moved:
-        recorded = (trash / f"{batch.name}.manifest.txt").read_text(encoding="utf-8").splitlines() if (trash / f"{batch.name}.manifest.txt").is_file() else []
+        recorded = read_back_text(trash / f"{batch.name}.manifest.txt").splitlines() if (trash / f"{batch.name}.manifest.txt").is_file() else []
         if len(recorded) != len(moved):
             problems.append(f"移動の記録が {len(recorded)} 行です ({len(moved)} 個を移動)")
     if problems:

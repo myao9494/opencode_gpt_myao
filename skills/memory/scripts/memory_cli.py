@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from pathlib import Path
 from typing import TextIO
 
@@ -33,6 +34,27 @@ FORBIDDEN = [
     (re.compile(r"(?<!\d)0\d{1,4}-\d{1,4}-\d{3,4}(?!\d)|(?<!\d)0[789]0\d{8}(?!\d)"), "電話番号"),
     (re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"), "メールアドレス (連絡先は書かない。人物は people へ)"),
 ]
+
+READ_BACK_TRIES = 3
+READ_BACK_WAIT_SEC = 0.5
+
+
+def read_back(path: Path) -> bytes:
+    """書いた直後のファイルを読み直す。ウイルス対策や OneDrive が一瞬開いていて読めない (使用中) ことがあるので、少し待って 3 回まで試す。"""
+    for attempt in range(READ_BACK_TRIES):
+        try:
+            return Path(path).read_bytes()
+        except PermissionError:
+            if attempt == READ_BACK_TRIES - 1:
+                raise
+            time.sleep(READ_BACK_WAIT_SEC)
+    raise PermissionError(str(path))
+
+
+def read_back_text(path: Path, encoding: str = "utf-8") -> str:
+    """read_back の文字列版 (read_text と同じく、改行を \\n にそろえる)。"""
+    return read_back(path).decode(encoding).replace("\r\n", "\n").replace("\r", "\n")
+
 
 
 class MemoryError_(Exception):
@@ -108,7 +130,7 @@ def report(problems: list[str], ok_text: str, out: TextIO) -> int:
 def verify(path: Path, expected: str, must_have: str | None, must_not_have: str | None) -> list[str]:
     """書いたファイルを読み直す: 書いた中身と同じか、足した行がある (消した行が無い) か、上限の内か。"""
     try:
-        saved = path.read_text(encoding="utf-8")
+        saved = read_back_text(path)
     except OSError as exc:
         return [f"プロフィールを読み直せません ({exc})"]
     problems = []

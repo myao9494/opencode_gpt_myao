@@ -189,6 +189,30 @@ class AddTests(Base):
         self.assertEqual(cli.inline_tags(body), ["見出しではない", "括弧"])
 
 
+class ReadBackTests(unittest.TestCase):
+    """書いた直後に、ウイルス対策や OneDrive が一瞬ファイルを開いていて読めなくても、待って読み直す。"""
+
+    def test_使用中なら待って読み直す(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.md"
+            path.write_bytes(b"abc")
+            real = Path.read_bytes
+            calls = {"n": 0}
+
+            def busy_once(self: Path) -> bytes:
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    raise PermissionError(32, "別のプロセスが使用中です")
+                return real(self)
+
+            with mock.patch.object(Path, "read_bytes", busy_once), mock.patch.object(cli, "READ_BACK_WAIT_SEC", 0):
+                self.assertEqual(cli.read_back(path), b"abc")
+            with mock.patch.object(Path, "read_bytes", lambda self: (_ for _ in ()).throw(PermissionError(32, "使用中"))), \
+                    mock.patch.object(cli, "READ_BACK_WAIT_SEC", 0):
+                with self.assertRaises(PermissionError):
+                    cli.read_back(path)  # ずっと使用中なら、隠さずに失敗する (呼び出し側で 検査: NG にする)
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,6 +36,27 @@ FENCE_RE = re.compile(r"^[ \t]*(```|~~~)")
 # 本文の #タグ。空白・行頭・括弧の直後の # から。URL の #、見出し (# の後に空白)、色 (#fff は数えるが件数は少ない) を除くための形
 INLINE_TAG_RE = re.compile(r"(?:^|(?<=[\s(\[]))#([^\s#!@$%^&*()=+\[\]{}\\|;:'\",.<>?`~、。,．「」『』（）]+)")
 BACKUP_INDEX = "index.tsv"
+
+READ_BACK_TRIES = 3
+READ_BACK_WAIT_SEC = 0.5
+
+
+def read_back(path: Path) -> bytes:
+    """書いた直後のファイルを読み直す。ウイルス対策や OneDrive が一瞬開いていて読めない (使用中) ことがあるので、少し待って 3 回まで試す。"""
+    for attempt in range(READ_BACK_TRIES):
+        try:
+            return Path(path).read_bytes()
+        except PermissionError:
+            if attempt == READ_BACK_TRIES - 1:
+                raise
+            time.sleep(READ_BACK_WAIT_SEC)
+    raise PermissionError(str(path))
+
+
+def read_back_text(path: Path, encoding: str = "utf-8") -> str:
+    """read_back の文字列版 (read_text と同じく、改行を \\n にそろえる)。"""
+    return read_back(path).decode(encoding).replace("\r\n", "\n").replace("\r", "\n")
+
 
 
 class TagError(Exception):
@@ -495,9 +517,9 @@ VERIFY_FAILED = 6  # 書いた後の検査で、問題が見つかった
 def verify_add(note: Note, before: bytes, copy: Path, adding: list[str], now: dt.datetime) -> list[str]:
     """タグを書いたノートを、ファイルから読み直して確かめる。"""
     try:
-        raw = note.path.read_bytes()
+        raw = read_back(note.path)
         front, body = split_note(raw.decode("utf-8-sig"))
-        saved_copy = copy.read_bytes()
+        saved_copy = read_back(copy)
     except (OSError, UnicodeDecodeError) as exc:
         return [f"ノートを読み直せません ({exc})"]
     problems = []

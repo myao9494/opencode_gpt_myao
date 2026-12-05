@@ -22,6 +22,8 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import unicodedata
+import urllib.parse
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -223,17 +225,64 @@ def verify_task(config: core.Config, task_id: int, expected: dict[str, Any]) -> 
     for key, value in expected.items():
         got = task.get(key)
         if key in ("start_date", "end_date"):
-            same = str(got or "")[:10] == str(value)[:10]
+            same = _day(got) is not None and _day(got) == _day(value)
         elif key == "progress":
-            same = abs(float(got or 0) - float(value)) < 0.005
+            same = _same_progress(got, value)
         elif key == "parent":
-            same = int(got or 0) == int(value or 0)
+            same = _int_or(got, 0) == _int_or(value, 0)
+        elif key == "hyperlink":
+            same = urllib.parse.unquote(_norm(got)) == urllib.parse.unquote(_norm(value))
         else:
-            same = str(got or "").strip() == str(value or "").strip()
+            same = _norm(got) == _norm(value)
         if not same:
             shown = str(got)[:40] if got not in (None, "") else "(なし)"
             problems.append(f"{FIELD_LABELS.get(key, key)} が違います (ガントでは {shown})")
     return problems
+
+
+def _norm(value: Any) -> str:
+    """改行 (CRLF)・行末の空白・全角と半角の合成の違いをそろえる。"""
+    text = "" if value is None else str(value)
+    text = unicodedata.normalize("NFC", text.replace("\r\n", "\n").replace("\r", "\n"))
+    return "\n".join(line.rstrip() for line in text.split("\n")).strip()
+
+
+def _int_or(value: Any, default: int) -> int:
+    try:
+        return int(float(str(value))) if value not in (None, "") else default
+    except ValueError:
+        return default
+
+
+def _same_progress(got: Any, value: Any) -> bool:
+    """進捗。ガントによって 0〜1 と 0〜100 のどちらで返すかが違うので、どちらでも同じなら同じとする。"""
+    try:
+        a, b = float(got or 0), float(value or 0)
+    except (TypeError, ValueError):
+        return False
+    return any(abs(x - y) < 0.005 for x, y in ((a, b), (a / 100, b), (a, b / 100)))
+
+
+DAY_FORMATS = ("%Y-%m-%d", "%Y/%m/%d", "%d-%m-%Y", "%Y%m%d")
+
+
+def _day(value: Any) -> date | None:
+    """日付を、日だけにする。時刻つき (2026-12-05 00:00、ISO の T・Z・+09:00) は、タイムゾーンがあれば、この PC の時刻にしてから日を取る。"""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        return (stamp.astimezone() if stamp.tzinfo else stamp).date()
+    except ValueError:
+        pass
+    head = text.split(" ")[0].split("T")[0]
+    for fmt in DAY_FORMATS:
+        try:
+            return datetime.strptime(head, fmt).date()
+        except ValueError:
+            continue
+    return None
 
 
 def report_check(problems: list[str], ok_text: str, out: TextIO) -> int:

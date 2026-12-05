@@ -785,6 +785,42 @@ class VerifyTests(OutlookTestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("検査: OK", out)
 
+    def test_URLの自動リンクや全角半角の違いでは_NGにしない(self) -> None:
+        self.body_file.write_text("資料は https://intra.example.co.jp/a?b=1 にあります。\n問い合わせ: taro@example.com\nＡ案～Ｂ案", encoding="utf-8")
+        outlook_body = ("資料は https://intra.example.co.jp/a?b=1 <https://intra.example.co.jp/a?b=1> にあります。\r\n"
+                        "問い合わせ: taro@example.com <mailto:taro@example.com>\r\nA案〜B案\r\n\r\n> 引用")
+        with patch.object(FakeReply, "Body", property(lambda self: outlook_body, lambda self, value: None), create=True):
+            code, out = self.draft(self.sample_app())
+        self.assertEqual(code, 0, out)
+        self.assertIn("検査: OK", out)
+
+    def test_同じフォルダでもEntryIDの文字列が違うときは_CompareEntryIDsで比べる(self) -> None:
+        app = self.sample_app()
+        real_id = app.drafts.EntryID
+        other = type("Other", (), {"EntryID": "LONGFORM-" + real_id})()  # 同じフォルダを指す、別の形の ID
+        app.namespace.defaults[oc.FOLDERS["drafts"]] = other
+        app.namespace.CompareEntryIDs = lambda a, b: {a.replace("LONGFORM-", ""), b.replace("LONGFORM-", "")} == {real_id}
+        code, out = self.draft(app)
+        self.assertEqual(code, 0, out)
+        del app.namespace.CompareEntryIDs  # 比べられない (ほかのフォルダ) ときは NG のまま
+        code, out = self.draft(app)
+        self.assertEqual(code, cli.VERIFY_FAILED, out)
+
+    def test_保存の直後に読み直せなくても_少し待って読み直す(self) -> None:
+        app = self.sample_app()
+        real = FakeNamespace.GetItemFromID
+        calls = {"n": 0}
+
+        def slow(ns, entry_id):  # 同期の途中で、最初の 1 回は見つからない
+            calls["n"] += 1
+            if calls["n"] == 1 and entry_id == "ABCDEF0123456789" * 3:
+                raise RuntimeError("見つかりません")
+            return real(ns, entry_id)
+
+        with patch.object(oc, "REREAD_WAIT_SEC", 0), patch.object(FakeNamespace, "GetItemFromID", slow):
+            code, out = self.draft(app)
+        self.assertEqual(code, 0, out)
+
     def test_下書きが別のフォルダに入ったら_NG(self) -> None:
         app = self.sample_app()
         FakeReply.save_to = app.inbox

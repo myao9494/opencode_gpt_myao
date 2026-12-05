@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 from typing import TextIO
@@ -30,6 +31,23 @@ import pdf_images  # noqa: E402
 SKILL_DIR = Path(__file__).resolve().parents[1]
 OUT_SUBDIR = Path(".handoff") / "converted"
 RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
+
+READ_BACK_TRIES = 3
+READ_BACK_WAIT_SEC = 0.5
+
+
+def read_back(path: Path) -> bytes:
+    """書いた直後のファイルを読み直す。ウイルス対策や OneDrive が一瞬開いていて読めない (使用中) ことがあるので、少し待って 3 回まで試す。"""
+    for attempt in range(READ_BACK_TRIES):
+        try:
+            return Path(path).read_bytes()
+        except PermissionError:
+            if attempt == READ_BACK_TRIES - 1:
+                raise
+            time.sleep(READ_BACK_WAIT_SEC)
+    raise PermissionError(str(path))
+
+
 
 
 class ScopeError(core.ConvertError):
@@ -82,6 +100,16 @@ def safe_name(name: str) -> str:
     return cleaned
 
 
+PATH_BUDGET = 245  # Windows のパスの上限 (260 文字) に、_2 などを付ける余裕を残す。OneDrive の下は、フォルダだけで長くなる
+ATTACH_RESERVE = 45  # 変換した .md の名前から作る「_添付/」と、その中の添付の名前の分
+
+
+def fit_stem(directory: Path, stem: str, tail: str, reserve: int = 0) -> str:
+    """directory/stem+tail が PATH_BUDGET に収まるように、stem を短くする (reserve: その下に作るものの分)。"""
+    room = PATH_BUDGET - len(str(directory.resolve())) - 1 - len(tail) - reserve
+    return stem[: max(room, 12)].rstrip(" .") or stem[:12]
+
+
 def unique_path(directory: Path, filename: str) -> Path:
     candidate = directory / filename
     stem, suffix = filename[: -len(".md")], ".md"
@@ -125,7 +153,11 @@ def save_attachments(files: list[tuple[str, bytes]], directory: Path) -> list[tu
     directory.mkdir(parents=True)
     saved = []
     for name, data in files:
-        target = unique_file(directory, safe_file_name(name))
+        stem, dot, ext = safe_file_name(name).rpartition(".")
+        if not dot:
+            stem, ext = ext, ""
+        tail = f".{ext}" if ext else ""
+        target = unique_file(directory, fit_stem(directory, stem, tail) + tail)
         target.write_bytes(data)
         saved.append((target, data))
     return saved
@@ -150,7 +182,7 @@ def report_check(problems: list[str], ok_text: str, out: TextIO) -> int:
 
 def check_written(path: Path, expected: bytes, label: str) -> list[str]:
     try:
-        return [] if path.read_bytes() == expected else [f"{label} の中身が、書いたものと違います"]
+        return [] if read_back(path) == expected else [f"{label} の中身が、書いたものと違います"]
     except OSError as exc:
         return [f"{label} を読み直せません ({exc})"]
 
@@ -168,7 +200,7 @@ def cmd_convert(args: argparse.Namespace, cwd: Path, roots: list[str], out: Text
     result = core.convert_file(source, build_options(args))
     directory = cwd / OUT_SUBDIR
     directory.mkdir(parents=True, exist_ok=True)
-    target = unique_path(directory, safe_name(source.name) + ".md")
+    target = unique_path(directory, fit_stem(directory, safe_name(source.name), ".md", ATTACH_RESERVE) + ".md")
     header = f"<!-- 変換元: {source} / 変換: doc-convert (自動) / 元のファイルは変更していません -->\n\n"
     text = header + result.markdown
     target.write_text(text, encoding="utf-8", newline="\n")
@@ -238,7 +270,7 @@ def cmd_images(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextI
     status = 0
     problems: list[str] = []
     if result.images:
-        directory = new_directory(cwd / OUT_SUBDIR / (safe_name(source.name) + "_画像"))
+        directory = new_directory(cwd / OUT_SUBDIR / (fit_stem(cwd / OUT_SUBDIR, safe_name(source.name), "_画像", 25) + "_画像"))
         counts: dict[int, int] = {}
         out.write(f"画像を取り出しました ({len(result.images)} 枚。1 枚ずつ read で開いて見る。見えたことだけを書く):\n")
         for image in result.images:

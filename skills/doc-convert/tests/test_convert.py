@@ -13,6 +13,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
@@ -546,6 +547,22 @@ class CliTests(Base):
         for number, heading in re.findall(r"^\s+(\d+): (# .+)$", out, re.MULTILINE):
             self.assertEqual(text.splitlines()[int(number) - 1], heading)
         self.assertEqual(hashlib.sha256(self.docx.read_bytes()).hexdigest(), before)  # 元のファイルは変わらない
+
+    def test_パスが長くなる場所では_名前を短くして上限に収める(self) -> None:
+        long_name = "とても長い報告書の名前" * 12 + ".docx"
+        make_docx(self.work / long_name, para("本文です。"))
+        budget = len(str((self.work / ".handoff" / "converted").resolve())) + 90  # 深いフォルダ (OneDrive の下など) のつもり
+        with mock.patch.object(cli, "PATH_BUDGET", budget):
+            code, out, err = self.run_cli("convert", long_name)
+            self.assertEqual(code, 0, err)
+            target = next((self.work / ".handoff" / "converted").glob("*.md"))
+            self.assertLessEqual(len(str(target.resolve())), budget - cli.ATTACH_RESERVE)
+            self.assertTrue(target.name.startswith("とても長い報告書"))
+            folder = self.work / ".handoff" / "converted" / "添付の置き場"
+            folder.mkdir()
+            saved = cli.save_attachments([("添付の名前" * 20 + ".xlsx", b"x")], folder)
+            self.assertTrue(saved[0][0].name.endswith(".xlsx"))  # 拡張子は残す
+            self.assertLessEqual(len(str(saved[0][0].resolve())), budget)
 
     def test_最後の行は検査OK(self) -> None:
         code, out, _ = self.run_cli("convert", "報告書.docx")

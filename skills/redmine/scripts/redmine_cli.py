@@ -26,6 +26,7 @@ import argparse
 import mimetypes
 import re
 import sys
+import unicodedata
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, TextIO
@@ -589,13 +590,32 @@ def cmd_create(client: core.Client, config: core.Config, args: argparse.Namespac
     o.check(problems, f"#{issue['id']} を読み直し、指定した項目がそのとおり")
 
 
+def _same_value(got: Any, value: Any) -> bool:
+    """Redmine が返した値と、送った値が同じか。Redmine は改行を CRLF にし、前後の空白を落とすことがあるので、そろえて比べる。"""
+    if isinstance(value, list) or isinstance(got, list):
+        as_list = lambda v: sorted(_norm_text(x) for x in (v if isinstance(v, list) else [v]) if _norm_text(x))  # noqa: E731
+        return as_list(got) == as_list(value)
+    if _norm_text(got) == _norm_text(value):
+        return True
+    try:
+        return float(str(got)) == float(str(value))
+    except ValueError:
+        return False
+
+
+def _norm_text(value: Any) -> str:
+    text = "" if value is None else str(value)
+    text = unicodedata.normalize("NFC", text.replace("\r\n", "\n").replace("\r", "\n"))
+    return "\n".join(line.rstrip() for line in text.split("\n")).strip()
+
+
 def field_mismatches(after: dict[str, Any], fields: dict[str, Any]) -> list[str]:
     """読み直したチケットと、送った項目を比べる。違う項目の名前の一覧。"""
     missed = []
     for key, value in fields.items():
         if key == "custom_fields":
             now = {str(c.get("id")): c.get("value") for c in after.get("custom_fields") or []}
-            missed += [f"カスタム {cf['id']}" for cf in value if str(cf["id"]) in now and str(now[str(cf["id"])]) != str(cf["value"])]
+            missed += [f"カスタム {cf['id']}" for cf in value if str(cf["id"]) in now and not _same_value(now[str(cf["id"])], cf["value"])]
             continue
         if key == "parent_issue_id":
             got = (after.get("parent") or {}).get("id")
@@ -607,7 +627,7 @@ def field_mismatches(after: dict[str, Any], fields: dict[str, Any]) -> list[str]
             if got not in (None, ""):
                 missed.append(FIELD_NAMES.get(key, key) if key != "parent_issue_id" else "親")
             continue
-        if str(got) != str(value) and not (isinstance(got, (int, float)) and float(value) == float(got)):
+        if not _same_value(got, value):
             missed.append(FIELD_NAMES.get(key, key) if key != "parent_issue_id" else "親")
     return [f"{name} が変わっていません" for name in missed]
 
@@ -687,7 +707,7 @@ def cmd_log_time(client: core.Client, config: core.Config, args: argparse.Namesp
     if not after:
         problems.append("記録した作業時間を、読み直せません")
     else:
-        if float(after.get("hours") or 0) != float(args.hours):
+        if abs(float(after.get("hours") or 0) - float(args.hours)) >= 0.01:  # Redmine は小数第 2 位で丸めることがある
             problems.append(f"時間が違います ({after.get('hours')})")
         if str(after.get("spent_on")) != entry["spent_on"]:
             problems.append(f"日付が違います ({after.get('spent_on')})")
@@ -695,7 +715,7 @@ def cmd_log_time(client: core.Client, config: core.Config, args: argparse.Namesp
             problems.append("チケットが違います")
         if "activity_id" in entry and (after.get("activity") or {}).get("id") != entry["activity_id"]:
             problems.append("作業分類が違います")
-        if (after.get("comments") or "") != entry.get("comments", ""):
+        if _norm_text(after.get("comments")) != _norm_text(entry.get("comments", "")):
             problems.append("コメントが違います")
     o.check(problems, f"作業時間 ID {saved['id']} を読み直し、日付・時間・チケット・コメントがそのとおり")
 

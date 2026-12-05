@@ -120,7 +120,20 @@ def filename_from_url(url: str) -> str:
     return unquote(urlsplit(url).path.rsplit("/", 1)[-1]) or "download"
 
 
+PATH_BUDGET = 245  # Windows のパスの上限 (260 文字) に、_2 などを付ける余裕を残す
+
+
+def fit_path(path: Path) -> Path:
+    """パスが PATH_BUDGET を超えるなら、拡張子を残して名前を短くする (OneDrive の下など、フォルダだけで長いとき)。"""
+    over = len(str(path.resolve())) - PATH_BUDGET
+    if over <= 0:
+        return path
+    stem = path.stem[: max(len(path.stem) - over, 12)].rstrip(" .") or "download"
+    return path.with_name(stem + path.suffix)
+
+
 def unique_path(path: Path) -> Path:
+    path = fit_path(path)
     candidate, number = path, 2
     while candidate.exists():
         candidate = path.with_name(f"{path.stem}_{number}{path.suffix}")

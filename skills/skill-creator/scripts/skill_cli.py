@@ -12,6 +12,7 @@ import os
 import re
 import stat
 import sys
+import time
 from pathlib import Path
 from typing import TextIO
 
@@ -87,6 +88,7 @@ import argparse
 import sys
 
 
+
 def cmd_hello(args: argparse.Namespace) -> int:
     # (ここに: 処理を書く。雛形の例なので、要らなければ消す)
     print(f"こんにちは、{{args.who}}")
@@ -142,6 +144,27 @@ if __name__ == "__main__":
 
 class SkillError(Exception):
     pass
+
+
+READ_BACK_TRIES = 3
+READ_BACK_WAIT_SEC = 0.5
+
+
+def read_back(path: Path) -> bytes:
+    """書いた直後のファイルを読み直す。ウイルス対策や OneDrive が一瞬開いていて読めない (使用中) ことがあるので、少し待って 3 回まで試す。"""
+    for attempt in range(READ_BACK_TRIES):
+        try:
+            return Path(path).read_bytes()
+        except PermissionError:
+            if attempt == READ_BACK_TRIES - 1:
+                raise
+            time.sleep(READ_BACK_WAIT_SEC)
+    raise PermissionError(str(path))
+
+
+def read_back_text(path: Path, encoding: str = "utf-8") -> str:
+    """read_back の文字列版 (read_text と同じく、改行を \\n にそろえる)。"""
+    return read_back(path).decode(encoding).replace("\r\n", "\n").replace("\r", "\n")
 
 
 def default_parent(work: Path) -> Path:
@@ -200,7 +223,7 @@ def verify_init(folder: Path, name: str, files: list[tuple[Path, str, bool]]) ->
     for path, text, executable in files:
         rel = path.relative_to(folder).as_posix()
         try:
-            written = path.read_text(encoding="utf-8")
+            written = read_back_text(path)
         except (OSError, UnicodeError):
             problems.append(f"{rel} を読み直せません")
             continue

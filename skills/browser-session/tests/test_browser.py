@@ -527,6 +527,17 @@ class PlaywrightTests(RealBrowserTests):
         self.assertEqual(self.run_cli("status")[0], 0)
         self.assertIn("作業中のタブ: 結果", self.run_cli("status")[1])  # Playwright を切っても、タブは残る
 
+class FitPathTests(unittest.TestCase):
+    def test_長いパスは_拡張子を残して名前を短くする(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp).resolve()
+            with mock.patch.object(browser_lib, "PATH_BUDGET", len(str(folder)) + 40):
+                path = browser_lib.unique_path(folder / ("見積書の名前" * 20 + ".pdf"))
+                self.assertTrue(path.name.endswith(".pdf"))
+                self.assertLessEqual(len(str(path)), len(str(folder)) + 40)
+                short = folder / "a.pdf"
+                self.assertEqual(browser_lib.unique_path(short), short)
+
 
 if __name__ == "__main__":
     unittest.main()

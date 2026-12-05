@@ -542,5 +542,22 @@ class SafetyTests(unittest.TestCase):
         self.assertNotRegex(code, r"[?&](key|api_key)=")
 
 
+
+
+class SameValueTests(unittest.TestCase):
+    """Redmine が値の形を変えて返しても、同じ値なら違うとしない (会社の Redmine で起きる形)。"""
+
+    def test_改行と前後の空白と数の形(self) -> None:
+        after = {"description": "1 行目\r\n2 行目  \r\n", "subject": "件名 ", "done_ratio": 50, "estimated_hours": 1.5,
+                 "custom_fields": [{"id": 3, "value": ["B", "A"]}, {"id": 4, "value": "1"}]}
+        fields = {"description": "1 行目\n2 行目", "subject": "件名", "done_ratio": "50", "estimated_hours": "1.50",
+                  "custom_fields": [{"id": 3, "value": ["A", "B"]}, {"id": 4, "value": 1}]}
+        self.assertEqual(cli.field_mismatches(after, fields), [])
+
+    def test_本当に違えば違う(self) -> None:
+        self.assertEqual(cli.field_mismatches({"subject": "前の件名", "done_ratio": 0}, {"subject": "件名", "done_ratio": "abc"}),
+                         ["件名 が変わっていません", "進捗 が変わっていません"])
+
+
 if __name__ == "__main__":
     unittest.main()

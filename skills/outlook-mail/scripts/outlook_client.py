@@ -20,10 +20,12 @@ import html
 import json
 import os
 import re
+import unicodedata
 import shutil
 import sqlite3
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from datetime import datetime
 from html.parser import HTMLParser
@@ -32,6 +34,7 @@ from typing import Any, Iterator
 
 # Outlook の定数
 OL_FOLDER_CALENDAR = 9
+REREAD_WAIT_SEC = 1.0  # 保存・移動の直後に読み直せないとき、待つ秒数 (テストでは 0 にする)
 OL_ITEM_APPOINTMENT = 1
 OL_FORMAT_HTML = 2
 OL_MEETING = 1
@@ -411,6 +414,16 @@ def _flat(text: str) -> str:
     return re.sub(r"\s+", " ", text or "").strip()
 
 
+AUTO_LINK_RE = re.compile(r"\s*<(?:https?://|mailto:|file:)[^<>\s]*>")  # Outlook が URL・アドレスの後ろに足す「 <https://…>」
+
+
+def _loose(text: str) -> str:
+    """本文を比べるための形。Outlook が足す自動リンクの表記を外し、全角・半角をそろえ (NFKC)、空白をすべて除く。"""
+    text = AUTO_LINK_RE.sub("", unicodedata.normalize("NFKC", text or ""))
+    text = text.replace("\u301c", "~").replace("\uff5e", "~").replace("\u2212", "-").replace("\u2015", "-").replace("\u2014", "-")
+    return re.sub(r"\s+", "", text)
+
+
 def _int(value: Any, default: int = 0) -> int:
     try:
         return int(value)
@@ -682,27 +695,51 @@ class OutlookClient:
 
     # --- 検査 (書き込んだ後に、Outlook から読み直して確かめる) -----------------
 
+    def same_entry(self, a: Any, b: Any) -> bool:
+        """2 つの EntryID が、同じものを指すか。同じものでも文字列が違うことがあるので、Outlook の CompareEntryIDs で比べる。"""
+        a, b = str(a or ""), str(b or "")
+        if not a or not b:
+            return False
+        if a.upper() == b.upper():
+            return True
+        try:
+            return bool(self.ns.CompareEntryIDs(a, b))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def reread(self, entry_id: str) -> Any:
+        """保存・移動した直後の項目を読み直す。Exchange との同期の途中で見つからないことがあるので、少し待って 3 回まで試す。"""
+        last: Exception | None = None
+        for attempt in range(3):
+            try:
+                return self.ns.GetItemFromID(entry_id)
+            except Exception as exc:  # noqa: BLE001
+                last = exc
+                if attempt < 2:
+                    time.sleep(REREAD_WAIT_SEC)
+        raise RuntimeError(str(last))
+
     def verify_draft(self, entry_id: str, body: str) -> list[str]:
         """下書きが、下書きフォルダに、送られずに、書いた本文つきで残っているか。問題の一覧を返す (空なら OK)。"""
         if not entry_id:
             return ["保存した下書きの ID がありません (保存されていない可能性)"]
         try:
-            item = self.ns.GetItemFromID(entry_id)
+            item = self.reread(entry_id)
         except Exception as exc:  # noqa: BLE001
             return [f"保存した下書きを、Outlook から読み直せません ({exc})"]
         problems = []
         drafts_id = str(self.ns.GetDefaultFolder(FOLDERS["drafts"]).EntryID)
-        if str(getattr(getattr(item, "Parent", None), "EntryID", "")) != drafts_id:
+        if not self.same_entry(getattr(getattr(item, "Parent", None), "EntryID", ""), drafts_id):
             problems.append(f"下書きフォルダにありません (いまの場所: {folder_path(getattr(item, 'Parent', None)) or '不明'})")
         if bool(getattr(item, "Sent", False)):
             problems.append("送信済みになっています")
         if not str(getattr(item, "To", "") or "").strip():
             problems.append("宛先が空です")
-        saved = _flat(str(getattr(item, "Body", "") or "") or html_to_text(str(getattr(item, "HTMLBody", "") or "")))
-        lines = [_flat(line) for line in body.splitlines() if line.strip()]
-        missing = [line for line in lines if line not in saved]
+        saved = _loose(str(getattr(item, "Body", "") or "")) + "\n" + _loose(html_to_text(str(getattr(item, "HTMLBody", "") or "")))
+        lines = [line for line in body.splitlines() if _loose(line)]
+        missing = [line for line in lines if _loose(line) not in saved]
         if missing:
-            problems.append(f"書いた本文の {len(missing)} 行が、下書きに見当たりません (最初: {missing[0][:40]})")
+            problems.append(f"書いた本文の {len(missing)} 行が、下書きに見当たりません (最初: {missing[0].strip()[:40]})")
         return problems
 
     def verify_event(self, entry_id: str, subject: str, start: datetime, duration_min: int, location: str, all_day: bool, attendees: list[str]) -> list[str]:
@@ -710,14 +747,14 @@ class OutlookClient:
         if not entry_id:
             return ["保存した予定の ID がありません (保存されていない可能性)"]
         try:
-            item = self.ns.GetItemFromID(entry_id)
+            item = self.reread(entry_id)
         except Exception as exc:  # noqa: BLE001
             return [f"保存した予定を、Outlook から読み直せません ({exc})"]
         problems = []
         calendar_id = str(self.ns.GetDefaultFolder(OL_FOLDER_CALENDAR).EntryID)
-        if str(getattr(getattr(item, "Parent", None), "EntryID", "")) != calendar_id:
+        if not self.same_entry(getattr(getattr(item, "Parent", None), "EntryID", ""), calendar_id):
             problems.append("予定表にありません")
-        if str(getattr(item, "Subject", "") or "") != subject:
+        if _flat(str(getattr(item, "Subject", "") or "")) != _flat(subject):
             problems.append(f"件名が違います ({getattr(item, 'Subject', '')})")
         saved_start = naive(getattr(item, "Start", None))
         if saved_start is None or saved_start.replace(second=0, microsecond=0) != start.replace(second=0, microsecond=0):
@@ -727,7 +764,7 @@ class OutlookClient:
                 problems.append("終日の予定になっていません")
         elif _int(getattr(item, "Duration", -1), -1) != duration_min:
             problems.append(f"長さが違います ({getattr(item, 'Duration', '?')} 分 / 指定 {duration_min} 分)")
-        if str(getattr(item, "Location", "") or "") != location:
+        if _flat(str(getattr(item, "Location", "") or "")) != _flat(location):
             problems.append(f"場所が違います ({getattr(item, 'Location', '')})")
         recipients = _count(getattr(item, "Recipients", None))
         if attendees and recipients < len(attendees):
@@ -745,12 +782,12 @@ class OutlookClient:
             if not row.get("new_entry"):
                 continue
             try:
-                item = self.ns.GetItemFromID(row["new_entry"])
+                item = self.reread(row["new_entry"])
                 where = str(getattr(getattr(item, "Parent", None), "EntryID", ""))
             except Exception as exc:  # noqa: BLE001
                 problems.append(f"{row.get('new_id', '?')}: 移動の後のメールを読み直せません ({exc})")
                 continue
-            if where != row.get("target_entry"):
+            if not self.same_entry(where, row.get("target_entry")):
                 problems.append(f"{row.get('new_id', '?')}: 移動先 '{row.get('to_path', '')}' にありません")
         return problems
 

@@ -596,6 +596,25 @@ class SafetyTests(unittest.TestCase):
         self.assertEqual(sorted(writes), sorted([("gantt", "POST", '"/api/tasks"'), ("gantt", "PUT", 'f"/api/tasks/{task[\'id\']}"'), ("gantt", "PUT", 'f"/api/tasks/{task[\'id\']}"'), ("diff", "POST", '"/api/ecosystem/diff"')] + [("gantt", "POST", '"/api/tasks/with-note"'), ("gantt", "POST", 'f"/api/tasks/{task[\'id\']}/note"')]))
 
 
+class VerifyFormatTests(unittest.TestCase):
+    """ガントが値の形を変えて返しても、同じ値なら違うとしない (会社のガントで起きうる形)。"""
+
+    def test_日付の形(self) -> None:
+        for got in ("2026-11-10 00:00:00", "2026-11-10", "2026/11/10", "10-11-2026 00:00", "2026-11-10T00:00:00"):
+            self.assertEqual(cli._day(got), cli.date(2026, 11, 10), got)
+        import datetime as dt
+        utc_text = cli.datetime(2026, 11, 10).astimezone().astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # 日本なら 2026-11-09T15:00:00Z
+        self.assertEqual(cli._day(utc_text), cli.date(2026, 11, 10), utc_text)
+        self.assertIsNone(cli._day("不明"))
+
+    def test_進捗と改行(self) -> None:
+        self.assertTrue(cli._same_progress(40, 0.4))
+        self.assertTrue(cli._same_progress("0.4", 0.4))
+        self.assertFalse(cli._same_progress(0.5, 0.4))
+        self.assertFalse(cli._same_progress("abc", 0.4))
+        self.assertEqual(cli._norm("1 行目  \r\n2 行目\r\n"), cli._norm("1 行目\n2 行目"))
+
+
 if __name__ == "__main__":
     unittest.main()
 

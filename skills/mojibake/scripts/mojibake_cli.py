@@ -16,6 +16,7 @@ import locale
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import TextIO
 
@@ -26,6 +27,27 @@ import mojibake_core as core  # noqa: E402
 SKILL_DIR = Path(__file__).resolve().parents[1]
 OUT_SUBDIR = Path(".handoff") / "mojibake"
 MAX_NAMES = 2000
+
+READ_BACK_TRIES = 3
+READ_BACK_WAIT_SEC = 0.5
+
+
+def read_back(path: Path) -> bytes:
+    """書いた直後のファイルを読み直す。ウイルス対策や OneDrive が一瞬開いていて読めない (使用中) ことがあるので、少し待って 3 回まで試す。"""
+    for attempt in range(READ_BACK_TRIES):
+        try:
+            return Path(path).read_bytes()
+        except PermissionError:
+            if attempt == READ_BACK_TRIES - 1:
+                raise
+            time.sleep(READ_BACK_WAIT_SEC)
+    raise PermissionError(str(path))
+
+
+def read_back_text(path: Path, encoding: str = "utf-8") -> str:
+    """read_back の文字列版 (read_text と同じく、改行を \\n にそろえる)。"""
+    return read_back(path).decode(encoding).replace("\r\n", "\n").replace("\r", "\n")
+
 
 
 class ScopeError(core.MojibakeError):
@@ -167,7 +189,7 @@ def cmd_fix(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextIO) 
         out.write(f"注意: 直せなかった文字化けの疑いが {len(remaining)} 行あります (例: {remaining[:5]} 行目)\n")
     out.write("元のファイルを置き換えるかは、人が決める (自分で上書きしない)\n")
     problems = []
-    written = target.read_bytes()
+    written = read_back(target)
     if written != data:
         problems.append("書いたファイルの中身が、書いたものと違います")
     try:
@@ -177,7 +199,7 @@ def cmd_fix(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextIO) 
         problems.append(f"書いたファイルを、{args.to} として読み直せません ({exc})")
     if reread and len(reread.splitlines()) != len(decoded.text.splitlines()):
         problems.append(f"行の数が変わっています ({len(decoded.text.splitlines())} → {len(reread.splitlines())} 行)")
-    if path.read_bytes() != source_bytes:
+    if read_back(path) != source_bytes:
         problems.append("元のファイルが変わっています")
     return report_check(problems, f"書いたファイルを {args.to} として読み直せ、行の数は元と同じ。元のファイルは変わっていない", out)
 
