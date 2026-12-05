@@ -68,6 +68,11 @@ def make_issues() -> dict[int, dict]:
     }
 
 
+def redmine_text(text: str) -> str:
+    """本物の Redmine のように、改行を CRLF にし、末尾の改行を落とす。"""
+    return text.replace("\r\n", "\n").replace("\n", "\r\n").rstrip("\r\n")
+
+
 class FakeRedmine:
     def __init__(self) -> None:
         self.issues = make_issues()
@@ -166,7 +171,7 @@ class FakeRedmine:
             data = body["issue"]  # type: ignore[index]
             if not data.get("subject"):
                 return 422, {"errors": ["題名を入力してください"]}, None
-            created = {"id": 2000, "subject": data["subject"], "project": {"id": data["project_id"]}, "description": data.get("description", ""),
+            created = {"id": 2000, "subject": data["subject"], "project": {"id": data["project_id"]}, "description": redmine_text(data.get("description", "")),
                        "status": ref(STATUSES, data.get("status_id", 1)), "journals": [],
                        "attachments": [{"id": 900 + i, "filename": u["filename"]} for i, u in enumerate(data.get("uploads") or [])]}
             for key in ("tracker_id", "priority_id"):
@@ -240,8 +245,10 @@ class FakeRedmine:
         if "assigned_to_id" in data:
             issue["assigned_to"] = None if data["assigned_to_id"] == "" else {"id": data["assigned_to_id"], "name": f"#{data['assigned_to_id']}"}
         for key in ("done_ratio", "due_date", "subject", "start_date"):
-            if key in data:
+            if key in data and not (issue.get("children") and key in ("done_ratio", "due_date", "start_date")):  # 親は子から計算 (黙って無視)
                 issue[key] = data[key]
+        if "description" in data:
+            issue["description"] = redmine_text(data["description"])
         if data.get("notes"):
             issue["journals"].append({"id": 99, "user": {"id": 5, "name": "佐藤 太郎"}, "notes": data["notes"], "details": []})
         return 204, None, None
@@ -421,6 +428,14 @@ class ReadTests(RedmineTestCase):
         self.assertEqual(saved.read_bytes(), b"PDFDATA")
         self.assertIn("doc-convert", out)
 
+    def test_添付の保存も最後に検査(self) -> None:
+        code, out, _ = self.run_cli("download", "55")
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK — 保存したファイルを読み直し、受け取った 7 バイト"), out)
+        with mock.patch.object(core.Client, "download", lambda self, path, limit: b"PDF"):  # 途中で切れた
+            code, out, _ = self.run_cli("download", "55")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("大きさが、Redmine の添付の大きさと違います (3 / 7 バイト", out)
+
     def test_添付は同じサーバーからだけ_名前は安全に(self) -> None:
         code, out, _ = self.run_cli("download", "56")
         self.assertEqual(code, 0, out)
@@ -450,6 +465,25 @@ class WriteTests(RedmineTestCase):
         self.assertEqual((method, path), ("PUT", "/issues/1234.json"))
         self.assertEqual(body, {"issue": {"status_id": 2, "done_ratio": 50, "notes": "進めます", "private_notes": True}})
         self.assertIn("検査: OK — #1234 を読み直し", out)
+
+    def test_説明を置き換える_改行がCRLFになってもOK(self) -> None:
+        body = self.tmp / "desc.md"
+        body.write_text("新しい説明  \n- 1 つ目\n\n末尾\n", encoding="utf-8")
+        code, out, _ = self.run_cli("update", "1234", "--description-file", str(body))
+        self.assertIn("説明を置き換える", out)
+        self.assertFalse(self.fake.writes())
+        code, out, _ = self.run_cli("update", "1234", "--description-file", str(body), "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("\r\n", self.fake.issues[1234]["description"])
+        self.assertIn("検査: OK", out)
+
+    def test_子チケットのある親の進捗は_先に注意し_変わらなければ理由つきでNG(self) -> None:
+        self.fake.issues[1234]["children"] = [{"id": 1300, "subject": "子"}]
+        code, out, _ = self.run_cli("update", "1234", "--done-ratio", "90")
+        self.assertIn("注意: #1234 には子チケットがあります。進捗は、子から計算され", out)
+        code, out, _ = self.run_cli("update", "1234", "--done-ratio", "90", "--apply")
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("進捗 が変わっていません / #1234 には子チケットがあり", out)
 
     def test_ワークフローで変わらなければ_検査NGで終了コード6(self) -> None:
         code, out, _ = self.run_cli("update", "1234", "--status", "終了", "--apply")
@@ -557,6 +591,12 @@ class SameValueTests(unittest.TestCase):
     def test_本当に違えば違う(self) -> None:
         self.assertEqual(cli.field_mismatches({"subject": "前の件名", "done_ratio": 0}, {"subject": "件名", "done_ratio": "abc"}),
                          ["件名 が変わっていません", "進捗 が変わっていません"])
+
+
+class JournalTextTests(unittest.TestCase):
+    def test_子チケットの追加と外しは_番号で書く(self) -> None:
+        self.assertEqual(cli.journal_detail({"property": "attr", "name": "child_id", "old_value": None, "new_value": "2"}, {}, {}), "子 #2 を追加")
+        self.assertEqual(cli.journal_detail({"property": "attr", "name": "child_id", "old_value": "3", "new_value": None}, {}, {}), "子 #3 を外す")
 
 
 if __name__ == "__main__":

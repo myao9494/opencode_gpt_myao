@@ -47,7 +47,7 @@ run.bat search 足場 図面 --project bridge-a
 - 名前と ID を確かめる: `projects --q 語`、`meta statuses|trackers|priorities|activities|queries`、`meta versions|members|fields --project P`。
 - 作業時間: `time --user me --from 2026-12-01 --to 2026-12-05`(日ごとと合計が出る)。
 - Wiki: `wiki <プロジェクト>`(ページの一覧)、`wiki <プロジェクト> <ページ名>`(本文)。
-- 添付: `download <添付の ID>`(ID は `issue` の「添付: [ID …]」)。`.handoff/redmine/` に保存される。
+- 添付: `download <添付の ID>`(ID は `issue` の「添付: [ID …]」)。`.handoff/redmine/` に保存される。最後の行の「検査: OK / NG」を見る(保存したファイルを読み直し、Redmine の添付の大きさと比べた結果。NG なら、そのまま報告する)。
   - 画像は `read` で見る。Office・PDF は、スキル `doc-convert` で変換してから読む。
 
 ## 書く(送る内容を見せる → 了承 → `--apply`)
@@ -56,6 +56,7 @@ run.bat search 足場 図面 --project bridge-a
 run.bat create --project bridge-a --tracker タスク --subject "足場図面の再提出" --assignee me --due 2026-12-12 --description-file .handoff/redmine_new.md
 run.bat update 1234 --status 進行中 --done-ratio 50
 run.bat update 1234 --assignee 山田 --notes-file .handoff/redmine_1234.md
+run.bat update 1234 --description-file .handoff/redmine_1234_説明.md
 run.bat note 1234 --file .handoff/redmine_1234.md
 run.bat note 1234 --text "図面を受領しました。" --private
 run.bat log-time --issue 1234 --hours 1.5 --activity 設計 --comment "図面確認"
@@ -64,6 +65,8 @@ run.bat log-time --issue 1234 --hours 1.5 --activity 設計 --comment "図面確
 上のどれも、了承を得たら最後に `--apply` を付けて、もう一度実行する。
 
 - `update` の「今 → 新」を、人に見せる。注記には、公開か非公開かが出る。
+- `--description-file` は、説明を丸ごと置き換える(前の説明は履歴に残る)。直すときは、先に `issue` で今の説明を読み、直した全文を渡す。
+- 子チケットがある親の開始日・期日・進捗・予定工数は、子から計算されて直接は変わらないことが多い(送る前に「注意:」が出る)。変えるなら子のチケットを変える。
 - `--assignee none` で担当を外す。`--parent 0` で親を外す。`--attach ファイル` で添付する(何度でも)。
 - 送った後の出力の URL を報告に書く。
 
