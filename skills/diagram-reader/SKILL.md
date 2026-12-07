@@ -1,6 +1,6 @@
 ---
 name: diagram-reader
-description: 図(Excalidraw・draw.io)を、構造のデータから文章(または Mermaid)にして正確に読む手順。「この図を説明して」のとき、ノートに図の埋め込みがあるときに使う
+description: 【図の読み取り】Excalidraw・draw.ioの図を構造データから文章・Mermaidにして読む。「この図を説明して」や図の埋め込み確認に使う
 ---
 
 ## 前提

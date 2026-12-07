@@ -1,7 +1,15 @@
 ---
 name: people
-description: 登場人物(自分も)を覚える。依頼や資料に人が出たら必ず引く(who)。人物ノートとメールの集計、インタビューして人物ノートに保存する手順
+description: 【人物情報の参照・登録】依頼や資料に人が出たら必ず who で引く。人物ノート(05_people)とメール集計の参照・登録に使う
 ---
+
+## コマンド早見表
+
+| 目的 | コマンド(`run.bat` / `run.sh`) |
+|---|---|
+| 人物を引く(人名/アドレス/メールID/自分) | `who 山田` / `who --mail <ID>` / `who --self` |
+| 未登録の頻出相手 / 点検 | `candidates --since 90 --min 3` / `check` |
+| 人物ノート新規登録 / 追記 / メモ | `new "氏名" --org ... --role ... --relation ... --checked` / `set 名前 --role ...` / `memo 名前 "内容" --source "出典"` |
 
 ## 前提
 

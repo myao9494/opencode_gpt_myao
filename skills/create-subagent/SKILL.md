@@ -1,6 +1,6 @@
 ---
 name: create-subagent
-description: サブエージェント(agents/)を作る・直す手順(要否の判断、最小の権限、返し方の定型)。作成や改修を頼まれたときに使う
+description: 【サブエージェント作成】新しいサブエージェント(agents/)の作成や改修を頼まれたときに使う(/create-subagent)
 ---
 
 ## 前提

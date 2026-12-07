@@ -1,7 +1,18 @@
 ---
 name: app-ecosystem
-description: 自作の Web アプリ(ガント・ファイルマネージャー・差分・Excalidraw・全文検索)を使う手順。起動の確認、タスクの検索・追加・更新、タスクと Obsidian のノートを 1 回で作ってノートのパスを得る、差分、人が開く URL
+description: 【自作Webアプリ連携】ガント(タスク検索・追加・更新・ノート連携)、画像/PDF差分、Git差分レビュー、アプリURL取得に使う
 ---
+
+## コマンド早見表
+
+| 目的 | コマンド(`run.bat` / `run.sh`) |
+|---|---|
+| アプリ起動確認(最初に実行) | `status` |
+| タスク一覧・検索 / 詳細 | `tasks [--due-within 7] [--q "語"] [--status all]` / `task <ID>` |
+| タスク追加(＋ノート同時作成) | `task-add --title "名" --start YYYY-MM-DD --last-day YYYY-MM-DD [--with-note]` |
+| タスク更新 / ノート紐付け | `task-update <ID> [--progress 80] [--last-day ...] [--todo "..."]` / `task-note <ID>` / `task-link <ID> --note <パス>` |
+| 画像・PDF差分 / Git差分URL | `diff <旧> <新> [--page-a N --page-b N]` / `review <パス>` |
+| アプリで開くURL / 最近のフォルダ | `links <パス> [--q 語]` / `recent` |
 
 ## 前提
 

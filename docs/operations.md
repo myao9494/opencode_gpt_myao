@@ -96,7 +96,7 @@ PyPI へ直接つなぐ間は、悪意のあるパッケージや、似た名前
 |---|---|
 | `agents/researcher.md` | 大量のファイルを読んで、問いに根拠つきで答える。節約効果が最も大きい。Vault のノート検索にも使う |
 | `agents/outlook.md` | Outlook のメール・予定・フォルダを、スキル `outlook-mail` のスクリプトで扱う。メールの整理(フォルダの作成と移動)は、頼まれたらそのまま実行する(移動は記録され、`mail-undo` で戻せる。0.31.0 で承認の段階を外した)。メールは文章量が多いので、子で処理して要約だけを返す([docs/outlook.md](outlook.md)) |
-| `agents/browser.md` + スキル `browser-session` | ブラウザで社内の Web ページを読む。ページの内容は文章量が多いので、子で読んで、要点だけを返す。権限は、スキル `browser-session` の `run.bat`・`run.sh` の実行だけ(`--allow-submit` は deny) |
+| `agents/browser.md` + スキル `browser-session` | ブラウザで社内の Web ページを読む。ページの内容は文章量が多いので、子で読んで、要点だけを返す。権限は、スキル `browser-session` の `run.bat`・`run.sh` の実行だけ(送信・削除等は見張りが止め、依頼に明示された操作だけ `--allow-submit`) |
 | `agents/researcher.md` + スキル `doc-convert` | Word・Excel・PowerPoint・PDF・メール(`.msg` `.eml`)・RTF を Markdown に変換してから読む(`read` では読めないため)。画面には保存先と目次だけを出し、必要な部分だけを読ませる([docs/convert.md](convert.md)) |
 | スキル `obsidian-cli` | 公式の Obsidian CLI で、ノートを開く・整理する(名前の変更・移動でリンクが自動で直る)・調べる・プラグインのコマンドを実行する。メインが行う(1.1.1 で、子 `obsidian` と `obsidian-run` から置き換えた。[docs/obsidian.md](obsidian.md)) |
 | `skills/vault-notes/`、`commands/save-note.md`、`commands/fix-note.md` | ノートの保存(今日のフォルダー)と修正(バックアップ → 最小の変更)。メインが行う |
@@ -221,7 +221,7 @@ V1 から変えたところ(公式の移行ページと設定ページに基づ�
 - **0.10.1 で足した許可:** メインも `.handoff/**` には確認なしで書ける(下書きと仕様の置き場。使い捨て)。スキルのフォルダ `~/.config/opencode/skills/**` は確認なしで読める(`~` は、設定の読み込み時にホームへ展開される)。`run.bat … --help` は、末尾が `--help` のときだけ確認なし。`opencode run`(対話なし)では、確認が要る操作はすべて自動で拒否されるので、書き込みは対話の画面で行う。
 - **会社の Windows で、OpenCode がどのシェルを使うかは未確認。** 公式の V2 ドキュメントに記載がない(解析できるのは Bash・Zsh・POSIX sh・PowerShell と書かれている。cmd の記載はない)。チェックリストの 2 で確かめる。
 - `share` は、公開スキーマで `manual` / `auto` / `disabled` を確認した(`disabled` で共有を無効にできる)。
-- **GPT-5.4 mini 版の 1.0.0 で、権限を使い勝手優先に変えた**(利用者の依頼「ローカルで使うので、セキュリティは気にしなくてよい。使い勝手を優先」。この節の上の 0.16.0〜0.31.0 の説明のうち、メインの拒否と確認は、元のハーネスのもの)。メインは、`read`・`edit`・`skill`・`webfetch`・`websearch`・`external_directory`・`shell` を、すべて許可。**拒否は無い。** 確認は、取り返しのつかないシェルの操作だけ(消す、未コミットの変更を捨てる、履歴の書き換え、`git push`、ディスクの初期化)。`.env` の読み取りは、基本ポリシーでは確認だが、雛形の `read` の許可が後ろにあるので、確認なしになる。サブエージェントの絞り(`shell` の既定の拒否など)は、役割とコンテキストの節約のためなので、変えていない。
+- **GPT-5.4 mini 版の 1.0.0 で、権限を使い勝手優先に変えた**(利用者の依頼「ローカルで使うので、セキュリティは気にしなくてよい。使い勝手を優先」。この節の上の 0.16.0〜0.31.0 の説明のうち、メインの拒否と確認は、元のハーネスのもの)。メインは、`read`・`edit`・`skill`・`external_directory`・`shell` を、すべて許可。社内で使えない `webfetch`・`websearch` のみツール誤選択を防ぐため `deny`(2026-12-06)。確認は、取り返しのつかないシェルの操作だけ(消す、未コミットの変更を捨てる、履歴の書き換え、`git push`、ディスクの初期化)。`.env` の読み取りは、基本ポリシーでは確認だが、雛形の `read` の許可が後ろにあるので、確認なしになる。サブエージェントの絞り(`shell` の既定の拒否など)は、役割とコンテキストの節約のためなので、変えていない。
 - **同じ 1.0.0 で足した設定(公開スキーマと、Mac の v2.2.6 の `opencode debug config` で、読み込まれることを確かめた):** `model`・`providers.azure.models`(モデルと、その定義。5.4)、`experimental.todo`(作業の手順を示す `todowrite` の道具。実験的で、更新で変わりうる)。
 - **`policies` は、使える接続先を `company` だけにする 2 行を入れてある**(2026-12-04。`opencode models` に `company/gpt-5.4-mini` だけが出て、許していない接続先のモデルは「Model unavailable」で止まり、送られないことを確かめた)。道具を制限したい環境では、ここに足す(5.6)。以前に確かめたこと: `provider.use` で Azure だけを許可すると、`opencode models` に `azure/…` だけが出る(無料のモデルが消える)。v2.2.6 のコードでは、`tool.use` は「`<action>:<値>`」を、権限と同じ全体一致で比べ、最後に一致したものが `deny` なら止める。Code Mode(`execute`)の中の `fetch` は、`webfetch` の権限を検査する。モデルの一覧の取得は、環境変数 `OPENCODE_DISABLE_MODELS_FETCH=1` で止められ、止めても同梱のカタログから `azure/gpt-5.4-mini` が出る。
 - ドキュメントで確認できなかった項目: テレメトリの停止方法。

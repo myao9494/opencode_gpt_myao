@@ -229,9 +229,10 @@ class ConfigTests(unittest.TestCase):
             {"action": "provider.use", "resource": "*", "effect": "deny"},
             {"action": "provider.use", "resource": MODEL_PROVIDER, "effect": "allow"},
         ])
-        self.assertFalse([r for r in rules if r[2] == "deny"], "メインに拒否のルールは置かない")
+        # 2026-12-06: 社内で使えない webfetch・websearch はツール誤選択を防ぐため deny にする。それ以外のメインの拒否は置かない
+        self.assertEqual([r for r in rules if r[2] == "deny"], [("webfetch", "*", "deny"), ("websearch", "*", "deny")], "メインの拒否は社内で使えない webfetch / websearch だけ")
         self.assertFalse([r for r in rules if r[2] == "ask" and r[0] != "shell"], "確認は、shell の操作だけ")
-        for action in ("read", "edit", "skill", "webfetch", "websearch", "external_directory", "shell"):
+        for action in ("read", "edit", "skill", "external_directory", "shell"):
             self.assertIn((action, "*", "allow"), rules)
         # 最後に一致したものが勝つ。「すべて許可」が先頭で、確認はその後ろ
         shells = [(resource, effect) for action, resource, effect in rules if action == "shell"]
@@ -242,8 +243,8 @@ class ConfigTests(unittest.TestCase):
         # GPT-5.4 mini 版の 1.1.0 (利用者の依頼「総トークン数を減らす。無理にサブエージェントを使わない。重いものだけ分ける」)
         sample = json.loads(read(ROOT / "sample_opencode.json"))
         model = sample["providers"][MODEL_PROVIDER]["models"][MODEL_ID]
-        # 思考の深さは low (思考も出力のトークン)。難しい作業だけ、/models で high を選ぶ
-        self.assertEqual(model["settings"]["reasoningEffort"], "low")
+        # 思考の深さは medium (GPT-5.4 mini のツール選択・手順の安定性優先。2026-12-06 に low から引き上げ)
+        self.assertEqual(model["settings"]["reasoningEffort"], "medium")
         # 自動圧縮を早める。発動点は min(入力の上限, 窓) - buffer (v2.2.6 のコードで確認)。27.2 万 × 40% ≈ 10.9 万で圧縮する
         self.assertEqual(sample["compaction"], {"buffer": "60%"})
         self.assertRegex(sample["compaction"]["buffer"], r"^([1-9]\d?(\.\d+)?)%$", "スキーマの形 (1%〜99%)")
@@ -566,9 +567,9 @@ class PermissionBehaviorTests(unittest.TestCase):
         ])
 
     def test_外への通信とパッケージの導入は_確認なしで動く(self) -> None:
-        # GPT-5.4 mini 版の 1.0.0: Web の取得・検索、curl、パッケージの導入、作業フォルダの外、.env は、確認しない
-        self.check(None, [("https://example.com/a", "allow")], action="webfetch")
-        self.check(None, [("opencode azure", "allow")], action="websearch")
+        # 2026-12-06: 社内で使えない webfetch・websearch は deny (誤ったツール呼び出しを防ぐ)。curl・パッケージの導入等は引き続き許可
+        self.check(None, [("https://example.com/a", "deny")], action="webfetch")
+        self.check(None, [("opencode azure", "deny")], action="websearch")
         self.check(None, [
             ("curl http://example.com", "allow"), ("wget http://example.com/a.zip", "allow"), ("Invoke-WebRequest http://example.com", "allow"),
             ("npm install left-pad", "allow"), ("npx some-tool", "allow"), ("pnpm add left-pad", "allow"), ("bunx some-tool", "allow"), ("brew install jq", "allow"),

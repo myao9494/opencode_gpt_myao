@@ -1,7 +1,17 @@
 ---
 name: vault-notes
-description: Obsidian の Vault にノートを保存する(今日のフォルダーに新規作成)・既存のノートを直す手順。日付・時刻はここで取得する。会議のメモを議事録にする手順も。「保管して」「ノートに保存して」「このノートを直して」「議事録にして」のときに使う
+description: 【Obsidianノート保存・修正・議事録】ノートの新規保存・修正・知識ノート(99_knowledge)・議事録作成、今日の日付取得(today)に使う
 ---
+
+## コマンド早見表
+
+| 目的 | コマンド(`run.bat` / `run.sh`) |
+|---|---|
+| 今日の日付・曜日確認(推測しない) | `today` |
+| 関連ノート検索 | `related 語1 語2 語3` |
+| 新規ノート保存(frontmatter自動付与) | `new-note --title "題名" --body-file .handoff/draft_話題.md --tags タグ1,タグ2 [--dir 99_knowledge]` |
+| 既存ノート修正前のバックアップ / 編集印 | `backup "<相対パス>"` / `mark-edit "<相対パス>"` |
+| 未レビューのAIノート一覧 | `unreviewed` |
 
 ## 前提
 

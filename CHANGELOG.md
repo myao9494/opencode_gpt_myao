@@ -4,6 +4,28 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.5.7 (2026-12-06)
+
+**GPT-5.4 mini のツール選択(Tool Calling)精度向上とプロンプトのシンプル化を行った。** 既存の 23 スキル・5 サブエージェント構成を維持したまま、重複・矛盾・認知負荷を削減した。
+
+### 変えたもの
+
+- `sample_opencode.json`: `reasoningEffort` を `low` → `medium` に引き上げ(複数手順やツール選択の安定性優先)。社内で使えない `webfetch`・`websearch` を `allow` → `deny` にして、モデルの誤選択を機械的に防止。
+- `AGENTS.md`: 「ツールの選び方」を 4 段階(1. コーディング vs それ以外の検索・人物照合 / 2. 形式別の読み方 / 3. 自分 vs 5 つの子エージェント / 4. スキル実行)に構造化。コーディング作業では `file-finder`・`people` を不要とし、プロジェクト `AGENTS.md` との矛盾を解消。
+- 全 23 スキル・5 サブエージェントの `description`: 先頭に `【用途】` を付け、トリガー条件と「メインが直接使うか / 子エージェントに任せるか」の境界を明示。常時読まれる説明文の合計文字数も削減。
+- `agents/*.md`: 各 `SKILL.md` と重複していた詳細手順を削り、役割・制約・返し方にスリム化。古い前提(`read` で作業フォルダ外が止まる)を削除。
+- `templates/*/AGENTS.md`(`obsidian` / `document` / `coding` / `csharp`): 共通ルールやスキルとの重複を大幅に削減(`obsidian` は約 6,600 文字 → 約 3,500 文字)、`csharp` 内の NuGet 方針の食い違いを解消。
+- 主要 10 スキル(`file-finder`・`doc-convert`・`app-ecosystem`・`browser-session`・`outlook-mail`・`excalidraw-diagram`・`vault-notes`・`people`・`redmine`・`obsidian-cli`)の冒頭に「コマンド早見表」を追加し、サブコマンド・引数の選択ミスを防止。
+- `README.md`・`docs/operations.md`・`tests/test_harness.py`: 上記変更と、`browser` の `--allow-submit`・`people` の承認方針の記載ずれを整合。
+- ダブルチェックで、スリム化で消えすぎたものを戻した: csharp の「接続文字列・パスワード・API キーをコードに書かない」と document の「原典は書き換えない」を【例】の外へ(project-init は【例】を採用しないため、置いた AGENTS.md から消えていた)。document の「数値と計算」の節(project-init の手順が節の名前で消す)。子 `browser` の「依頼に URL のファイルがあればそれを使う」。子 4 つの「`ls`・`cat` は拒否されるので `read`・`glob`」、子 `outlook` の `--in-folder`・`--since today`、子 `researcher` と obsidian の `convert --attachments`、obsidian の「保存と修正は頼まれたときだけ」「`related` で関連リンク」、共通 `AGENTS.md` の「命令口調にしない」「長い CLAUDE.md は関わる節だけ」。`researcher` の基準は「10 ファイル超」から元の「10 以上のファイル」へ戻した。
+- 指示の食い違いを直した: Web ページを読む担当が、`browser-session` では「読むだけなら子 `browser`」、`doc-convert`・obsidian テンプレートでは「メインで読み、多ければ子」と分かれていた → 「1〜2 枚はメインが `browser-session` で、何枚も読むなら子 `browser`」にそろえた(共通 `AGENTS.md`・README も)。子 `outlook` の「下書き・予定は、日時や宛先が曖昧でも常識的な既定で作り、日付そのものが分からないときだけ聞く」を戻した(書き込みのときに聞き返す条件が消えていた)。子の本文の全角の括弧を半角にそろえた。
+- GPT-5.4 mini が読み違えそうな書き方を開いた: 「履歴書換」(「履歴書」と読める)・「書換」を「履歴の書き換え」「書き換え」に。obsidian テンプレートの入れ子の長い 1 行(保存・修正の窓口、AI の印、リンク、触らないもの)を、主語のある短い行に分けた。csharp の「〜禁止」を並べた行、coding・csharp の Windows の行、子 `outlook` の送信・整理の行も同じ。共通 `AGENTS.md` は上限に収めるため、冒頭の 1 行を元の「日本語で簡潔に。結論が先、理由が後。」に戻した。
+
+### 会社で手で行うこと
+
+- 会社 PC の `opencode.json` を `sample_opencode.json` と見比べて、`reasoningEffort` を `"medium"`、`webfetch` と `websearch` の `effect` を `"deny"` に変更する。
+- Vault や既存プロジェクトにコピー済みの `AGENTS.md` がある場合、必要なら最新テンプレートを参考にスリム化する(任意)。
+
 ## 1.5.6 (2026-12-06)
 
 **無料のモデルで、残りのスキルを再チェックし、外れたところを直した。** 利用者の依頼「残りの枠で、ほかのスキルも再チェック」。12 件を deepseek で、直した後の 2 件を flint-40b で試した(deepseek は 12 件目の途中で、その日の枠が尽きた)。

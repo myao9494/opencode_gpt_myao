@@ -1,7 +1,15 @@
 ---
 name: excalidraw-diagram
-description: Excalidraw の図を、仕様から作る(フロー図・スイムレーン・ツリー・マインドマップ)、点検する手順。図解を作るときに使う。図を読むのは diagram-reader
+description: 【子 diagram 用の図作成手順】Excalidraw図を仕様JSONから作成・点検する手順。通常は子エージェント diagram に任せる。図を読むのは diagram-reader
 ---
+
+## コマンド早見表
+
+| 目的 | コマンド(`run.bat` / `run.sh`) |
+|---|---|
+| 仕様JSONを試し検証(折り返し・注意確認) | `build .handoff/diagram_話題.json --out 図_話題.excalidraw.md --dry-run` |
+| 図を生成 | `build .handoff/diagram_話題.json --out <保存先.excalidraw.md>` |
+| 既存図の構造点検 | `check <図.excalidraw.md>` |
 
 ## 前提
 

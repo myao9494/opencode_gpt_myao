@@ -1,7 +1,15 @@
 ---
 name: redmine
-description: 社内の Redmine のチケット・Wiki・作業時間を、REST API で探す・読む・書く手順。書くのは、送る内容を見せて了承を得てから
+description: 【Redmine操作】社内Redmineのチケット・Wiki・作業時間をREST APIで検索・閲覧・更新する。書き込みは内容提示と了承後
 ---
+
+## コマンド早見表
+
+| 目的 | コマンド(`run.bat` / `run.sh`) |
+|---|---|
+| 接続確認 / チケット一覧・詳細・全文検索 | `check` / `issues [--mine] [--project 名] [--q 語]` / `issue <番号>` / `search 語...` |
+| 起票・更新・注記・工数(まず `--apply` なしで確認提示) | `create ... [--apply]` / `update <番号> ... [--apply]` / `note <番号> ... [--apply]` / `log-time ... [--apply]` |
+| Wiki・作業時間・添付保存・メタ情報 | `wiki` / `time` / `download` / `meta` |
 
 ## 前提
 

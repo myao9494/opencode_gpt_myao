@@ -1,7 +1,17 @@
 ---
 name: doc-convert
-description: Word・Excel・PowerPoint・PDF・CSV・メール(.msg .eml)・RTF を Markdown にして読む手順。ノートの埋め込みの場所も調べる
+description: 【Office/PDF/メール変換】Word・Excel・PowerPoint・PDF・CSV・.msg/.eml・RTFをMarkdownに変換して読む。ノートの埋め込み調査(links)も行う
 ---
+
+## コマンド早見表
+
+| 目的 | コマンド(`run.bat` / `run.sh`) |
+|---|---|
+| Office/PDF/メール/RTFを変換 | `convert <ファイル> [--sheets 名] [--pages 1-10] [--attachments]` |
+| 先に構成(シート・ページ数)だけ見る | `info <ファイル>` |
+| スキャンPDFから画像を取り出す | `images <ファイル.pdf> --pages 3-5` |
+| ノートの埋め込み・リンク切れを調べる | `links <ノート.md>` |
+| 対象フォルダ・pypdf確認 | `check` |
 
 ## 前提
 

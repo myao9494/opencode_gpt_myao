@@ -1,6 +1,6 @@
 ---
 name: skill-creator
-description: スキル(SKILL.md)を作る・直す・試す手順と、雛形・点検のスクリプト。「スキルにして」「スキルを作って・直して」のとき
+description: 【スキル作成・改修】新しいスキル(SKILL.md)の作成・修正・点検を頼まれたときに使う
 ---
 
 Anthropic の skill-creator(元の手順書は `references/upstream-SKILL.md`。Apache 2.0、`references/LICENSE.txt`)を、このハーネス(OpenCode・GPT-5.4 mini・会社の Windows)に合わせて短くした手順。元にある、子での並行の試験、`claude -p` での説明文の最適化、結果のビューアーは使わない(この環境では動かない・重い)。

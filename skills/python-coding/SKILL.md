@@ -1,6 +1,6 @@
 ---
 name: python-coding
-description: Python のコードを書く・直す・レビューする前と、pip install・.venv の前に必ず読む手順(テスト駆動、型ヒント、例外、UTF-8、Windows、仮想環境とパッケージ)
+description: 【Python実装・環境】Pythonコードの作成・修正・レビュー前、および .venv・pip install 実行前に必ず読む手順
 ---
 
 # Python のコーディング

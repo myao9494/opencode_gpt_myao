@@ -1,9 +1,17 @@
 ---
 name: obsidian-cli
-description: 公式の Obsidian CLI で、ノートを開く・名前の変更と移動(リンクが自動で直る)・リンクとタグを調べる・プラグインのコマンドを実行する手順。Vault の整理に使う
+description: 【Obsidian整理・操作】公式CLIでノートを開く・移動・改名(リンク自動更新)・リンク/タグ調査・プラグイン実行するときに使う
 ---
 
 公式の Obsidian CLI(`obsidian` コマンド)の手順。引数は `obsidian help <コマンド>` で分かる(推測で書かない)。プラグインやテーマの開発を頼まれたときだけ、`references/upstream-SKILL.md`(英語の元の手順書)を読む。
+
+## コマンド早見表
+
+| 目的 | コマンド |
+|---|---|
+| ノートを開く | `obsidian open file="報告書"` / `obsidian open path="01_data/.../報告書.md"` |
+| 改名・移動(必ずスクリプト経由でリンク自動更新) | `run.bat rename --file "元" --name "新"` / `run.bat move --file "元" --to "先フォルダ"` |
+| タグ・リンク・未解決リンク調査 | `obsidian tags counts sort=count` / `obsidian backlinks file="名"` / `obsidian unresolved` |
 
 ## 前提
 

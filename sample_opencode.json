@@ -26,7 +26,7 @@
         "gpt-5.4-mini": {
           "modelID": "gpt-5.4-mini-002",
           "compatibility": {"supportsPromptCacheKey": false},
-          "settings": {"reasoningEffort": "low"},
+          "settings": {"reasoningEffort": "medium"},
           "capabilities": {"tools": true, "input": ["text", "image"]},
           "limit": {"context": 400000, "input": 272000, "output": 128000}
         }
@@ -37,8 +37,8 @@
     {"action": "read", "resource": "*", "effect": "allow"},
     {"action": "edit", "resource": "*", "effect": "allow"},
     {"action": "skill", "resource": "*", "effect": "allow"},
-    {"action": "webfetch", "resource": "*", "effect": "allow"},
-    {"action": "websearch", "resource": "*", "effect": "allow"},
+    {"action": "webfetch", "resource": "*", "effect": "deny"},
+    {"action": "websearch", "resource": "*", "effect": "deny"},
     {"action": "external_directory", "resource": "*", "effect": "allow"},
     {"action": "shell", "resource": "*", "effect": "allow"},
     {"action": "shell", "resource": "rm *", "effect": "ask"},

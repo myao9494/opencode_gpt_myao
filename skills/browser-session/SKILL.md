@@ -1,7 +1,18 @@
 ---
 name: browser-session
-description: Edge・Chrome を開いたまま同じタブにつなぎ直し、Python のスクリプトで Web の操作を自動化する手順。ログインや画面の状態が続く
+description: 【Webページを読む・操作の自動化】ログインが要る社内ページを1〜2枚読む、Edge・Chromeの操作をスクリプトにするときに使う。多くのページを読むなら子 browser
 ---
+
+## コマンド早見表
+
+| 目的 | コマンド(`run.bat` / `run.sh`) |
+|---|---|
+| ブラウザ起動 / 状態・タブ確認 | `start` / `status` / `tabs` / `use <番号>` |
+| URLを開く(基本はファイル渡し) | `open --url-file .handoff/browser/url.json` |
+| 画面の要素・文字を読む | `snapshot` / `text [--selector "..."]` |
+| Web上のファイルを保存 | `download --url-file .handoff/browser/url.json` |
+| 自動化スクリプトを実行 | `run .handoff/browser/01.py [--allow-submit]` |
+| 自分で開いたタブを閉じる | `close` |
 
 ## 前提
 
@@ -9,7 +20,7 @@ description: Edge・Chrome を開いたまま同じタブにつなぎ直し、Py
 - 実行: 作業フォルダのまま `<スキルのフォルダ>\run.bat 引数`(Mac・Linux は `run.sh`)。`cd` しない。
 - 標準ライブラリだけで動く。**Playwright(Python)が `.venv` に入っていれば、同じタブを Playwright でも操作できる**(`page.playwright()`。`requirements.lock` で入る。ブラウザは会社の Edge を使うので、`playwright install` は要らない)。ブラウザは、設定(`config.local.json`)の `browser` で選ぶ。既定は Edge。
 - **画面は、まず `snapshot`(要素の一覧)と `text`(文字)で読む**(速く、正確で、トークンが少ない)。グラフ・図・配置・色のように、文字で分からない見た目だけ、`page.screenshot("名前.png")` で保存して、その PNG を `read` で開いて見る。押す場所は、画像の座標ではなく、`snapshot` のセレクタで決める。
-- Web ページを読むだけなら、サブエージェント `browser` を使う。このスキルは、**操作を繰り返す作業を、スクリプトにしていく**ときに使う。
+- Web ページを 1〜2 枚読むだけなら、メインがこのスキルで読んでよい(`open` → `text`)。**ページが多い・長いときは、サブエージェント `browser` に任せる**(読んだ量がメインに残らない)。このスキルのもう 1 つの使い道は、**操作を繰り返す作業を、スクリプトにしていく**こと。
 
 ## 手順
 

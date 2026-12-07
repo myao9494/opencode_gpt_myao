@@ -1,6 +1,6 @@
 ---
 name: yomiyasu
-description: AI が書いた日本語を、意味を変えずに自然な文へ推敲する手順。長い文書やファイルは polish に任せる
+description: 【短い文の日本語推敲】数段落までのAI文章を意味を変えずに自然な文へ直す。ファイルや3,000文字超は子エージェント polish に任せる
 license: MIT
 metadata:
   version: "2.4.0-harness"

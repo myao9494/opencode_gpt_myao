@@ -1,7 +1,18 @@
 ---
 name: outlook-mail
-description: Outlook (クラシック版) のメール・予定・フォルダをスクリプトで扱う手順(読み取り、返信の下書き、予定の作成、フォルダの作成とメールの移動)。送信と削除はできない
+description: 【子 outlook 用のOutlook操作手順】クラシック版Outlookのメール・予定・フォルダをスクリプトで操作する手順。通常は子エージェント outlook に任せる
 ---
+
+## コマンド早見表
+
+| 目的 | コマンド(`run.bat` / Windows専用) |
+|---|---|
+| キャッシュ検索(基本はこれ) | `cache-search [語...] [--from 名] [--since YYYY-MM-DD\|today] [--folder all\|inbox\|sent] [--thread ID]` |
+| 複数メールの本文を読む | `cache-show <ID1> <ID2> [--no-quote]` |
+| 未読・下書き・期間外を直接取得 | `mail-list [--folder inbox\|drafts\|パス] [--unread]` / `mail-get <ID> [--no-quote]` |
+| 返信の下書き作成 | `reply-draft <ID> --body-file .handoff/返信.md [--reply-all]` |
+| フォルダ確認・作成 / 移動・取消 | `folder-list --depth 3` / `folder-create "パス"` / `mail-move <ID...> --to "パス"` / `mail-undo --last N` |
+| 予定の確認・作成 | `cal-list [--since ... --until ...]` / `cal-create --subject "名" --start "YYYY-MM-DD HH:MM" --duration-min 60` |
 
 ## 前提
 

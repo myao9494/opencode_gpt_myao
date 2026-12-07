@@ -1,6 +1,6 @@
 ---
 name: mojibake
-description: 文字化け(Windows の Shift-JIS と UTF-8 の取り違え、PDF の部首の文字、Mac の濁点)を見つけて直す手順。ファイル・文字列・ファイル名を調べ、直した写しを作る
+description: 【文字化け調査・修復】ファイル・文字列・ファイル名の文字化け(Shift-JIS/UTF-8・PDF・Mac濁点)を調べ、元を変えず直した写しを作る
 ---
 
 ## 前提
