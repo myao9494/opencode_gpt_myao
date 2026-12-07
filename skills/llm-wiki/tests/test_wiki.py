@@ -1,0 +1,263 @@
+"""wiki_cli のテスト。実行: python -m unittest discover -s skills/llm-wiki/tests -v   (リポジトリのルートから)"""
+from __future__ import annotations
+
+import datetime as dt
+import io
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SKILL_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SKILL_DIR / "scripts"))
+
+import wiki_cli as cli  # noqa: E402
+
+NOW = dt.datetime(2026, 12, 8, 10, 0, 0)
+SOURCE = "---\ncreated: 2026-11-07 09:00:00\ntags:\n---\n\n# B 橋の点検\n\n点検の周期は「5 年に 1 回」とする。\n担当は保全課。\n"
+BODY = """B 橋の点検の要点。
+
+## 要点
+
+- 周期は「5 年に 1 回」([[B橋点検]])。
+- 担当の窓口は [[山田 太郎]]。
+
+## 出典
+
+- [[B橋点検]]
+"""
+
+
+class Base(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.vault = Path(tmp.name) / "vault"
+        (self.vault / ".obsidian").mkdir(parents=True)
+        self.write("01_data/2026/11/07/B橋点検.md", SOURCE)
+        self.write("05_people/山田 太郎.md", "---\ntags:\n---\n\n# 山田 太郎\n")
+        self.write("99_knowledge/経費精算の締め日.md", "---\nai_generated: opencode\nai_reviewed: false\n---\n\n毎月 25 日。\n")
+        self.write("10_summary/B橋点検_summary.md", "# 要約\n")
+        self.write("01_data/AIのまとめ.md", "---\nai_generated: opencode\nai_reviewed: false\n---\n\nまとめ\n")
+        old = (NOW - dt.timedelta(days=30)).timestamp()
+        os.utime(self.vault / "01_data/2026/11/07/B橋点検.md", (old, old))
+
+    def write(self, relative: str, text: str) -> Path:
+        path = self.vault / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def run_cli(self, *argv: str, now: dt.datetime = NOW) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        code = cli.main(list(argv), stdout=out, stderr=err, cwd=self.vault, now=now)
+        return code, out.getvalue(), err.getvalue()
+
+    def put(self, title: str = "B橋の点検", body: str = BODY, *extra: str, kind: str = "テーマ", summary: str = "B 橋の点検の周期と窓口",
+            now: dt.datetime = NOW) -> tuple[int, str, str]:
+        self.write(".handoff/wiki/draft.md", body)
+        return self.run_cli("put", "--title", title, "--type", kind, "--summary", summary, "--body-file", ".handoff/wiki/draft.md", *extra, now=now)
+
+    def text(self, relative: str) -> str:
+        return (self.vault / relative).read_text(encoding="utf-8")
+
+
+class PutTests(Base):
+    def test_ページと目次と記録を作り_検査OK(self) -> None:
+        code, out, err = self.put()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("検査: OK", out)
+        page = self.text("20_wiki/B橋の点検.md")
+        for line in ("created: 2026-12-08 10:00:00", "updated: 2026-12-08 10:00:00", "wiki_type: テーマ", 'summary: "B 橋の点検の周期と窓口"',
+                     "ai_generated: opencode", "ai_reviewed: false"):
+            self.assertIn(line, page)
+        index = self.text("20_wiki/index.md")
+        self.assertIn("- [[B橋の点検]] — B 橋の点検の周期と窓口 (出典 1・更新 2026-12-08)", index)
+        self.assertIn("## 目的", index)
+        log = self.text("20_wiki/log.md")
+        self.assertIn("## [2026-12-08] ingest | B橋の点検", log)
+        self.assertIn("- 出典: 01_data/2026/11/07/B橋点検.md", log)
+
+    def test_dry_runは確かめるだけで書かない(self) -> None:
+        code, out, _ = self.put("B橋の点検", BODY.replace("[[山田 太郎]]", "[[無いページ]]"), "--dry-run")
+        self.assertEqual(code, 0, out)
+        self.assertIn("[試行] 作るページ", out)
+        self.assertIn("[[無いページ]]", out)
+        self.assertFalse((self.vault / "20_wiki").exists())
+        code, out, _ = self.put("B橋の点検", "要点だけ。\n", "--dry-run")
+        self.assertEqual(code, 2)
+        self.assertIn("書いていません", out)
+
+    def test_出典が無いと書かない(self) -> None:
+        code, out, _ = self.put(body="要点だけ。\n")
+        self.assertEqual(code, 2)
+        self.assertIn("「## 出典」の節がありません", out)
+        self.assertFalse((self.vault / "20_wiki/B橋の点検.md").exists())
+
+    def test_無い出典_AIのまとめ_wikiのページは出典にできない(self) -> None:
+        for source, message in (("[[無いノート]]", "Vault にありません"), ("[[B橋点検_summary]]", "未レビューの AI のまとめ"),
+                                ("[[AIのまとめ]]", "未レビューの AI のまとめ")):
+            code, out, _ = self.put(body=f"要点。\n\n## 出典\n\n- {source}\n")
+            self.assertEqual(code, 2, source)
+            self.assertIn(message, out, source)
+        self.assertEqual(self.put()[0], 0)
+        code, out, _ = self.put("別のページ", body="要点。\n\n## 出典\n\n- [[B橋の点検]]\n")
+        self.assertEqual(code, 2)
+        self.assertIn("wiki のページです", out)
+
+    def test_知識ノートと外のファイルは出典にできる(self) -> None:
+        pdf = self.write("資料/契約書.pdf", "%PDF-1.4")
+        body = f"要点。\n\n## 出典\n\n- [[経費精算の締め日]]\n- `{pdf}`\n- 資料/契約書.pdf — 同じ資料\n"
+        code, out, err = self.put("締め日", body=body)
+        self.assertEqual(code, 0, out + err)
+
+    def test_人物と知識ノートと同じ名前のページは作らない(self) -> None:
+        for title, skill in (("山田 太郎", "people"), ("経費精算の締め日", "知識ノート")):
+            code, _, err = self.put(title)
+            self.assertEqual(code, 2)
+            self.assertIn(skill, err)
+
+    def test_既存のページは_updateが無いと上書きしない(self) -> None:
+        self.put()
+        code, _, err = self.put()
+        self.assertEqual(code, 2)
+        self.assertIn("--update", err)
+        code, _, err = self.put("無いページ", BODY, "--update")
+        self.assertEqual(code, 2)
+
+    def test_updateは作成日時を保ち_前の版を残し_未レビューに戻す(self) -> None:
+        self.put()
+        page = self.vault / "20_wiki/B橋の点検.md"
+        page.write_text(page.read_text(encoding="utf-8").replace("ai_reviewed: false", "ai_reviewed: true"), encoding="utf-8")
+        later = NOW + dt.timedelta(days=1)
+        code, out, err = self.put("B橋の点検", BODY.replace("要点。", "要点 (直した)。"), "--update", now=later)
+        self.assertEqual(code, 0, out + err)
+        text = page.read_text(encoding="utf-8")
+        self.assertIn("created: 2026-12-08 10:00:00", text)
+        self.assertIn("updated: 2026-12-09 10:00:00", text)
+        self.assertIn("ai_reviewed: false", text)
+        self.assertIn("未レビュー (ai_reviewed: false) に戻しました", out)
+        self.assertTrue(list((self.vault / ".handoff/backup/wiki").glob("*_B橋の点検.md")))
+
+    def test_引用の食い違いと切れたリンクを知らせる(self) -> None:
+        body = BODY.replace("「5 年に 1 回」", "「3 年ごと」").replace("[[山田 太郎]]", "[[まだ無いページ]]")
+        code, out, _ = self.put(body=body)
+        self.assertEqual(code, 0)
+        self.assertIn("「3 年ごと」", out)
+        self.assertIn("[[まだ無いページ]]", out)
+
+    def test_大きすぎる本文と長い要約は書かない(self) -> None:
+        code, out, _ = self.put(body="あ" * 7000 + "\n\n## 出典\n\n- [[B橋点検]]\n")
+        self.assertEqual(code, 2)
+        self.assertIn("上限", out)
+        code, _, err = self.put(summary="長" * 100)
+        self.assertEqual(code, 2)
+        self.assertIn("80 文字以内", err)
+
+    def test_frontmatterの付いた本文と_目次の名前は使えない(self) -> None:
+        self.assertEqual(self.put(body="---\na: 1\n---\n" + BODY)[0], 2)
+        self.assertEqual(self.put("index")[0], 2)
+
+    def test_目次を作り直しても目的は残る(self) -> None:
+        self.assertEqual(self.run_cli("init", "--purpose", "点検の周期を間違えない")[0], 0)
+        self.put()
+        self.put("C橋の点検", BODY, summary="C 橋")
+        index = self.text("20_wiki/index.md")
+        self.assertIn("点検の周期を間違えない", index)
+        self.assertEqual(index.count("[[B橋の点検]]"), 1)
+        self.assertIn("## テーマ (2)", index)
+
+
+class ReadTests(Base):
+    def test_wikiが無いときのshow(self) -> None:
+        code, out, _ = self.run_cli("show")
+        self.assertEqual(code, 0)
+        self.assertIn("まだありません", out)
+
+    def test_showは目次と最近の記録(self) -> None:
+        self.put()
+        code, out, _ = self.run_cli("show")
+        self.assertEqual(code, 0)
+        self.assertIn("[[B橋の点検]]", out)
+        self.assertIn("ingest | B橋の点検", out)
+        self.assertNotIn("<!--", out)
+
+    def test_search(self) -> None:
+        self.put()
+        code, out, _ = self.run_cli("search", "周期")
+        self.assertIn("[[B橋の点検]]", out)
+        code, out, _ = self.run_cli("search", "無関係な語")
+        self.assertIn("当てはまるページはありません", out)
+
+    def test_draftは本文だけを書き出す(self) -> None:
+        self.put()
+        code, out, _ = self.run_cli("draft", "--title", "B橋の点検")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.text(".handoff/wiki/B橋の点検.md").strip(), BODY.strip())
+
+
+class MaintenanceTests(Base):
+    def test_lintは古い原典_切れたリンク_重複_出典の消失を見つける(self) -> None:
+        self.put()
+        self.put("B橋の点検2", BODY.replace("[[山田 太郎]]", "[[B橋の点けん]]"), summary="重複")
+        self.put("C橋", "要点 [[B橋の点検]]。\n\n## 出典\n\n- 資料/c.txt\n".replace("資料/c.txt", str(self.write("資料/c.txt", "C 橋の資料"))), summary="C")
+        newer = (NOW + dt.timedelta(days=2)).timestamp()
+        os.utime(self.vault / "01_data/2026/11/07/B橋点検.md", (newer, newer))
+        (self.vault / "資料/c.txt").unlink()
+        code, out, _ = self.run_cli("lint")
+        self.assertEqual(code, 0)
+        self.assertIn("原典がページより新しい", out)
+        self.assertIn("[[B橋の点けん]]", out)
+        self.assertIn("候補: [[B橋の点検]]", out)
+        self.assertIn("[[B橋の点検]] と [[B橋の点検2]]", out)
+        self.assertIn("がありません", out)
+        self.assertIn("孤立", out)
+
+    def test_lintは原典より大きいページを知らせる_小さいページは知らせない(self) -> None:
+        self.put()
+        _, out, _ = self.run_cli("lint")
+        self.assertNotIn("原典より大きい", out)
+        self.put("長いページ", "要点。\n\n" + "い" * 2000 + "\n\n## 出典\n\n- [[B橋点検]]\n", summary="長い")
+        _, out, _ = self.run_cli("lint")
+        self.assertIn("[[長いページ]]: 本文", out)
+
+    def test_lintは目次の食い違いを見つけ_reindexで直る(self) -> None:
+        self.put()
+        (self.vault / "20_wiki/B橋の点検.md").rename(self.vault / "20_wiki/改名.md")
+        _, out, _ = self.run_cli("lint")
+        self.assertIn("目次が古い", out)
+        code, out, _ = self.run_cli("reindex")
+        self.assertEqual(code, 0, out)
+        _, out, _ = self.run_cli("lint")
+        self.assertNotIn("目次が古い", out)
+
+    def test_retireは削除せず案内にする(self) -> None:
+        self.put()
+        self.put("B橋の点検2", BODY, summary="重複")
+        code, out, _ = self.run_cli("retire", "--title", "B橋の点検2", "--into", "B橋の点検")
+        self.assertEqual(code, 0, out)
+        self.assertTrue((self.vault / "20_wiki/B橋の点検2.md").exists())
+        self.assertIn("wiki_status: retired", self.text("20_wiki/B橋の点検2.md"))
+        self.assertIn("## 統合済み (1)", self.text("20_wiki/index.md"))
+        _, out, _ = self.run_cli("lint")
+        self.assertNotIn("重複の疑い", out)
+
+    def test_logは記録に足す(self) -> None:
+        self.put()
+        code, out, _ = self.run_cli("log", "--op", "lint", "--title", "定期の整理", "--text", "切れたリンクを 2 つ直した\n重複を 1 つ統合")
+        self.assertEqual(code, 0, out)
+        log = self.text("20_wiki/log.md")
+        self.assertTrue(log.rstrip().endswith("- 重複を 1 つ統合"))
+        self.assertIn("## [2026-12-08] lint | 定期の整理", log)
+
+    def test_initは上書きしない(self) -> None:
+        self.assertEqual(self.run_cli("init")[0], 0)
+        self.write("20_wiki/index.md", self.text("20_wiki/index.md").replace(cli.PURPOSE_PLACEHOLDER, "人が書いた目的"))
+        code, out, _ = self.run_cli("init", "--purpose", "上書き")
+        self.assertIn("もうあります", out)
+        self.assertIn("人が書いた目的", self.text("20_wiki/index.md"))
+
+
+if __name__ == "__main__":
+    unittest.main()
