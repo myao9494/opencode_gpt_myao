@@ -4,6 +4,32 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.7.1 (2026-12-09)
+
+**スキル `vault-tags`(既存のノートにタグを付ける)を、このハーネスから外した。** 利用者の依頼「vault-tags を移す。移したものは OpenCode から消す方針」。スクリプト(`check`・`suggest`・`add`)とテストは、Obsidian の Vault の `.agents/skills/tag-organizer`(Claude Code・Codex・Gemini CLI が読む)へ、Vault の決まりに合わせて移した。
+
+### 削除したもの
+
+- `skills/vault-tags/`(`SKILL.md`、`run.bat`・`run.sh`、`scripts/vault_tags_cli.py`、`tests/test_vault_tags.py`)
+
+### 置き換えたもの
+
+- 既存のノートへのタグ付けは、`vault-notes` の「既存のノートにタグを足す」(新しい節)で行う: `obsidian tags counts` で既存のタグを確かめ、`backup` → `edit` で frontmatter の `tags` だけに足す → `mark-edit`。新しいタグは提案し、了承の後に足す。
+- `templates/obsidian/AGENTS.md` の対応表(既存ノートへのタグ付け → `vault-notes`)、`README.md`(スキルの表、`run.sh` の一覧、使い方の例)。
+
+### 会社のハーネスで無くなること
+
+- タグ付けを**スクリプトで守る**仕組みが無くなる。これまでは `add` が、Vault に無いタグを書かずに止め(了承の印 `--new` が要る)、綴りの違いを既存の綴りに直し、書いた後に読み直して `検査: OK / NG` を出していた。これからは手順書(`vault-notes`)に従って、モデルが `edit` で直す。
+- `suggest`(本文・題名・リンク先・リンク元・同じフォルダのノートから、既存のタグの候補を理由つきで出す)が無くなる。既存のタグの一覧は `obsidian tags counts`(Obsidian の起動が要る)で見る。
+- 新しいノートの保存でのタグ(`vault-notes` の `new-note --tags`)、タグの調査(`obsidian-cli`)は、これまでどおり。
+
+### 会社で手で行うこと
+
+- 次のパッチで `skills/vault-tags/` が消える。パッチで消えない運び方なら、会社の `skills\vault-tags\` を手で消す。
+- 本番の Vault の `AGENTS.md` を、`templates/obsidian/AGENTS.md` から写し直す(対応表の「既存ノートへのタグ付け」が `vault-notes` に変わった)。
+- `opencode.json`: `vault-tags` 専用の許可の行は、雛形(`sample_opencode.json`)には無い(1.4.0 でも足していない)。会社で手で `*vault-tags*` の行を足していれば、消してよい(残っても害はない)。
+- 試すこと: 「このノートにタグを付けて」で、`obsidian tags counts` → `backup` → frontmatter の `tags` だけの変更 → `mark-edit` の順に動くか。了承の前に新しいタグを付けないか。
+
 ## 1.7.0 (2026-12-09)
 
 **Excalidraw の図を作る機能(スキル `excalidraw-diagram`・子 `diagram`・コマンド `/diagram`)を、このハーネスから外した。** 利用者の依頼「OpenCode のハーネスに入れた Excalidraw の図の書き方のスキルを、Obsidian vault 独自のスキルに移し、OpenCode 側からは削除する」。図の作成は Obsidian の Vault 専用の作業なので、Vault の `.agents/skills/excalidraw-diagram`(Claude Code・Codex・Gemini CLI が読む)へ、スクリプト(`excalidraw_cli.py`・`excalidraw_core.py`・`excalidraw_check.py`)・テスト・設計の文書・出典を移した。図を**読む** `diagram-reader` は残す。

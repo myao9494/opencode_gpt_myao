@@ -19,7 +19,7 @@
 | 大量調査(Office分析、10 以上のファイル、10ページ超PDF、画像4枚以上) | `researcher` |
 | ノート保存・修正・議事録 / 知識ノート | `vault-notes` |
 | LLM wiki(資料の取り込み・整理、`/wiki`) | `llm-wiki` |
-| 既存ノートへのタグ付け | `vault-tags` |
+| 既存ノートへのタグ付け | `vault-notes`(「既存のノートにタグを足す」) |
 | ノートを開く・移動・改名(リンク自動更新)・リンク/タグ調査・プラグイン実行 | `obsidian-cli` |
 | Office・PDF・メール(`.msg` `.eml`)・RTF・ノート埋め込みを読む | `doc-convert` |
 | 図の読み取り(Excalidraw・draw.io) | `diagram-reader` |
