@@ -1,3 +1,4 @@
 pywin32>=306
 pypdf>=5
 playwright==1.64.1  # browser-session の Playwright (任意。ブラウザは会社の Edge を使うので、playwright install は要らない)
+requests-negotiate-sspi>=0.5.2  # redmine の Windows 認証 (NTLM)。社内の Redmine が Windows 認証のときに使う (無くても API キーだけで動く)

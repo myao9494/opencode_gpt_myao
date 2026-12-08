@@ -15,7 +15,9 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.parse
+import urllib.request
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -82,6 +84,7 @@ class FakeRedmine:
         self.drop_on_create = False  # 作ったと答えるが、読み直すと無い (検査の試験)
         self.hours_override = None  # 記録した時間を、別の値で返す (検査の試験)
         self.search_enabled = True
+        self.windows_auth = False  # True なら、Windows 認証 (Authorization: Negotiate) が無い通信に 401 (NTLM) を返す
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self.handler())
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
@@ -117,6 +120,13 @@ class FakeRedmine:
                 if self.headers.get("Content-Type") == "application/json" and raw:
                     body = json.loads(raw.decode("utf-8"))
                 fake.requests.append((method, parsed.path, query, body))
+                if fake.windows_auth and not (self.headers.get("Authorization") or "").startswith("Negotiate "):
+                    self.send_response(401)
+                    self.send_header("WWW-Authenticate", "Negotiate")
+                    self.send_header("WWW-Authenticate", "NTLM")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return None
                 if self.headers.get("X-Redmine-API-Key") != KEY:
                     return self.send(401)
                 status, payload, data = fake.route(method, urllib.parse.unquote(parsed.path), query, body)
@@ -597,6 +607,133 @@ class JournalTextTests(unittest.TestCase):
     def test_子チケットの追加と外しは_番号で書く(self) -> None:
         self.assertEqual(cli.journal_detail({"property": "attr", "name": "child_id", "old_value": None, "new_value": "2"}, {}, {}), "子 #2 を追加")
         self.assertEqual(cli.journal_detail({"property": "attr", "name": "child_id", "old_value": "3", "new_value": None}, {}, {}), "子 #3 を外す")
+
+
+class FakeNegotiateAuth:
+    """HttpNegotiateAuth の代わり (印だけ。FakeSession が Authorization: Negotiate を付ける)。"""
+
+
+class FakeResponse:
+    def __init__(self, status: int, body: bytes, headers: dict[str, str]) -> None:
+        self.status_code = status
+        self.content = body
+        self.headers = headers
+        self.raw = self
+
+    def read(self, size: int = -1, decode_content: bool = False) -> bytes:
+        return self.content if size < 0 else self.content[:size]
+
+    def __enter__(self) -> "FakeResponse":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        pass
+
+
+class FakeSession:
+    """requests.Session の代わり。Windows 認証の印 (Authorization: Negotiate) を付け、urllib で偽の Redmine に送る。"""
+
+    def __init__(self) -> None:
+        self.auth: object = None
+        self.verify: object = True
+        self.trust_env = True
+        self.calls: list[dict] = []
+
+    def request(self, method: str, url: str, *, headers: dict | None = None, data: bytes | None = None, timeout: float | None = None, stream: bool = False) -> FakeResponse:
+        self.calls.append({"method": method, "url": url, "headers": dict(headers or {}), "stream": stream})
+        sent = dict(headers or {})
+        if isinstance(self.auth, FakeNegotiateAuth):
+            sent["Authorization"] = "Negotiate dGVzdA=="
+        req = urllib.request.Request(url, data=data, method=method, headers=sent)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open(req, timeout=timeout) as resp:
+                return FakeResponse(resp.status, resp.read(), dict(resp.headers.items()))
+        except urllib.error.HTTPError as exc:
+            with exc:
+                return FakeResponse(exc.code, exc.read(), {k: ", ".join(exc.headers.get_all(k) or []) for k in exc.headers.keys()})
+        except urllib.error.URLError as exc:
+            raise ConnectionError(str(exc.reason)) from exc
+
+
+class WindowsAuthTests(RedmineTestCase):
+    """社内の Redmine の Windows 認証 (NTLM)。requests-negotiate-sspi があれば、API キーといっしょに送る。"""
+
+    def use_sspi(self) -> FakeSession:
+        session = FakeSession()
+        for patch in (mock.patch.object(core, "negotiate_auth_factory", FakeNegotiateAuth), mock.patch.object(core, "new_session", lambda: session)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return session
+
+    def test_パッケージが無ければ今まで通り(self) -> None:
+        with mock.patch.object(core, "negotiate_auth_factory", None):
+            code, out, _ = self.run_cli("check")
+        self.assertEqual(code, 0)
+        self.assertIn("Windows 認証: 送らない", out)
+
+    def test_NTLMを求められたのにパッケージが無ければ入れ方を出す(self) -> None:
+        self.fake.windows_auth = True
+        with mock.patch.object(core, "negotiate_auth_factory", None):
+            code, _, err = self.run_cli("check")
+        self.assertEqual(code, 2)
+        self.assertIn("requests-negotiate-sspi が入っていません", err)
+        self.assertNotIn("API キーが違うか", err)
+
+    def test_Windows認証とAPIキーをいっしょに送る_読む書く添付(self) -> None:
+        session = self.use_sspi()
+        self.fake.windows_auth = True
+        code, out, _ = self.run_cli("check")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Windows 認証: 送る", out)
+        self.assertEqual(session.calls[0]["headers"]["X-Redmine-API-Key"], KEY)
+        self.assertIsInstance(session.auth, FakeNegotiateAuth)
+        self.assertIs(session.verify, True)
+        code, out, _ = self.run_cli("note", "1234", "--text", "確認しました", "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.fake.writes()[-1][3], {"issue": {"notes": "確認しました"}})
+        code, out, _ = self.run_cli("download", "55")
+        self.assertEqual(code, 0, out)
+        self.assertEqual((self.tmp / ".handoff/redmine/55_図面.pdf").read_bytes(), b"PDFDATA")
+        self.assertTrue(session.calls[-1]["stream"])
+
+    def test_キーの誤りはWindows認証でも401の説明(self) -> None:
+        self.use_sspi()
+        self.fake.windows_auth = True
+        with mock.patch.dict(os.environ, {"REDMINE_API_KEY": "wrong"}):
+            code, _, err = self.run_cli("check")
+        self.assertEqual(code, 2)
+        self.assertIn("API キーが違うか", err)
+
+    def test_証明書とプロキシの設定はrequestsにも効く(self) -> None:
+        session = self.use_sspi()
+        self.config.write_text(json.dumps({"url": self.fake.base, "verify_ssl": False, "use_system_proxy": False}), encoding="utf-8")
+        code, out, err = self.run_cli("check")
+        self.assertEqual(code, 0, out)
+        self.assertIs(session.verify, False)
+        self.assertIs(session.trust_env, False)
+        self.assertIn("証明書を確かめずに接続しています", err)
+        pem = self.tmp / "company.pem"
+        pem.write_text("dummy", encoding="utf-8")
+        self.config.write_text(json.dumps({"url": self.fake.base, "ca_file": str(pem)}), encoding="utf-8")
+        self.run_cli("check")
+        self.assertEqual(session.verify, str(pem))
+
+    def test_windows_authをfalseにすると送らない(self) -> None:
+        session = self.use_sspi()
+        self.fake.windows_auth = True
+        self.config.write_text(json.dumps({"url": self.fake.base, "use_system_proxy": False, "windows_auth": False}), encoding="utf-8")
+        code, _, err = self.run_cli("check")
+        self.assertEqual(code, 2)
+        self.assertIn("windows_auth が false", err)
+        self.assertFalse(session.calls)
+
+    def test_つながらなければ終了コード3(self) -> None:
+        self.use_sspi()
+        self.config.write_text(json.dumps({"url": "http://127.0.0.1:9", "use_system_proxy": False, "timeout_sec": 2}), encoding="utf-8")
+        code, _, err = self.run_cli("check")
+        self.assertEqual(code, 3)
+        self.assertIn("接続できません", err)
 
 
 if __name__ == "__main__":

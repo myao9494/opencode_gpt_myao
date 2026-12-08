@@ -7,6 +7,7 @@
   "ca_file": "",
   "verify_ssl": true,
   "use_system_proxy": true,
+  "windows_auth": true,
   "download_dir": ".handoff/redmine",
   "max_download_mb": 50
 }

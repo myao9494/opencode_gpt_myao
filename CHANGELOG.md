@@ -4,6 +4,23 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.6.1 (2026-12-08)
+
+**`redmine` が、Windows 認証(NTLM)で守られた社内の Redmine に通るようにした。** 社内の Redmine は Windows 認証で守られていて、API キーだけで呼ぶと 401(`WWW-Authenticate: NTLM`)になる(ブラウザーはログイン済みの Cookie があるので通る)。利用者が会社で、`requests-negotiate-sspi` の `HttpNegotiateAuth()`(引数なしで、いまログインしている Windows のアカウント)をいっしょに送れば通ることを確かめた。
+
+### 変えたもの
+
+- `skills/redmine/scripts/redmine_core.py`: `requests-negotiate-sspi` を import できれば、`HttpNegotiateAuth()` を API キーといっしょに送る(通信は requests。`verify_ssl`・`ca_file`・`use_system_proxy` は今までと同じ意味で効く。`verify_ssl: false` のときは警告 `InsecureRequestWarning` を出さない)。import できない Mac や `.venv` の無い Python では、今まで通り標準ライブラリの urllib で API キーだけを送る。Windows 認証を求めない Redmine には何もしない。
+- 設定に `windows_auth`(既定 true。false で送らない)。`check` に「Windows 認証: 送る / 送らない」を出す。
+- Windows 認証を求められたのにパッケージが無いとき・認証に失敗したときは、API キーの誤りとは別の理由を出す。
+- `requirements.in` に `requests-negotiate-sspi` を足し、`requirements.lock` を書き出し直した(足したのは requests とその依存・pypiwin32 だけ。ほかの版は変えていない)。
+- テスト: 偽の Redmine に「Windows 認証が無ければ 401(NTLM)」を足し、読む・注記・添付の保存・設定の効き方・エラーの説明を確かめる(`WindowsAuthTests`)。
+
+### 会社で手で行うこと
+
+- `.venv\Scripts\python -m pip install --require-hashes -r requirements.lock` をもう一度(`requests-negotiate-sspi` が入る)。
+- `skills\redmine\run.bat check` で「接続OK」と「Windows 認証: 送る」が出るか確かめる([docs/company-checklist.md](docs/company-checklist.md) の 23)。社内の証明書でつながらなければ、`config.local.json` に `ca_file`(だめなら `"verify_ssl": false`)。
+
 ## 1.6.0 (2026-12-08)
 
 **LLM wiki を入れ、記憶の層(毎回読む・wiki・メモ・原典)を分け直した。** 利用者の依頼「動画を参考に LLM wiki を実装したい。ほかの記憶のスキルと重ならないように整備を」。動画の元記事(Anthropic「The components of agent memory」)と Karpathy の LLM Wiki を読んで設計した。詳しくは [docs/wiki.md](docs/wiki.md)。

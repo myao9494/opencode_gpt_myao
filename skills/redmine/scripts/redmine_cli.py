@@ -127,6 +127,7 @@ def cmd_check(client: core.Client, config: core.Config, o: Output) -> None:
     o(f"ログイン: {me.get('lastname', '')} {me.get('firstname', '')} ({me.get('login', '?')}, ID {me.get('id')})".replace("  ", " "))
     o(f"書式: {config.text_formatting or '未設定 (見出し・表を使わず、普通の文と箇条書きで書く)'}")
     o(f"既定のプロジェクト: {config.default_project or '未設定'}")
+    o(f"Windows 認証: {'送る (この Windows のアカウント)' if client.windows_auth else '送らない (API キーだけ)'}")
 
 
 def closed_ids(client: core.Client) -> set[int]:

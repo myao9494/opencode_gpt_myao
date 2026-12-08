@@ -1,4 +1,4 @@
-"""Redmine の REST API を呼ぶ共通の部品 (標準ライブラリだけ)。
+"""Redmine の REST API を呼ぶ共通の部品 (ふだんは標準ライブラリだけ。Windows 認証のときだけ requests)。
 
 設定: スキルのフォルダの config.local.json (ひな形は config.sample.json)。
   url               Redmine の URL (例: https://redmine.example.co.jp)。環境変数 REDMINE_URL があれば、そちらが勝つ
@@ -9,6 +9,7 @@
   ca_file           社内の証明書 (PEM) のパス。空なら OS の証明書を使う
   verify_ssl        false で証明書を確かめない (社内の検証環境だけ。警告を出す)
   use_system_proxy  false で OS・環境変数のプロキシを使わない (社内のサーバーに直接つなぐ)
+  windows_auth      false で Windows 認証 (NTLM) を送らない (既定 true。requests-negotiate-sspi があるときだけ送る)
   download_dir      添付を保存するフォルダ (既定 .handoff/redmine。作業フォルダから)
   max_download_mb   添付の大きさの上限 (既定 50)
 
@@ -16,6 +17,14 @@
   - 呼ぶ先は、設定の url のサーバーだけ (添付の URL も、同じサーバーのものだけ)
   - 削除・プロジェクトや利用者の管理の API は、コードに書かない
   - API キーは、ヘッダー (X-Redmine-API-Key) で送り、表示・保存しない
+
+Windows 認証 (NTLM):
+  社内の Redmine が Windows 認証で守られていると、API キーだけでは 401 (WWW-Authenticate: NTLM) になる。
+  requests-negotiate-sspi (Windows 専用。ハーネスの .venv に requirements.lock で入る) を import できれば、
+  HttpNegotiateAuth() (引数なしで、いまログインしている Windows のアカウント) を API キーといっしょに送る
+  (通信は requests。verify_ssl・ca_file・use_system_proxy は urllib のときと同じ意味)。
+  import できない Mac や .venv の無い Python では、今まで通り urllib で API キーだけを送る。
+  HttpNegotiateAuth は、Redmine が 401 で Windows 認証を求めたときだけ働く。
 """
 from __future__ import annotations
 
@@ -28,6 +37,21 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+try:  # Windows 専用 (pywin32 が要る)。入っていなければ Windows 認証は使わない
+    from requests_negotiate_sspi import HttpNegotiateAuth as _HttpNegotiateAuth
+except ImportError:  # Mac・Linux、または .venv の無い Python
+    _HttpNegotiateAuth = None
+
+# Windows 認証 (HttpNegotiateAuth) を作る関数。import できなければ None (テストで差し替える)
+negotiate_auth_factory: Any = _HttpNegotiateAuth
+
+def new_session() -> Any:
+    """requests の Session を作る (Windows 認証のときだけ呼ぶ。テストで差し替える)。"""
+    import requests  # requests-negotiate-sspi が入っていれば、いっしょに入っている
+
+    return requests.Session()
+
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_KEY_ENV = "REDMINE_API_KEY"
@@ -53,6 +77,7 @@ class Config:
     ca_file: str = ""
     verify_ssl: bool = True
     use_system_proxy: bool = True
+    windows_auth: bool = True
     download_dir: str = ".handoff/redmine"
     max_download_mb: float = 50.0
     source: str = ""
@@ -78,6 +103,7 @@ def load_config(path: Path | None = None) -> Config:
     config.ca_file = str(data.get("ca_file") or "")
     config.verify_ssl = data.get("verify_ssl", True) is not False
     config.use_system_proxy = data.get("use_system_proxy", True) is not False
+    config.windows_auth = data.get("windows_auth", True) is not False
     config.download_dir = str(data.get("download_dir") or ".handoff/redmine")
     config.max_download_mb = float(data.get("max_download_mb") or 50)
     if not config.url:
@@ -105,6 +131,9 @@ class Client:
         self._cache: dict[str, Any] = {}
         self.user_names: dict[int, str] = {}  # 名前から引いた担当者 (送る内容の表示に使う)
         self.field_names: dict[int, str] = {}  # 名前から引いたカスタムフィールド
+        self._session: Any = None  # Windows 認証のときの requests.Session (それ以外は urllib)
+        if config.windows_auth and negotiate_auth_factory is not None:
+            self._session = self._negotiate_session()
         handlers: list[Any] = []
         if not config.use_system_proxy:
             handlers.append(urllib.request.ProxyHandler({}))
@@ -118,6 +147,32 @@ class Client:
                     raise RedmineError(f"ca_file を読めません: {config.ca_file}: {exc}") from exc
             handlers.append(urllib.request.HTTPSHandler(context=ctx))
         self._opener = urllib.request.build_opener(*handlers)
+
+    def _negotiate_session(self) -> Any:
+        """Windows 認証 (HttpNegotiateAuth) をいっしょに送る requests の Session。"""
+        config = self.config
+        session = new_session()
+        session.auth = negotiate_auth_factory()
+        if not config.verify_ssl:
+            session.verify = False
+            try:  # 警告 (InsecureRequestWarning) は出さない。証明書を確かめないことは config.warnings で知らせる
+                import urllib3
+
+                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+            except ImportError:
+                pass
+        elif config.ca_file:
+            if not Path(config.ca_file).is_file():
+                raise RedmineError(f"ca_file を読めません: {config.ca_file}")
+            session.verify = config.ca_file
+        if not config.use_system_proxy:
+            session.trust_env = False  # 環境変数・OS のプロキシを使わない
+        return session
+
+    @property
+    def windows_auth(self) -> bool:
+        """Windows 認証 (NTLM) をいっしょに送っているか。"""
+        return self._session is not None
 
     # --- 通信 -----------------------------------------------------------------
 
@@ -133,6 +188,9 @@ class Client:
             headers["Accept"] = "application/json"
         if content_type:
             headers["Content-Type"] = content_type
+        if self._session is not None:
+            resp = self._negotiate_request(method, url, path, headers=headers, data=body)
+            return resp.status_code, resp.content, {k.lower(): v for k, v in resp.headers.items()}
         req = urllib.request.Request(url, data=body, method=method, headers=headers)
         try:
             with self._opener.open(req, timeout=self.config.timeout) as resp:
@@ -146,6 +204,19 @@ class Client:
             if isinstance(reason, ssl.SSLError):
                 raise Unreachable(f"証明書の確認に失敗しました ({reason})。社内の証明書なら、設定の ca_file に PEM のパスを書いてもらってください") from exc
             raise Unreachable(f"Redmine ({self.config.url}) に接続できません: {reason}。URL・ネットワーク・プロキシ (use_system_proxy) を確認してもらってください") from exc
+
+    def _negotiate_request(self, method: str, url: str, path: str, **kwargs: Any) -> Any:
+        """requests (Windows 認証) で送る。400 以上は urllib のときと同じ説明の RedmineError にする。"""
+        try:
+            resp = self._session.request(method, url, timeout=self.config.timeout, **kwargs)
+        except OSError as exc:  # requests.RequestException は OSError の仲間
+            if any(cls.__name__ == "SSLError" for cls in type(exc).__mro__):
+                raise Unreachable(f"証明書の確認に失敗しました ({exc})。社内の証明書なら、設定の ca_file に PEM のパスを書いてもらってください") from exc
+            raise Unreachable(f"Redmine ({self.config.url}) に接続できません: {exc}。URL・ネットワーク・プロキシ (use_system_proxy) を確認してもらってください") from exc
+        if resp.status_code >= 400:
+            with resp:
+                raise error_for_status(resp.status_code, resp.content, method, path, resp.headers.get("WWW-Authenticate", ""), windows_auth=True)
+        return resp
 
     def get(self, path: str, query: Any = None) -> Any:
         _, raw, _ = self._send("GET", path, query=query)
@@ -164,6 +235,13 @@ class Client:
 
     def download(self, path: str, limit_bytes: int) -> bytes:
         url = self.url_for(path)
+        if self._session is not None:
+            resp = self._negotiate_request("GET", url, path, headers={"X-Redmine-API-Key": self._key, "User-Agent": "harness-redmine-skill"}, stream=True)
+            with resp:
+                data = resp.raw.read(limit_bytes + 1, decode_content=True)
+            if len(data) > limit_bytes:
+                raise RedmineError(f"添付が大きすぎます (上限 {limit_bytes // 1_000_000} MB。設定の max_download_mb)")
+            return data
         req = urllib.request.Request(url, headers={"X-Redmine-API-Key": self._key, "User-Agent": "harness-redmine-skill"})
         try:
             with self._opener.open(req, timeout=self.config.timeout) as resp:
@@ -315,14 +393,40 @@ def parse_json(raw: bytes, path: str) -> Any:
 
 
 def http_error(exc: urllib.error.HTTPError, method: str, path: str) -> RedmineError:
-    detail = ""
     try:
         with exc:
-            payload = json.loads(exc.read().decode("utf-8", "replace") or "{}")
+            raw = exc.read()
+    except OSError:
+        raw = b""
+    challenge = ", ".join(exc.headers.get_all("WWW-Authenticate") or []) if exc.headers else ""
+    return error_for_status(exc.code, raw, method, path, challenge, windows_auth=False)
+
+
+def asks_windows_auth(challenge: str) -> bool:
+    """401 の WWW-Authenticate が Windows 認証 (NTLM / Negotiate) を求めているか。"""
+    text = challenge.lower()
+    return "ntlm" in text or "negotiate" in text
+
+
+def error_for_status(code: int, raw: bytes, method: str, path: str, challenge: str = "", *, windows_auth: bool) -> RedmineError:
+    """HTTP のエラーを、利用者に見せる説明にする (urllib・requests 共通)。"""
+    where = f"(HTTP {code}, {method} {path.split('?')[0]})"
+    if code == 401 and asks_windows_auth(challenge):
+        if windows_auth:
+            return RedmineError(f"Windows 認証に失敗しました {where}。この Windows のアカウントで、ブラウザーから Redmine を開けるか確かめてもらってください")
+        if negotiate_auth_factory is None:
+            return RedmineError(
+                f"Redmine が Windows 認証 (NTLM) を求めています {where}。requests-negotiate-sspi が入っていません。"
+                "ハーネスの .venv に requirements.lock を入れ直してもらってください (docs/company-checklist.md の 23)"
+            )
+        return RedmineError(f"Redmine が Windows 認証 (NTLM) を求めています {where}。設定の windows_auth が false です")
+    detail = ""
+    try:
+        payload = json.loads(raw.decode("utf-8", "replace") or "{}")
         errors = payload.get("errors") if isinstance(payload, dict) else None
         if errors:
             detail = "; ".join(str(e) for e in errors)
-    except (ValueError, OSError):
+    except ValueError:
         pass
     hints = {
         401: "API キーが違うか、Redmine の REST API が無効です",
@@ -332,5 +436,5 @@ def http_error(exc: urllib.error.HTTPError, method: str, path: str) -> RedmineEr
         412: "ほかの人が先に変更しました。読み直してからやり直してください",
         422: "入力が受け付けられませんでした",
     }
-    text = hints.get(exc.code, "Redmine がエラーを返しました")
-    return RedmineError(f"{text} (HTTP {exc.code}, {method} {path.split('?')[0]}){': ' + detail if detail else ''}")
+    text = hints.get(code, "Redmine がエラーを返しました")
+    return RedmineError(f"{text} {where}{': ' + detail if detail else ''}")

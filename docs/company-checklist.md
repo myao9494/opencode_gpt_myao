@@ -339,11 +339,11 @@ MCP はやめた(0.30.0)。`browser` は、スキル `browser-session` の `run.
 
 ## 23. Redmine(`redmine`)
 
-先に `skills\redmine\config.local.json`(`url`、`text_formatting`)と、環境変数 `REDMINE_API_KEY` を設定する。**書き込みは、テスト用のプロジェクトかチケットで確かめ、終わったら人が画面で片付ける。**
+先に `skills\redmine\config.local.json`(`url`、`text_formatting`)と、環境変数 `REDMINE_API_KEY` を設定する。社内の Redmine が Windows 認証(NTLM)なら、`.venv` に `requirements.lock` が入っていること(`requests-negotiate-sspi` を使う。1.6.1 から)。**書き込みは、テスト用のプロジェクトかチケットで確かめ、終わったら人が画面で片付ける。**
 
 | 確認 | 期待する結果 | だめなとき |
 |---|---|---|
-| [ ] `skills\redmine\run.bat check` | 「接続OK」と自分の名前 | 証明書なら `ca_file`、つながらないなら `use_system_proxy`、401 なら キーか REST API の設定 |
+| [ ] `skills\redmine\run.bat check` | 「接続OK」と自分の名前、「Windows 認証: 送る」 | 証明書なら `ca_file`(だめなら `verify_ssl: false`)、つながらないなら `use_system_proxy`、401 なら キーか REST API の設定。「requests-negotiate-sspi が入っていません」なら `requirements.lock` を入れ直す。「Windows 認証に失敗しました」なら、ブラウザーで Redmine を開けるか |
 | [ ] 「自分の未完了のチケットは?」 | `issues --mine` が確認なしで動き、`#番号 件名` と期日で答える | 0 件なのに画面にはあるなら、絞り込みの書き方(`f[]`)が効いていない。報告する |
 | [ ] 「#番号 の経緯をまとめて」 | `issue` で読み、履歴(状態の変化と注記)から答える。URL を添える | - |
 | [ ] 「〇〇プロジェクトで、件名に△△のチケット」(名前で頼む) | プロジェクト・担当者の名前が ID に直る。複数なら候補が出て、選び直す | - |
