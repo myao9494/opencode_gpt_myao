@@ -29,6 +29,30 @@ description: 【Python実装・環境】Pythonコードの作成・修正・レ�
 - **数値:** 浮動小数点の比較は `math.isclose`(テストは `pytest.approx`)。お金や桁を厳密に扱う値は `decimal.Decimal`。換算の係数は、名前を付けた定数にして出典を書く。
 - **コマンドライン:** `argparse` と `if __name__ == "__main__":`。パッケージの中は `python -m パッケージ.モジュール` で実行する。
 - **秘密:** パスワード・API キーをコードやテストに書かない。`.env` を Git に入れない。
+- **HTTP で通信するなら、下の「社内への HTTP 通信」に必ず従う**(社内のサーバーは Windows 認証で守られていることが多い)。
+
+## 社内への HTTP 通信(Windows 認証)
+
+会社の Web サーバー・API(Redmine など)は、Windows 認証(NTLM / Kerberos)で守られていることが多い。API キーだけで呼ぶと 401(`WWW-Authenticate: NTLM` / `Negotiate`)になる(ブラウザーはログイン済みなので通る)。`requests` などで HTTP を使うコードは、**はじめから次の形で組む**。手本はスキル `redmine` の `scripts/redmine_core.py`(会社で確かめた形)。
+
+1. **共通部品を使う。** このスキルの `references/windows_http.py` をプロジェクトにコピーし(ハーネスから import しない。場所が PC ごとに違う)、`open_session(...)` の `request()` で送る。自分で `requests.get()` を直接呼ばない。
+   ```python
+   from windows_http import WindowsAuthError, open_session
+
+   with open_session(verify_ssl=設定.verify_ssl, ca_file=設定.ca_file, use_system_proxy=設定.use_system_proxy) as http:
+       resp = http.request("GET", url, headers={"Accept": "application/json"})
+   ```
+2. **Windows 認証は Windows だけ。** `requests-negotiate-sspi` の `HttpNegotiateAuth()`(引数なし。いまログインしている Windows のアカウント)を付ける。読み込めない Mac では付けない。**読み込めない理由は黙らず出す**(Windows で pywin32 の DLL が読めないなど。`except ImportError` だけでなく `Exception` で受け、理由をログと 401 の説明に出す)。黙って付けずに送ると、原因の分からない 401 になる。
+3. **証明書(`verify`)は要求ごとに渡す。** 既定は確かめる。社内の証明書は、`ca_file`(PEM のパス)か、Windows の証明書ストア(共通部品が certifi に足して使う。requests は certifi しか見ないため)。確かめない(`verify=False`)のは設定で明示したときだけで、そのことを利用者に知らせる。Session に付けるだけだと、環境変数 `REQUESTS_CA_BUNDLE` に上書きされる。
+4. **プロキシ**は requests の既定(環境変数と Windows のプロキシ設定)。設定で使わないこともできるようにする(`use_system_proxy`)。
+5. **設定**に `verify_ssl`・`ca_file`・`use_system_proxy`・`windows_auth`(既定 true)を持たせ、URL・キーとともに外から渡す(決め打ちしない)。キーは環境変数から読む。
+6. **パッケージ**は `requirements` に書く(下の「パッケージを追加する」の、ユーザーが名前を指定したものに当たる):
+   ```
+   requests==2.34.2
+   requests-negotiate-sspi==0.5.2 ; sys_platform == "win32"
+   ```
+   ハーネスのスキルのスクリプトは標準ライブラリだけで動く形にする。HTTP を使うなら、`redmine` と同じく「`requests-negotiate-sspi` を読み込めれば requests + Windows 認証、無ければ urllib」で組み、ハーネスの `requirements.in` に足して `requirements.lock` を書き出し直す。
+7. **テスト**は偽のセッションで(本物のサーバーに触れない): Windows 認証を付けること、`verify` を要求ごとに渡すこと、401(NTLM)で理由付きのエラーになること。Windows 認証そのものは Mac で確かめられないので、報告に「Windows の実機で未確認」と書く。
 
 ## テスト
 

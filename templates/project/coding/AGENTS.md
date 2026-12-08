@@ -38,6 +38,7 @@
 ## 環境・Git・Windows の注意
 
 - **Python**: プロジェクト直下の `.venv/` を使う(`.venv\Scripts\python` / `.venv/bin/python`)。標準ライブラリ優先。追加時はバージョン固定で `requirements` に記録。
+- **HTTP 通信**: 社内のサーバーは Windows 認証(NTLM / Kerberos)が前提。`requests` などで通信するコードは、スキル `python-coding` の「社内への HTTP 通信」(共通部品 `windows_http.py`)の形で組む。
 - **Node.js**: `npm install` 等は禁止。構文チェックは `node --check`、テストは `node --test` または既存コマンド。
 - **Git**: 管理対象はソース・入力データ・`docs/`・`requirements`・基準結果。`.venv/`・`.handoff/`・大きな一時結果(【拡張子】)は `.gitignore` へ。大きなバイナリモデル追加前は確認。
 - **Windows**: `.bat` には日本語を書かない(ASCII だけ)。パスは大文字と小文字を区別しない前提で書く。Windows でしか動かない処理は Mac で確かめられないので、報告に「未確認」と書く。

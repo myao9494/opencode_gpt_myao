@@ -41,6 +41,7 @@ description: AI_work に自動化(スキル + Python)を作る・直す・一覧
    - `python`・`outlook`: Python を書く前に、スキル `python-coding` を読み込む。`build_plan`(何をするかを返すだけで、何も変えない)のテストを先に書き、実装する。日付は `date.today()` で取り、引数で渡す(テストで固定できるように)。テストは AI_work で `python -m unittest discover -s .opencode\skills\<名前>\tests`。
    - `browser`: スキル `browser-session` を読み込み、その手順で、`.handoff/browser/` に段階ごとのスクリプトを書いて試す(`start` → `open` → `snapshot` → 段階を `run`)。通しで動いたら `scripts/flow.py` にまとめる。**flow.py は、送信の直前まで進めて、何を送るかを print して終わる形にする**(送信のボタンは、承認の後に `--allow-submit` で押す)。
    - 取り消せない操作(送信、申請、予定の作成)を、自分のスクリプトで直接行わない(Outlook の COM、`requests` の POST、`sync_playwright()`)。ハーネスのスキルの道具を通す。
+   - 社内の Web・API から読むときは、`python-coding` の「社内への HTTP 通信」に従う(Windows 認証を付ける。共通部品 `windows_http.py` を使う)。
    - 設定が要るなら、`config.sample.json` に項目を足し、人に `config.local.json` を作ってもらう。パスワードは項目にしない。
 5. **`SKILL.md` の【 】を埋める。** `description` は「いつ使うか」が分かる 1 文にする(モデルは、これを見て自動化を選ぶ)。入力の表の「無いとき」を必ず埋める(ランチャーから 1 回で動かすため)。
 6. **通しで確かめる。** 実行できるものは、そのまま 1 回動かす(browser は送信の直前まで)。結果を `SKILL.md` の「確かめたこと」に書く。確かめられなかったことは「未確認」と書く。

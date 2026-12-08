@@ -4,6 +4,26 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.6.3 (2026-12-08)
+
+**Python で HTTP 通信を組むときは、はじめから Windows 認証(NTLM / Kerberos)を意識して組む、と明記した。** 利用者の依頼「requests などで HTTP 通信をするなら、必ず Windows 認証を意識して組むことをハーネスに明記して」。社内のサーバーは Windows 認証で守られていることが多く、API キーだけだと 401 になる(1.6.1 の Redmine と同じ)。
+
+### 足したもの
+
+- `skills/python-coding/references/windows_http.py`: 共通部品。`open_session()` が、Windows で読み込めれば `HttpNegotiateAuth()` を付け、読み込めない理由は黙らずログと 401 の説明に出し、`verify`(`ca_file` / Windows の証明書ストアを certifi に足した束 / 確かめない)と timeout を要求ごとに渡し、プロキシの使う・使わないを切り替える。プロジェクトにコピーして使う(ハーネスから import しない)。`redmine` の形を切り出したもの。
+- `skills/python-coding/tests/test_windows_http.py`: 偽のセッションでのテスト(Windows 認証を付ける、`REQUESTS_CA_BUNDLE` があっても確かめない設定が効く、`ca_file`、401 の説明、証明書ストアの束)。Mac で、偽の Windows 認証(NTLM の 3 往復を求める中継)を通して、POST・PUT・DELETE の本文が送り直されることも確かめた(Python 3.10 と 3.14)。
+
+### 変えたもの
+
+- `skills/python-coding/SKILL.md`: 「社内への HTTP 通信(Windows 認証)」の節(共通部品の使い方、Windows だけで有効・理由を出す、`verify`・`ca_file`・証明書ストア・プロキシ、設定に持たせる項目、`requirements` の書き方、ハーネスのスクリプトは urllib に戻る形、テストの観点)。「書き方」から、この節へ必ず従うよう 1 行。
+- `skills/skill-creator/SKILL.md`: スクリプトで HTTP を使うなら、この節に従う(手本は `redmine`)。
+- `templates/project/coding/AGENTS.md`・AI_work の `automation-builder`: 同じことを 1 行。
+- 共通の `AGENTS.md` と説明文(description)は変えていない(上限の近く。Python を書く前には、必ず `python-coding` が読まれる)。
+
+### 会社で手で行うこと
+
+- なし。新しく HTTP を使うプロジェクトでは、`requirements` に `requests-negotiate-sspi==0.5.2 ; sys_platform == "win32"` を足してから入れる(手順は `python-coding`)。
+
 ## 1.6.2 (2026-12-08)
 
 **`redmine` の Windows 認証を、会社の Windows で一度で動くように見直した。** Windows で動かすつもりで読み直し、Mac で偽の Windows 認証(NTLM の 3 往復を求める中継)を通して確かめた。
