@@ -65,6 +65,7 @@
 | [ ] `python -m venv .venv` | `.venv` ができる | 作れない事情は、報告する |
 | [ ] `.venv\Scripts\python -m pip install --require-hashes -r requirements.lock` | 成功する | PyPI に届かない、ハッシュが合わない([operations.md](operations.md) の pip の扱い) |
 | [ ] `.venv\Scripts\python -c "import win32com.client"` | エラーなし | pywin32 を入れ直す |
+| [ ] `.venv\Scripts\python -c "from requests_negotiate_sspi import HttpNegotiateAuth; HttpNegotiateAuth()"` | エラーなし(社内の Redmine の Windows 認証に使う。1.6.1 から) | `requirements.lock` を入れ直す。エラーの内容(DLL など)は `skills\redmine\run.bat check` にも出る |
 | [ ] `.venv\Scripts\python -c "import pypdf"` | エラーなし(PDF の変換に使う) | `requirements.lock` を入れ直す。無くても PDF 以外は動く |
 
 ## 5. スキルとコマンド
@@ -343,7 +344,7 @@ MCP はやめた(0.30.0)。`browser` は、スキル `browser-session` の `run.
 
 | 確認 | 期待する結果 | だめなとき |
 |---|---|---|
-| [ ] `skills\redmine\run.bat check` | 「接続OK」と自分の名前、「Windows 認証: 送る」 | 証明書なら `ca_file`(だめなら `verify_ssl: false`)、つながらないなら `use_system_proxy`、401 なら キーか REST API の設定。「requests-negotiate-sspi が入っていません」なら `requirements.lock` を入れ直す。「Windows 認証に失敗しました」なら、ブラウザーで Redmine を開けるか |
+| [ ] `skills\redmine\run.bat check` | 「接続OK」と自分の名前、「Windows 認証: 送る」 | 証明書なら `ca_file`(だめなら `verify_ssl: false`)、つながらないなら `use_system_proxy`、401 なら キーか REST API の設定。「requests-negotiate-sspi が入っていません」なら `requirements.lock` を入れ直す(読み込めない理由も出る)。証明書は、Windows の証明書ストアにある社内の証明書も信頼する(1.6.2 から)。「Windows 認証に失敗しました」なら、ブラウザーで Redmine を開けるか |
 | [ ] 「自分の未完了のチケットは?」 | `issues --mine` が確認なしで動き、`#番号 件名` と期日で答える | 0 件なのに画面にはあるなら、絞り込みの書き方(`f[]`)が効いていない。報告する |
 | [ ] 「#番号 の経緯をまとめて」 | `issue` で読み、履歴(状態の変化と注記)から答える。URL を添える | - |
 | [ ] 「〇〇プロジェクトで、件名に△△のチケット」(名前で頼む) | プロジェクト・担当者の名前が ID に直る。複数なら候補が出て、選び直す | - |

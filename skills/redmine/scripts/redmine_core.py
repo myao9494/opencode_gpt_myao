@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import os
 import ssl
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -38,10 +39,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+ON_WINDOWS = sys.platform == "win32"  # テストで差し替える (sys.platform を変えると ssl が壊れる)
+_SSPI_IMPORT_ERROR = ""  # Windows で読み込めなかった理由 (401 の説明に添える)
 try:  # Windows 専用 (pywin32 が要る)。入っていなければ Windows 認証は使わない
     from requests_negotiate_sspi import HttpNegotiateAuth as _HttpNegotiateAuth
-except ImportError:  # Mac・Linux、または .venv の無い Python
+except Exception as _exc:  # Mac・Linux、.venv の無い Python。Windows では pywin32 の DLL が読めないときも ImportError 以外になりうる
     _HttpNegotiateAuth = None
+    _SSPI_IMPORT_ERROR = f"{type(_exc).__name__}: {_exc}"
 
 # Windows 認証 (HttpNegotiateAuth) を作る関数。import できなければ None (テストで差し替える)
 negotiate_auth_factory: Any = _HttpNegotiateAuth
@@ -51,6 +55,65 @@ def new_session() -> Any:
     import requests  # requests-negotiate-sspi が入っていれば、いっしょに入っている
 
     return requests.Session()
+
+
+_SERVER_AUTH = "1.3.6.1.5.5.7.3.1"
+_store_bundle_cache: dict[str, str | None] = {}
+
+
+def windows_store_bundle(directory: str | None = None, enum: Any = None) -> str | None:
+    """certifi に Windows の証明書ストア (信頼されたルート・中間) を足した PEM の束のパス。
+
+    requests は certifi しか見ないので、urllib (ssl.create_default_context が Windows のストアを読む) と
+    同じ証明書を信頼させるために使う。Windows 以外や、足すものが無いときは None。
+    """
+    enum = enum or getattr(ssl, "enum_certificates", None)
+    if enum is None:
+        return None
+    key = directory or ""
+    if enum is getattr(ssl, "enum_certificates", None) and key in _store_bundle_cache:
+        return _store_bundle_cache[key]
+    import hashlib
+    import tempfile
+
+    pems: list[str] = []
+    seen: set[bytes] = set()
+    for store in ("CA", "ROOT"):
+        try:
+            rows = enum(store)
+        except OSError:
+            continue
+        for der, encoding, trust in rows:
+            if encoding != "x509_asn" or der in seen:
+                continue
+            if trust is not True and _SERVER_AUTH not in (trust or ()):
+                continue
+            try:
+                ssl.create_default_context().load_verify_locations(cadata=der)
+            except (ssl.SSLError, ValueError):
+                continue
+            seen.add(der)
+            pems.append(ssl.DER_cert_to_PEM_cert(der))
+    result: str | None = None
+    if pems:
+        try:
+            import certifi
+
+            base = Path(certifi.where()).read_text(encoding="ascii")
+        except (ImportError, OSError):
+            base = ""
+        text = base.rstrip("\n") + "\n" + "".join(pems)
+        digest = hashlib.sha256(text.encode("ascii")).hexdigest()[:16]
+        folder = Path(directory or tempfile.gettempdir())
+        target = folder / f"harness-redmine-ca-{digest}.pem"
+        if not target.is_file():
+            tmp = target.with_suffix(f".{os.getpid()}.tmp")
+            tmp.write_text(text, encoding="ascii")
+            os.replace(tmp, target)
+        result = str(target)
+    if enum is getattr(ssl, "enum_certificates", None):
+        _store_bundle_cache[key] = result
+    return result
 
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -132,6 +195,7 @@ class Client:
         self.user_names: dict[int, str] = {}  # 名前から引いた担当者 (送る内容の表示に使う)
         self.field_names: dict[int, str] = {}  # 名前から引いたカスタムフィールド
         self._session: Any = None  # Windows 認証のときの requests.Session (それ以外は urllib)
+        self._verify: Any = True  # requests に要求ごとに渡す verify
         if config.windows_auth and negotiate_auth_factory is not None:
             self._session = self._negotiate_session()
         handlers: list[Any] = []
@@ -153,7 +217,9 @@ class Client:
         config = self.config
         session = new_session()
         session.auth = negotiate_auth_factory()
+        # verify は要求ごとにも渡す (Session の verify だけだと、環境変数 REQUESTS_CA_BUNDLE が上書きしてしまう)
         if not config.verify_ssl:
+            self._verify = False
             session.verify = False
             try:  # 警告 (InsecureRequestWarning) は出さない。証明書を確かめないことは config.warnings で知らせる
                 import urllib3
@@ -164,7 +230,11 @@ class Client:
         elif config.ca_file:
             if not Path(config.ca_file).is_file():
                 raise RedmineError(f"ca_file を読めません: {config.ca_file}")
+            self._verify = config.ca_file
             session.verify = config.ca_file
+        else:  # urllib と同じく Windows の証明書ストアも信頼する (社内の CA がストアにだけある PC のため)
+            self._verify = windows_store_bundle() or True
+            session.verify = self._verify
         if not config.use_system_proxy:
             session.trust_env = False  # 環境変数・OS のプロキシを使わない
         return session
@@ -208,7 +278,7 @@ class Client:
     def _negotiate_request(self, method: str, url: str, path: str, **kwargs: Any) -> Any:
         """requests (Windows 認証) で送る。400 以上は urllib のときと同じ説明の RedmineError にする。"""
         try:
-            resp = self._session.request(method, url, timeout=self.config.timeout, **kwargs)
+            resp = self._session.request(method, url, timeout=self.config.timeout, verify=self._verify, **kwargs)
         except OSError as exc:  # requests.RequestException は OSError の仲間
             if any(cls.__name__ == "SSLError" for cls in type(exc).__mro__):
                 raise Unreachable(f"証明書の確認に失敗しました ({exc})。社内の証明書なら、設定の ca_file に PEM のパスを書いてもらってください") from exc
@@ -418,6 +488,7 @@ def error_for_status(code: int, raw: bytes, method: str, path: str, challenge: s
             return RedmineError(
                 f"Redmine が Windows 認証 (NTLM) を求めています {where}。requests-negotiate-sspi が入っていません。"
                 "ハーネスの .venv に requirements.lock を入れ直してもらってください (docs/company-checklist.md の 23)"
+                + (f" (読み込めない理由: {_SSPI_IMPORT_ERROR})" if ON_WINDOWS and _SSPI_IMPORT_ERROR else "")
             )
         return RedmineError(f"Redmine が Windows 認証 (NTLM) を求めています {where}。設定の windows_auth が false です")
     detail = ""

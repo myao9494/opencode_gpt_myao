@@ -639,8 +639,8 @@ class FakeSession:
         self.trust_env = True
         self.calls: list[dict] = []
 
-    def request(self, method: str, url: str, *, headers: dict | None = None, data: bytes | None = None, timeout: float | None = None, stream: bool = False) -> FakeResponse:
-        self.calls.append({"method": method, "url": url, "headers": dict(headers or {}), "stream": stream})
+    def request(self, method: str, url: str, *, headers: dict | None = None, data: bytes | None = None, timeout: float | None = None, stream: bool = False, verify: object = None) -> FakeResponse:
+        self.calls.append({"method": method, "url": url, "headers": dict(headers or {}), "stream": stream, "verify": verify})
         sent = dict(headers or {})
         if isinstance(self.auth, FakeNegotiateAuth):
             sent["Authorization"] = "Negotiate dGVzdA=="
@@ -654,6 +654,29 @@ class FakeSession:
                 return FakeResponse(exc.code, exc.read(), {k: ", ".join(exc.headers.get_all(k) or []) for k in exc.headers.keys()})
         except urllib.error.URLError as exc:
             raise ConnectionError(str(exc.reason)) from exc
+
+
+# 試験用の自己署名 CA (CN=Test Internal CA)。Windows の証明書ストアにある社内 CA の代わり
+TEST_CA_PEM = """\
+-----BEGIN CERTIFICATE-----
+MIIC+DCCAeCgAwIBAgIUULwpPlFroYyh9WGm2f5tw+OzaPcwDQYJKoZIhvcNAQEL
+BQAwGzEZMBcGA1UEAwwQVGVzdCBJbnRlcm5hbCBDQTAgFw0yNjEyMDgxMDM1MTZa
+GA8yMTI2MTExNDEwMzUxNlowGzEZMBcGA1UEAwwQVGVzdCBJbnRlcm5hbCBDQTCC
+ASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBANCpFKSJ5WU0pgz//q/BcSCt
+RX5vrwlT/iscAiuYCt5016jmivsIFVhF3nwoRP2GN7jzQdeWdUvX7mysWZVJQNjF
+93OmutoeqQ6v7HmhKvvQkspMOyZloqA/cu19o0DxO90rKahd6BcsUSQpfGORoBth
+Q129NQAIqw+cYWa4LLCjgtSnuWLWsD0aFpGTZjQi76YneFoWTkxMKfYxxm0oWYVU
++pQ6ph6/JQ/cVuJ3KJV+XsP2K3u2DXo7MOtbXIWEmPuqtVuzAOpN88bkWWoL8R47
+Bx4U8Kq31ezUX3CTD9lWuY8mtHKp8jMWn6DONWWPIc+w+0KxZxGU3U9L1e4mksEC
+AwEAAaMyMDAwHQYDVR0OBBYEFDOxMMdNBtZKSHl68CQBdFlkzQZnMA8GA1UdEwEB
+/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBAGcUy0WJwUNpSSXtvd5+r5jm2/O+
+L0tvQ4Wj8T3Zp0boDLnDHWf//SF78Ju7N02Ay+O0NMvBOAYgm6r29ocpsp/vUj2+
+Utq/p0oi95bFyTBXBMty/IblyTPsXl+zLvx+7U36u2NLGOjDMfbD+Tml31r2Hre8
+3FR1d56UIBlrVmlpiPigNtT6soMut696UjIFUafT/kVql12DMfzvSQ5pfBPincvn
+prnW2gAJwYxTvZ/cBtr+Ui/3cF1wtlON5T2ziJA3XhL3A5uRnegg2DXxVyvBIvHF
+5mbzVNNzHudHyfXjbt3jtZtCDIuI4RTDQeOnCP3g/MTJVvMYzXZs/AdlHe8=
+-----END CERTIFICATE-----
+"""
 
 
 class WindowsAuthTests(RedmineTestCase):
@@ -718,6 +741,53 @@ class WindowsAuthTests(RedmineTestCase):
         self.config.write_text(json.dumps({"url": self.fake.base, "ca_file": str(pem)}), encoding="utf-8")
         self.run_cli("check")
         self.assertEqual(session.verify, str(pem))
+
+    def test_verifyは要求ごとに渡す_REQUESTS_CA_BUNDLEに負けない(self) -> None:
+        session = self.use_sspi()
+        seen: list = []
+        original = session.request
+
+        def request(method: str, url: str, *, verify: object = None, **kwargs: object) -> FakeResponse:
+            seen.append(verify)
+            return original(method, url, verify=verify, **kwargs)
+
+        session.request = request  # type: ignore[method-assign]
+        self.config.write_text(json.dumps({"url": self.fake.base, "verify_ssl": False, "use_system_proxy": False}), encoding="utf-8")
+        with mock.patch.dict(os.environ, {"REQUESTS_CA_BUNDLE": "/somewhere/ca.pem"}):
+            code, out, _ = self.run_cli("check")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(seen)
+        self.assertTrue(all(v is False for v in seen))
+        seen.clear()
+        with mock.patch.object(core, "windows_store_bundle", lambda: "/tmp/store.pem"):
+            self.config.write_text(json.dumps({"url": self.fake.base, "use_system_proxy": False}), encoding="utf-8")
+            self.run_cli("check")
+        self.assertTrue(seen)
+        self.assertTrue(all(v == "/tmp/store.pem" for v in seen))
+
+    def test_Windowsで読み込めない理由を添える(self) -> None:
+        self.fake.windows_auth = True
+        with mock.patch.object(core, "negotiate_auth_factory", None), mock.patch.object(core, "_SSPI_IMPORT_ERROR", "ImportError: DLL load failed"), mock.patch.object(core, "ON_WINDOWS", True):
+            code, _, err = self.run_cli("check")
+        self.assertEqual(code, 2)
+        self.assertIn("DLL load failed", err)
+
+    def test_Windowsの証明書ストアをcertifiに足す(self) -> None:
+        import ssl as _ssl
+
+        pem = TEST_CA_PEM
+        der = _ssl.PEM_cert_to_DER_cert(pem)
+
+        def enum(store: str) -> list:
+            if store == "ROOT":
+                return [(der, "x509_asn", True), (der, "x509_asn", True), (b"broken", "x509_asn", True)]
+            return [(der, "x509_asn", {"1.3.6.1.5.5.7.3.4"})]  # メール用だけの証明書は足さない
+
+        path = core.windows_store_bundle(str(self.tmp), enum)
+        self.assertIsNotNone(path)
+        text = Path(path).read_text(encoding="ascii")
+        self.assertEqual(text.count(pem.strip().splitlines()[1]), 1)
+        self.assertIsNone(core.windows_store_bundle(str(self.tmp), lambda store: []))
 
     def test_windows_authをfalseにすると送らない(self) -> None:
         session = self.use_sspi()

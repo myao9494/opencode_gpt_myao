@@ -128,6 +128,8 @@ def cmd_check(client: core.Client, config: core.Config, o: Output) -> None:
     o(f"書式: {config.text_formatting or '未設定 (見出し・表を使わず、普通の文と箇条書きで書く)'}")
     o(f"既定のプロジェクト: {config.default_project or '未設定'}")
     o(f"Windows 認証: {'送る (この Windows のアカウント)' if client.windows_auth else '送らない (API キーだけ)'}")
+    if not client.windows_auth and core.negotiate_auth_factory is None and core.ON_WINDOWS and core._SSPI_IMPORT_ERROR:
+        o(f"  requests-negotiate-sspi を読み込めません: {core._SSPI_IMPORT_ERROR}")
 
 
 def closed_ids(client: core.Client) -> set[int]:

@@ -4,6 +4,23 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.6.2 (2026-12-08)
+
+**`redmine` の Windows 認証を、会社の Windows で一度で動くように見直した。** Windows で動かすつもりで読み直し、Mac で偽の Windows 認証(NTLM の 3 往復を求める中継)を通して確かめた。
+
+### 変えたもの
+
+- `skills/redmine/scripts/redmine_core.py`:
+  - Windows 認証のとき(requests)も、urllib と同じく **Windows の証明書ストア**(信頼されたルート・中間)の証明書を信頼する。requests は certifi しか見ないため、ストアの証明書を certifi に足した束を一時フォルダに作って使う(`ca_file` があればそちら、`verify_ssl: false` なら確かめない、は今までどおり)。
+  - `verify` を要求ごとに渡す。Session に付けるだけだと、環境変数 `REQUESTS_CA_BUNDLE` があるときに `verify_ssl: false` が効かない。
+  - Windows で `requests-negotiate-sspi` を読み込めなかったとき(pywin32 の DLL など)、その理由を 401 の説明と `check` に出す。黙って API キーだけで送って 401 になるのを、原因がわかる形にした。
+- `docs/company-checklist.md` の 4 に、`HttpNegotiateAuth()` が作れるかの確認を足した。
+- テスト: verify を要求ごとに渡すこと、読み込めない理由、証明書ストアの束(`WindowsAuthTests`)。
+
+### 会社で手で行うこと
+
+- なし(1.6.1 の手順のまま)。`skills\redmine\run.bat check` で「Windows 認証: 送る」が出ることを確かめる。
+
 ## 1.6.1 (2026-12-08)
 
 **`redmine` が、Windows 認証(NTLM)で守られた社内の Redmine に通るようにした。** 社内の Redmine は Windows 認証で守られていて、API キーだけで呼ぶと 401(`WWW-Authenticate: NTLM`)になる(ブラウザーはログイン済みの Cookie があるので通る)。利用者が会社で、`requests-negotiate-sspi` の `HttpNegotiateAuth()`(引数なしで、いまログインしている Windows のアカウント)をいっしょに送れば通ることを確かめた。
