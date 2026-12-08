@@ -2,7 +2,8 @@
 
 実行: python -m unittest discover -s skills/diagram-reader/tests -v   (リポジトリのルートから)
 Obsidian も draw.io も使わず、テストの中で組み立てた図を読む。Excalidraw の圧縮データは、プラグインが実際に保存したものを使う。
-作った図を読み戻すテストのために、作る側 (excalidraw-diagram) の core を、テストの中だけで使う。
+作った図を読み戻すテストは、図を作るスクリプト (以前の excalidraw-diagram。1.7.0 で Obsidian の Vault 側へ移した) が
+作った図を fixtures/built_diagrams.json に保存したものを使う (仕様 → 図)。
 """
 from __future__ import annotations
 
@@ -22,16 +23,39 @@ from unittest.mock import patch
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
-sys.path.insert(0, str(SKILL_DIR.parent / "excalidraw-diagram" / "scripts"))  # テストだけ: 作った図を読み戻す
 
 import diagram_cli as cli  # noqa: E402
 import diagram_model as reader  # noqa: E402
-import excalidraw_core as core  # noqa: E402
 import load_drawio  # noqa: E402
 import load_excalidraw  # noqa: E402
 import lzstring  # noqa: E402
 
 FIXTURES = json.loads((SKILL_DIR / "tests" / "fixtures" / "compressed_samples.json").read_text(encoding="utf-8"))
+BUILT = json.loads((SKILL_DIR / "tests" / "fixtures" / "built_diagrams.json").read_text(encoding="utf-8"))
+
+
+class core:  # noqa: N801  図を作るスクリプトの出力の形 (テストだけ)
+    OBSIDIAN_HEAD = (
+        "---\n\nexcalidraw-plugin: parsed\nai_generated: opencode\nai_reviewed: false\ntags: [excalidraw]\n\n---\n"
+        "==⚠  Switch to EXCALIDRAW VIEW in the MORE OPTIONS menu of this document. ⚠== "
+        "You can decompress Drawing data with the command palette: 'Decompress current Excalidraw file'. "
+        "For more info check in plugin settings under 'Saving'\n\n\n# Excalidraw Data\n\n## Text Elements\n"
+    )
+
+    @staticmethod
+    def to_obsidian_markdown(doc: dict) -> str:
+        parts = [core.OBSIDIAN_HEAD]
+        for el in doc["elements"]:
+            if el["type"] == "text":
+                parts.append(f"{el['text']} ^{el['id']}\n\n")
+        parts.append("%%\n## Drawing\n```json\n")
+        parts.append(json.dumps(doc, ensure_ascii=False, indent="\t"))
+        parts.append("\n```\n%%\n")
+        return "".join(parts)
+
+    @staticmethod
+    def to_excalidraw_json(doc: dict) -> str:
+        return json.dumps({**doc, "source": "https://excalidraw.com"}, ensure_ascii=False, indent="\t") + "\n"
 
 FLOW = {"type": "flow", "title": "申請フロー", "direction": "TB", "nodes": [
     {"id": "a", "label": "申請を受け付ける", "shape": "ellipse", "color": "green"},
@@ -67,8 +91,9 @@ MIND = {"type": "mindmap", "title": "方針", "root": {"label": "図解の方針
 ALL_SPECS = {"flow": FLOW, "swimlane": SWIM, "tree": TREE, "mindmap": MIND}
 
 
-def build(spec: dict) -> tuple[core.Spec, dict]:
-    return core.build_from_spec(json.loads(json.dumps(spec)))
+def build(spec: dict) -> tuple[None, dict]:
+    """保存しておいた図を返す。仕様を変えたときは、図を作るスクリプトで作り直して fixtures に足す。"""
+    return None, json.loads(json.dumps(BUILT[json.dumps(spec, ensure_ascii=False, sort_keys=True)]))
 
 
 def els(doc: dict, kind: str | None = None) -> list[dict]:
@@ -76,8 +101,9 @@ def els(doc: dict, kind: str | None = None) -> list[dict]:
 
 
 
-def build(spec: dict) -> tuple[core.Spec, dict]:
-    return core.build_from_spec(json.loads(json.dumps(spec)))
+def build(spec: dict) -> tuple[None, dict]:
+    """保存しておいた図を返す。仕様を変えたときは、図を作るスクリプトで作り直して fixtures に足す。"""
+    return None, json.loads(json.dumps(BUILT[json.dumps(spec, ensure_ascii=False, sort_keys=True)]))
 
 
 def els(doc: dict, kind: str | None = None) -> list[dict]:

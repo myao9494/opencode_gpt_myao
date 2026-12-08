@@ -23,7 +23,7 @@
       メイン (AGENTS.md、判断、確認)
            │ 任せる             ▲ 結論・根拠・確信度・未確認 (長いときは .handoff/ のファイル)
    ┌───────┼────────┬──────────┬──────────┐
- researcher  outlook   browser    finder    obsidian  diagram  reviewer   ← 子セッション (読んだ量はメインに入らない)
+ researcher  outlook   browser    finder    obsidian  reviewer   ← 子セッション (読んだ量はメインに入らない)
    │           │         │          │
  スキル     スキル      スキル          スキル
  doc-convert outlook-mail browser-session file-finder
@@ -58,7 +58,6 @@
 | `researcher` | 資料を探し、大量のファイルや文書を読んで、問いに根拠つきで答える(探す → 読む → 答えるを 1 回で)。節約効果が最も大きい。Word・Excel・PowerPoint・PDF・メールは変換して、図(Excalidraw・draw.io)は文章にして読む | `read`、`grep`、`glob`、スキル `doc-convert`、`diagram-reader`、`file-finder` |
 | `outlook` | Outlook のメール・予定・フォルダ。読み取り(受信と送信のキャッシュから)、返信の下書き、予定の作成、メールの整理(そのまま移動。`mail-undo` で戻せる) | スキル `outlook-mail` |
 | `browser` | ブラウザで社内の Web ページを読む | スキル `browser-session`(`run.bat` / `run.sh` の実行だけ。送信・削除等は見張りが止め、依頼に明示された操作だけ `--allow-submit`) |
-| `diagram` | Excalidraw の図(フロー図・スイムレーン・ツリー・マインドマップ)を、仕様から作り、読み戻して確かめる | スキル `excalidraw-diagram`、`diagram-reader` |
 | `polish` | **AI が書いた日本語の文書を、意味を変えずに推敲する**(同梱の yomiyasu)。下書きのパスを受け取り、最終稿を `.handoff/polish_<名前>.md` に書き、変えたところと確かめたい点だけを返す。スクリプトの出力や資料を、子セッションの中で読む | スキル `yomiyasu` |
 
 どのサブエージェントも、書いてよいのは `.handoff/` の中だけで、返し方の約束(原本は `skills/create-subagent/handoff-block.md`)を本文に持っています。
@@ -76,7 +75,6 @@
 | `vault-notes` | Obsidian のノートの保存(今日のフォルダーに新規作成)と修正(バックアップ → 最小の変更 → **`mark-edit` で「AI が直した・未レビュー」の印**)。日付・時刻は `today` で取る。人のレビューが済んでいない AI のノートと、印の付け忘れの疑いの一覧(`unreviewed`)。**削除はしない。Vault の中だけに書く**。**会議のメモを議事録にする手順**(`/meeting-notes`。1.1.1 で `meeting-notes` を統合) |
 | `vault-tags` | Obsidian のノートにタグを付ける。`check` で Obsidian のノートか(Vault の中の `.md`。図・テンプレート・人物ノートは除く)を確かめ、`suggest`・`list` で**既存のタグ**(frontmatter と本文の `#タグ`。Obsidian が起動していなくてよい)から選んで `add` で足す。**新しいタグは、ユーザーの了承の後に `--new` でだけ付く**(了承の印なしでは、スクリプトが書かずに止まる)。タグは足すだけ。バックアップと「AI が直した」印は `vault-notes` と同じ形 |
 | `obsidian-cli` | **公式の Obsidian CLI**(`obsidian` コマンド。Obsidian 公式の obsidianmd/obsidian-skills の手順書を同梱し、ハーネスの決まりで日本語に書き直した)。ノートを開く、**整理(名前の変更・移動。ほかのノートのリンクが自動で直る。スクリプト `move`・`rename` が、設定の確認・切れたリンクの数の前後・新しいパス・元の場所を機械的に確かめる)**、バックリンク・切れたリンク・タグ・タスクを調べる、プラグインのコマンドの実行。新規作成と本文の修正は `vault-notes`。削除はしない。1.1.1 で、Local REST API の `obsidian-run` から置き換えた |
-| `excalidraw-diagram` | Excalidraw の図を、**仕様から作る**(`build`。フロー図・スイムレーン・ツリー・マインドマップ)、点検する(`check`)。LLM は仕様だけを書き、座標・矢印・日本語の幅はスクリプトが計算する |
 | `diagram-reader` | **図(Excalidraw・draw.io)を、構造のデータから文章(または Mermaid)にして、正確に読む**(`describe`。圧縮された図、複数ページも可)。ノートに埋め込まれた図の場所を探す(`links`)。読み取り専用。画像(PNG など)の図は、`read` で開いて見る |
 | `project-init` | **プロジェクトのフォルダの初期設定**(`check` / `draft` / `plan` / `apply`)。中身を見てテンプレート(coding / csharp / 一般資料)を選び、中身とインタビューの答えで `AGENTS.md` を埋めて置く。`.handoff/` と `.gitignore` の行も。上書き・削除はしない |
 | `python-coding` | **Python のコードを書く・直す・レビューする前に必ず読む**(テスト駆動、型ヒント、標準ライブラリ優先、具体的な例外、`encoding="utf-8"`、Windows の注意、確かめ方)。公開の Python スキルの共通点を、会社の環境(`.venv` と pip、オフライン)に合わせて書いた。coding のテンプレートが「必ず読む」と指示する。**`.venv` と `pip install` の手順**(1.1.1 で `python-env` を統合) |
@@ -104,7 +102,6 @@
 | `/convert-doc` ファイル名 | Markdown に変換する(メインで動く。画面に出るのは保存先と目次だけ) |
 | `/save-note` 題名や内容 | 検討した内容を、Obsidian の今日のフォルダーにノートとして保存する |
 | `/fix-note` ノート名 修正の内容 | 既存のノートを、バックアップ → 最小の変更で直す |
-| `/diagram` 内容 | Excalidraw の図を、子セッション(`diagram`)で作る。図のパスが返る |
 | `/read-diagram` ファイル名 | 図(Excalidraw・draw.io・画像)を読んで、文章で説明する |
 | `/init-project` フォルダ | プロジェクトのフォルダを初期設定する。中身を見てテンプレート(coding / csharp / 一般資料)を選び、中身から分かることで `AGENTS.md` の下書きを埋め、分からないことだけを質問する。`plan` で下書きを見せて承認を得てから `apply`(`AGENTS.md`・`.handoff/`・`.gitignore` の行)。`.git` が無ければ、承認の後に `git init` |
 | `/grill-me` 話題 | スキル `interview` で、計画や考えを質問で詰める。共通の理解になったと確かめるまで、作業を始めない |
@@ -123,7 +120,6 @@
 | [docs/outlook.md](docs/outlook.md) | Outlook 連携の設計、できること、安全の設計、整理の運用、会社での確認 |
 | [docs/search.md](docs/search.md) | ファイル検索の設計、対象の決め方、会社での設定 |
 | [docs/diagram-reader.md](docs/diagram-reader.md) | 図の読み込みの設計(Excalidraw・draw.io)、読み取りの工夫、draw.io の形式、確認できたこと(実際の図 169 個)、限界 |
-| [docs/excalidraw.md](docs/excalidraw.md) | Excalidraw の図を作る設計(仕様 → 図)、配置のしくみ、点検、確認の方法、限界 |
 | [docs/obsidian.md](docs/obsidian.md) | Obsidian 連携の方針(公式の Obsidian CLI にした理由)、CLI の仕様、保存・修正・整理・実行の設計、会社での準備、安全の設計 |
 | [docs/project-init.md](docs/project-init.md) | プロジェクトの初期設定の設計、置くもの、汎用テンプレートの中身、安全の設計、確認の方法 |
 | [docs/convert.md](docs/convert.md) | 文書の変換の設計、方式、変換されないもの、安全の設計、確認できていないこと |
@@ -247,7 +243,7 @@ opencode debug paths
 opencode debug config
 
 # 2. サブエージェントの認識確認
-#    自作の 5 個 (browser, diagram, outlook, polish, researcher) が "mode": "subagent" で出ること。
+#    自作の 4 個 (browser, outlook, polish, researcher) が "mode": "subagent" で出ること。
 #    内蔵の Explore と General も subagent として出るので、subagent は全部で 7 個に見える
 # ※ 初回実行時に "ServiceUnavailableError: Location plugins did not finish activating" が出た場合は、
 #    内蔵プラグインの初期化中なので 10〜15 秒待ってからもう一度実行する
@@ -289,7 +285,7 @@ Set-Location $cfg
 - **Google の AI Pro などのサブスクリプションでのログインも、使わない。** OpenCode のプラグインでログインして、有料契約者のアカウントが停止された報告がある([Google AI Developers Forum](https://discuss.ai.google.dev/t/paid-pro-subscriber-banned-instantly-for-testing-opencode-oauth/124403) ほか。Google の規約の原文は未確認)。Gemini を使うなら、AI Studio の API キー(無料枠あり)。ただし無料枠は、Google の製品改善に使われ、人が読む場合がある。制限の数値は、資料ごとに食い違うので、AI Studio の画面で確認する。
 - **`opencode.json`:** `sample_opencode.json` をコピーして、`~/.config/opencode/opencode.json` に置く(リポジトリには入れない)。`mcp` の項目は無い(MCP は使わない)。モデルの `limit` は、雛形に書いてある([docs/operations.md](docs/operations.md) の 5.4)。
 - **起動スクリプト:** Windows は `run.bat`、**Mac・Linux は `run.sh`**(引数は同じ。標準ライブラリだけ。ハーネスの `.venv/bin/python` があればそれを、なければ `python3` を使う)。各スキルの手順書は、両方を案内している。許可のパターンも、`run.bat` と `run.sh` の両方がある(`sample_opencode.json` と、`researcher`・`diagram` など、スクリプトを使う子)。実行権限(`chmod +x`)は付けてある。付いていなければ、`sh skills/<スキル>/run.sh …` でよい。
-- **`run.sh` があるスキル(21 個):** `memory`、`create-subagent`、`obsidian-cli`、`doc-convert`、`mojibake`、`vault-notes`、`vault-tags`、`diagram-reader`、`excalidraw-diagram`、`project-init`、`handoff-clean`、`app-ecosystem`、`redmine`、`browser-session`、`calc-check`、`doc-writing`、`interview`、`people`、`yomiyasu`、`skill-creator`、`file-finder`(**Mac では全文検索の `content` だけ**。Everything の `names` は Windows 専用)。**`run.sh` が無いのは、Windows 専用の `outlook-mail`(COM)。** 整合性テストが、`run.sh` の形(ASCII、LF、`exec`、実行権限)、`run.bat` と同じスクリプトを呼ぶこと、許可パターンが `run.bat` と同じ効果であること、実際に動くこと(リンク経由も)を検査する。
+- **`run.sh` があるスキル(20 個):** `memory`、`create-subagent`、`obsidian-cli`、`doc-convert`、`mojibake`、`vault-notes`、`vault-tags`、`diagram-reader`、`project-init`、`handoff-clean`、`app-ecosystem`、`redmine`、`browser-session`、`calc-check`、`doc-writing`、`interview`、`people`、`yomiyasu`、`skill-creator`、`file-finder`(**Mac では全文検索の `content` だけ**。Everything の `names` は Windows 専用)。**`run.sh` が無いのは、Windows 専用の `outlook-mail`(COM)。** 整合性テストが、`run.sh` の形(ASCII、LF、`exec`、実行権限)、`run.bat` と同じスクリプトを呼ぶこと、許可パターンが `run.bat` と同じ効果であること、実際に動くこと(リンク経由も)を検査する。
 - **Windows 前提の書き方:** スキル `python-coding` とテンプレート `templates/project/coding/AGENTS.md` の `.venv\Scripts\python` は、会社の環境(Windows)に合わせた書き方。Mac では `.venv/bin/python`(どちらにも、Mac の書き方を併記してある)。
 - **Mac では試せないもの:** Outlook(`outlook-mail`。COM は Windows 専用)、ファイル名の検索(`file-finder` の `names`。Everything は Windows 専用)、会社の Edge でのブラウザ操作(`browser-session`。Mac では Chrome で試せる)。**この 3 つは、会社の Windows でだけ確認する。** 全文検索(`file-finder` の `content`)は、Mac でも Local-fulltext-search で試せる(`skills/file-finder/config.local.json` を作る)。
 - **Mac で試せるもの:** 共通ルールと `CLAUDE.md` の読み込み、サブエージェントの分離(`researcher` など)、コマンド(`/summarize`、`/init-project` など)、`run.sh` のあるスキル。同じ Azure の GPT-5.4 mini につなげば、モデルは会社と同じになる(デプロイの設定や、コンテンツ フィルターの違いは残る)。
@@ -304,7 +300,6 @@ Set-Location $cfg
 - 「この見積.xlsx と仕様書.pdf を読んで、金額の食い違いを教えて」(`researcher`: 変換して読み、元のファイルのシート名・ページ番号を根拠に返す)
 - 「この件を検討して、結論をノートにして保管して」(`vault-notes`: 今日の日付と時刻を取り、今日のフォルダーに、`created` とタグつきで作る)
 - 「〇〇のノートに、△△の修正を入れて」(`vault-notes`: バックアップを取り、最小の変更だけを入れる。変更前後は報告に書く)
-- 「この手順を、スイムレーンのフローチャートにして」(`diagram`: 仕様を書き、`図_〇〇.excalidraw.md` を作る。見た目の最終確認は、Obsidian で人が行う)
 - 「このノートの図の内容を説明して」(`diagram-reader` の `links` → `describe`: Excalidraw でも draw.io でも、画像が見られなくても、箱・矢印・分岐・レーンを文章で読む)
 - 「〇〇のノートを開いて」(`obsidian-cli` の `open`: Obsidian の画面に開く。返答には `[[〇〇]]` を書くので、Claudian のチャットからもクリックで開ける)
 - 「`000_適宜移す` のノートを、話題ごとのフォルダに整理して」(`obsidian-cli` の `move`・`rename`: ほかのノートのリンクが自動で直る。動かした一覧と、切れたリンクの数の前後が返る)
@@ -318,7 +313,7 @@ Set-Location $cfg
 - 「レビューが残っている AI のノートは?」(`vault-notes` の `unreviewed`: AI が作った・直した、未レビューのノートと、印の付け忘れの疑い)
 - 「部品の検索画面で、ボルトを検索して、結果の表を JSON にする自動化を作って」(`browser-session`: ブラウザを開いたまま、`snapshot` で画面を調べ、段階ごとのスクリプトを `run` で試し、通しのスクリプトにまとめる。送信のボタンは、承認の後だけ)
 - `/grill-me 来月の締付作業の手順書を作りたい`(`interview`: 資料を先に調べ、目的・成功の条件・やらないことから聞き、おすすめの答えつきで回を重ねる。共通の理解になったら、`doc-writing` へ)
-- `/apps` 今日のタスク、`/summarize` 議事録.md、`/meeting-notes` メモ.md、`/convert-doc` 報告書.docx、`/save-note`、`/fix-note`、`/diagram`、`/read-diagram`、`/init-project`、`/handoff-clean`
+- `/apps` 今日のタスク、`/summarize` 議事録.md、`/meeting-notes` メモ.md、`/convert-doc` 報告書.docx、`/save-note`、`/fix-note`、`/read-diagram`、`/init-project`、`/handoff-clean`
 
 ## 6. 設計判断の経緯
 
@@ -411,13 +406,15 @@ Set-Location $cfg
 
 ### 6.12 Excalidraw の図(画像が見られない前提)
 
+> **1.7.0 で、図を作る側(スキル `excalidraw-diagram`・子 `diagram`・`/diagram`)は、このハーネスから外し、Obsidian の Vault(`.agents/skills/excalidraw-diagram`)へ移した。読む側(`diagram-reader`)は残っている。**
+>
 > **この節は、元のハーネス(ビジョンが切られた社内 LLM)での経緯。** GPT-5.4 mini 版では、画像を見られる(6.38)。ただし、Excalidraw・draw.io の図は画像ではないので、`describe` で読む設計は、そのまま使う。
 
 - **前提の発見:** 会社の LLM は、ビジョン(画像の認識)が切られている。図を「見る」ことができない。そこで、**図を文章にして読む**機能(`describe`)を、作る機能と同じ重さで作った。Excalidraw は、中身が構造化されたデータ(箱・文字・矢印の座標と結合)なので、これができる。PNG の図には、できない。
 - **既存のスキルの調査:** axtonliu 版(MIT。Obsidian の `.excalidraw.md`。依存なし。ただし更新が止まり、LLM が座標を手計算)、awesome-copilot 版(標準ライブラリ。`.excalidraw` のみ)、coleam00 版(描画に Playwright と esm.sh が要り、会社では動かない。自宅の Vault には入れてあった)。**axtonliu 版を土台に、他を参考にして、自作の生成スクリプトにした**(ユーザーの選択)。
 - **作る側の方針:** LLM に座標を書かせず、仕様(ノードと矢印)だけを書かせる。配置・日本語の幅・矢印の経路と結合は、スクリプトが計算する(出力が約 10 分の 1、矢印は必ず結合、機械で点検できる)。最初の版は、フロー図・スイムレーン・ツリー・マインドマップ(ユーザーの選択。スイムレーンは、後から追加の依頼があった)。ひし形(分岐)は、角を丸めない(ユーザーの依頼)。
 - **確認の方法:** 見た目は、この Vault の「HTMLで出力(人間用)」(Excalidraw の埋め込みを PNG にする)を API から実行して、PNG を取り出して、目で確認した。それで、ラベルが頂点に重なる、戻る矢印が箱を横切る、という問題を見つけて直した。
-- **読む機能は、別のスキルに分けた**(次の 6.13)。詳しくは [docs/excalidraw.md](docs/excalidraw.md)。
+- **読む機能は、別のスキルに分けた**(次の 6.13)。設計の文書(`docs/excalidraw.md`)は、1.7.0 で Vault の `.agents/skills/excalidraw-diagram/references/spec-builder.md` へ移した。
 
 ### 6.13 図を読むスキル `diagram-reader`(draw.io 対応と、スキルの分け方)
 
@@ -688,7 +685,7 @@ Set-Location $cfg
 - Everything の JSON 出力と、Local-fulltext-search の `extensions` の形式。
 - Claudian 経由で、サブエージェントが使えるか。
 - 本物の Word / Excel / PowerPoint / PDF での変換の品質(見出し、表、日付、日本語の PDF)。Mac では、手で組み立てた最小のファイルで試した([docs/convert.md](docs/convert.md))。
-- 図(Excalidraw・draw.io): 会社の Windows での動作、会社の Obsidian・プラグインの版の違い、**会社の LLM が `describe` の出力から、図を正しく説明できるか**([docs/diagram-reader.md](docs/diagram-reader.md) の 6、[docs/excalidraw.md](docs/excalidraw.md) の 6)。
+- 図(Excalidraw・draw.io): 会社の Windows での動作、会社の Obsidian・プラグインの版の違い、**会社の LLM が `describe` の出力から、図を正しく説明できるか**([docs/diagram-reader.md](docs/diagram-reader.md) の 6、`docs/excalidraw.md`(1.7.0 で削除) の 6)。
 - Obsidian: 公式の CLI が会社の Obsidian で使えるか、`move`・`rename` でリンクが直るか、使いたいプラグインが**コマンドとして一覧に出るか**、開いているノートに対するコマンドの動作([docs/obsidian.md](docs/obsidian.md) の 8)。
 - `researcher` から、`doc-convert` の `run.bat` が `shell` の許可のパターンで動くか。
 - `redmine`: 会社の Redmine(版は不明)で、絞り込みの書き方(`f[]`・`op[]`・`v[]`)、`/search.json`、プロジェクトのカスタムフィールドの一覧(`include=issue_custom_fields`)が使えるか。会社の証明書・プロキシで、標準ライブラリの通信がつながるか。Windows 認証(NTLM)の Redmine で、`requests-negotiate-sspi` の通信がつながるか(利用者が会社で `requests` と `HttpNegotiateAuth()` で通ることは確かめた。スキルからは未確認)。書式(`text_formatting`)。Mac では偽のサーバーでだけ確かめた。

@@ -4,6 +4,27 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.7.0 (2026-12-09)
+
+**Excalidraw の図を作る機能(スキル `excalidraw-diagram`・子 `diagram`・コマンド `/diagram`)を、このハーネスから外した。** 利用者の依頼「OpenCode のハーネスに入れた Excalidraw の図の書き方のスキルを、Obsidian vault 独自のスキルに移し、OpenCode 側からは削除する」。図の作成は Obsidian の Vault 専用の作業なので、Vault の `.agents/skills/excalidraw-diagram`(Claude Code・Codex・Gemini CLI が読む)へ、スクリプト(`excalidraw_cli.py`・`excalidraw_core.py`・`excalidraw_check.py`)・テスト・設計の文書・出典を移した。図を**読む** `diagram-reader` は残す。
+
+### 削除したもの
+
+- `skills/excalidraw-diagram/`(`SKILL.md`、`run.bat`・`run.sh`、`scripts/`、`tests/`、`NOTICE.md`、ライセンス)
+- `agents/diagram.md`(子 `diagram`)、`commands/diagram.md`(`/diagram`)
+- `docs/excalidraw.md`(設計の文書。Vault の `references/spec-builder.md` へ移した)
+
+### 変えたもの
+
+- `skills/diagram-reader/tests/`: 作った図を読み戻すテストは、図を作るスクリプトの出力を `tests/fixtures/built_diagrams.json` に保存したものを使う(`excalidraw-diagram` を import しない)。テストの中身は同じ。
+- 参照を外した: 共通 `AGENTS.md`(子の一覧)、`README.md`、`docs/operations.md`・`docs/company-checklist.md`(13)・`docs/apps.md`・`docs/diagram-reader.md`、`templates/obsidian/AGENTS.md`・`templates/project/document/AGENTS.md`、`commands/create-subagent.md`・`skills/create-subagent/SKILL.md`、`skills/app-ecosystem/SKILL.md`、`tests/test_harness.py`(子は 4 つ)。古い履歴の `docs/excalidraw.md` へのリンクは、文字だけにした。
+
+### 会社で手で行うこと
+
+- 次のパッチで、上の「削除したもの」が消える。パッチで消えない運び方なら、会社の `skills\excalidraw-diagram\`、`agents\diagram.md`、`commands\diagram.md`、`docs\excalidraw.md` を手で消す。
+- 会社の `opencode.json` に、`excalidraw-diagram` の許可の行(`*excalidraw-diagram*run.bat …`)が残っていれば消してよい(残っても害はない)。
+- 会社で図を作りたいときは、このハーネスでは作れない(読むのは `/read-diagram`・`diagram-reader` のまま)。
+
 ## 1.6.3 (2026-12-08)
 
 **Python で HTTP 通信を組むときは、はじめから Windows 認証(NTLM / Kerberos)を意識して組む、と明記した。** 利用者の依頼「requests などで HTTP 通信をするなら、必ず Windows 認証を意識して組むことをハーネスに明記して」。社内のサーバーは Windows 認証で守られていることが多く、API キーだけだと 401 になる(1.6.1 の Redmine と同じ)。
@@ -634,7 +655,7 @@ myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。この�
 - **画像と PDF を見られる前提にした:** `agents/researcher.md`・`agents/browser.md`、スキル `diagram-reader`・`excalidraw-diagram`・`browser-session`・`doc-convert`・`app-ecosystem`、コマンド `/read-diagram`、`templates/obsidian/AGENTS.md`。Excalidraw・draw.io の図は、これまでどおり `describe` で読む(画像ではなく、構造のデータ)。PDF は、まず `doc-convert`(スキャンや図が要点のときだけ `read`)。
 - **`agents/browser.md`:** 開くページを、社内だけに限らない。
 - **Node.js と通信の前提:** スキル `python-env`、`templates/memory/profile.md`、`templates/ai_work/AGENTS.md`、`templates/project/coding/AGENTS.md`、`templates/obsidian/AGENTS.md` の「`npm install` はできない」「自宅でビルドする」を、その場で実行する形に直した。
-- **文書:** [README.md](README.md)(前提の表、想定モデル、導入、6.38、未確認)、[クイックスタート.md](クイックスタート.md)(雛形のコピー、Azure の接続、プロキシと証明書、Mac の手順)、[docs/operations.md](docs/operations.md)(4 の設定の説明、5.3、5.4)、[docs/company-checklist.md](docs/company-checklist.md)(0 の確認項目、13、16)、[docs/diagram-reader.md](docs/diagram-reader.md)、[docs/excalidraw.md](docs/excalidraw.md)。
+- **文書:** [README.md](README.md)(前提の表、想定モデル、導入、6.38、未確認)、[クイックスタート.md](クイックスタート.md)(雛形のコピー、Azure の接続、プロキシと証明書、Mac の手順)、[docs/operations.md](docs/operations.md)(4 の設定の説明、5.3、5.4)、[docs/company-checklist.md](docs/company-checklist.md)(0 の確認項目、13、16)、[docs/diagram-reader.md](docs/diagram-reader.md)、`docs/excalidraw.md`(1.7.0 で削除)。
 - **テスト:** 雛形のキー、モデルと画像の入力、秘密の値と固有の値が無いこと、権限(拒否とポリシーが無い、確認はシェルの取り返しのつかない操作だけ、Web・`curl`・パッケージの導入が確認なし)、「画像は見られない」の文が残っていないこと。`AGENTS.md` の上限を 2,550 → 2,700 文字にした。
 
 ### 残したもの(変えていない)
@@ -1635,7 +1656,7 @@ draw.io の図を読めるようにし、図を読む機能を、新しいスキ
 
 ## 0.4.0 (2026-11-07)
 
-Excalidraw の図(作る・読む・点検する)を追加。会社の LLM は画像を認識できないため、**図を文章にして読む**機能が中心。設計は [docs/excalidraw.md](docs/excalidraw.md)。
+Excalidraw の図(作る・読む・点検する)を追加。会社の LLM は画像を認識できないため、**図を文章にして読む**機能が中心。設計は `docs/excalidraw.md`(1.7.0 で削除)。
 
 ### 追加
 

@@ -23,7 +23,7 @@ description: 【自作Webアプリ連携】ガント(タスク検索・追加・
   | `gantt` | ガントチャート | `127.0.0.1:8000` | タスクを探す・読む・作る・変える(削除はできない) |
   | `diff` | Visual Diff Tool | `127.0.0.1:8078` | 2 つの画像・PDF・図面の違いを、数値と位置で読む |
   | `files` | ファイルマネージャー | `127.0.0.1:8001` | 最近開いたフォルダ。人が開く URL |
-  | `draw` | Excalidraw | `127.0.0.1:3001` | 図を開く URL(図を読むのは `diagram-reader`、作るのは `excalidraw-diagram`) |
+  | `draw` | Excalidraw | `127.0.0.1:3001` | 図を開く URL(図を読むのは `diagram-reader`) |
   | `search` | 全文検索 | `127.0.0.1:8079` | 人が開く検索画面の URL(ファイルを探すのは `file-finder`) |
 
 - 実行: 作業フォルダのまま `<スキルのフォルダ>\run.bat 引数`(Mac・Linux は `run.sh`)。`cd` しない。

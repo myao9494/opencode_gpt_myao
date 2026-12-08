@@ -1,6 +1,6 @@
 # 図の読み込み(Excalidraw・draw.io を、文章にして読む)
 
-スキル `diagram-reader` の設計。使い方は [skills/diagram-reader/SKILL.md](../skills/diagram-reader/SKILL.md)。図を**作る**のは、別のスキル `excalidraw-diagram`([excalidraw.md](excalidraw.md))。
+スキル `diagram-reader` の設計。使い方は [skills/diagram-reader/SKILL.md](../skills/diagram-reader/SKILL.md)。図を**作る**スキル `excalidraw-diagram` は、1.7.0 でこのハーネスから外し、Obsidian の Vault(`.agents/skills/excalidraw-diagram`)へ移した。
 
 ## 1. なぜ、このスキルがあるか
 
@@ -18,7 +18,7 @@
   scripts/lzstring.py         Obsidian の圧縮データ (compressed-json) の展開
   scripts/diagram_model.py    共通の中間形式 → 文章 / Mermaid (箱・矢印・領域・レーン・流れの読み取り)
 
-使う側: researcher (describe / links)、diagram (作った図の読み戻し)、メイン (describe は確認なしで許可)
+使う側: researcher (describe / links)、メイン (describe は確認なしで許可)
 コマンド: /read-diagram ファイル名
 ```
 

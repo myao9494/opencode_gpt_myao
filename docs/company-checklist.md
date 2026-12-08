@@ -191,9 +191,9 @@ MCP はやめた(0.30.0)。`browser` は、スキル `browser-session` の `run.
 | [ ] (1.1.1)以前の Local REST API の準備(プラグイン、`OBSIDIAN_API_KEY`、`skills\obsidian-run\` の自分のファイル) | 片付けた、またはほかで使うので残した、を記録する | - |
 | [ ] 印刷用 HTML の作成 | プラグインのコマンドで作るか、LLM が直接書くか、どちらが合うかを記録する | [obsidian.md](obsidian.md) の 9 |
 
-## 13. 図(`diagram-reader` / `excalidraw-diagram` / `diagram`)
+## 13. 図(`diagram-reader`)
 
-詳細は [diagram-reader.md](diagram-reader.md)(読む)と [excalidraw.md](excalidraw.md)(作る)。Excalidraw・draw.io の図は、画像ではなく構造のデータなので、「読む」(`describe`)の確認が重要。画像(PNG など)の図は、モデルが `read` で開いて見る。
+詳細は [diagram-reader.md](diagram-reader.md)(読む)。図を作るスキル `excalidraw-diagram`・子 `diagram`・`/diagram` は 1.7.0 で外した(Obsidian の Vault 側へ移した)。Excalidraw・draw.io の図は、画像ではなく構造のデータなので、「読む」(`describe`)の確認が重要。画像(PNG など)の図は、モデルが `read` で開いて見る。
 
 | 確認 | 期待する結果 | だめなとき |
 |---|---|---|
@@ -203,11 +203,8 @@ MCP はやめた(0.30.0)。`browser` は、スキル `browser-session` の `run.
 | [ ] 同じ図を、GPT-5.4 mini に説明させる(`/read-diagram ファイル名`) | `describe` を使い(画像として開かない)、実際の図と合った説明になる(分岐、担当、流れ、注記) | `describe` の出力を見て、どこが足りないかを記録する |
 | [ ] `describe --format mermaid` | フロー図・スイムレーンで、LLM が読みやすい | - |
 | [ ] 画像の図(PNG)を指定する(`/read-diagram 図.png`) | `read` で開いて、説明する。読めない小さな文字は、未確認と書く(`describe` に渡した場合は「対応していない形式です」と出て、`read` に切り替える) | 推測で補うときは、`skills/diagram-reader/SKILL.md` を直す |
-| [ ] `/diagram 内容` で、フロー図・スイムレーン・ツリー・マインドマップを作る | `図_〇〇.excalidraw.md` ができる。「注意」が出ない。確認なしで動く(0.16.0。同名は上書きしない) | 仕様の間違いは、メッセージのとおり直す |
-| [ ] できた図を、会社の Obsidian で開く | 日本語が表示される。箱・矢印・ひし形(角が丸くない)・レーンが、意図どおり。矢印をつかんで動かすと、箱に付いてくる | プラグインの版の違い。崩れの内容を報告 |
-| [ ] 同名の図があるとき | 上書きされず、`_2` が付く | - |
 | [ ] `researcher` に、図を埋め込んだノートの内容を尋ねる | 図の内容も踏まえて答える(`links` → `describe`) | `agents/researcher.md` の `skill` と `shell` |
-| [ ] `describe` と `build` の許可 | どちらも確認なしで動く(0.16.0。`build` は同名の図を上書きしない) | `sample_opencode.json` の `shell` |
+| [ ] `describe` の許可 | 確認なしで動く(0.16.0) | `sample_opencode.json` の `shell` |
 | [ ] Obsidian の「HTMLで出力(人間用)」(`obsidian-cli` の `command` 経由でも可)で、作った図が画像になって HTML に入る | 入る | [obsidian.md](obsidian.md) |
 
 ## 14. Obsidian(Claudian)

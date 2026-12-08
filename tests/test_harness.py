@@ -254,7 +254,7 @@ class ConfigTests(unittest.TestCase):
         for name in ("summarize", "read-diagram", "convert-doc"):
             front, _ = split_frontmatter(read(ROOT / "commands" / f"{name}.md"))
             self.assertNotIn("subagent", top_level_keys(front), f"/{name} は、メインで動かす")
-        for name in ("polish", "diagram"):  # 1.1.1: /obsidian-run は、公式の Obsidian CLI (スキル obsidian-cli、メインで使う) に置き換えて削除した
+        for name in ("polish",):  # 1.7.0: /diagram は図の作成を Obsidian の Vault 側へ移して削除した。1.1.1: /obsidian-run は、公式の Obsidian CLI (スキル obsidian-cli、メインで使う) に置き換えて削除した
             front, _ = split_frontmatter(read(ROOT / "commands" / f"{name}.md"))
             self.assertEqual(top_level_keys(front).get("subagent"), "true", f"/{name} は、重いので子で動かす")
         text = read(ROOT / "AGENTS.md")
@@ -551,7 +551,6 @@ class PermissionBehaviorTests(unittest.TestCase):
             (rf"{w}\browser-session\run.bat open https://intranet/a", "allow"), (rf"{w}\browser-session\run.bat snapshot", "allow"),
             (rf"{w}\browser-session\run.bat run .handoff\browser\01.py", "allow"), (rf"{w}\browser-session\run.bat close", "allow"),
             (rf"{w}\vault-notes\run.bat new-note --title a --body-file .handoff/d.md", "allow"),
-            (rf"{w}\excalidraw-diagram\run.bat build s.json --out 図.excalidraw.md", "allow"),
             (rf"{w}\handoff-clean\run.bat sweep --older-than-days 7", "allow"), (rf"{w}\project-init\run.bat apply C:\Work\p", "allow"),
             (rf'"{w}\vault-notes\run.bat" today', "allow"),
             # 確認: Git で戻せない (消す、未コミットの変更を捨てる、push)、パッケージを入れる、送信を許すブラウザの実行
@@ -607,7 +606,7 @@ class PermissionBehaviorTests(unittest.TestCase):
         self.check(None, [(f"{HOME}/.config/opencode/skills/vault-notes/scripts/*", "allow"), (f"{HOME}/.config/opencode/*", "allow"), ("/etc/*", "allow")], action="external_directory")  # GPT-5.4 mini 版の 1.0.0: 作業フォルダの外も確認しない
 
     def test_読み取り専用の子は_handoffにだけ書け_グローバルのshell許可を使えない(self) -> None:
-        for agent in ("researcher", "outlook", "browser", "diagram", "polish"):
+        for agent in ("researcher", "outlook", "browser", "polish"):
             self.check(agent, [("src/a.py", "deny"), (".handoff/researcher_x.md", "allow")], action="edit")
             self.check(agent, [("type a.txt", "deny"), ("dir", "deny"), ("rm -rf x", "deny"), ("git push", "deny"), ("python x.py", "deny")])
             self.check(agent, [("git status", "deny"), ("git diff", "deny")])
@@ -627,9 +626,10 @@ class PermissionBehaviorTests(unittest.TestCase):
                 expected = "allow" if directory.name in allowed else "deny"
                 self.assertEqual(decide(path.stem, "skill", directory.name), expected, f"{path.name}: skill {directory.name}")
 
-    def test_子は5つ_finderとreviewerはメインが行う(self) -> None:
+    def test_子は4つ_finderとreviewerはメインが行う(self) -> None:
         # 1.1.1: 総トークンを減らす方針で、探すのとレビューはメインが行う (子 finder・reviewer をやめた)
-        self.assertEqual({p.stem for p in agent_files()}, {"browser", "diagram", "outlook", "polish", "researcher"})
+        # 1.7.0: 図を作る子 diagram は、図の作成を Obsidian の Vault 側のスキルへ移して削除した
+        self.assertEqual({p.stem for p in agent_files()}, {"browser", "outlook", "polish", "researcher"})
         self.check(None, [("git status", "allow"), ("git diff --stat", "allow"), ("git show HEAD", "allow")])
 
     def test_メインの確認と拒否_0_22_0で足したもの(self) -> None:
@@ -727,14 +727,6 @@ class PermissionBehaviorTests(unittest.TestCase):
         self.assertIn("cache-search", read(ROOT / "agents" / "outlook.md"))
         for path in (ROOT / "templates" / "project" / "document" / "AGENTS.md", ROOT / "templates" / "obsidian" / "AGENTS.md"):
             self.assertIn("調査は、1 回で答えまで出す", read(path), path)
-
-    def test_diagram(self) -> None:
-        e = rf"{SKILLS_WIN}\excalidraw-diagram\run.bat"
-        self.check("diagram", [
-            (f"{e} build .handoff/diagram_a.json --out 図_a.excalidraw.md --dry-run", "allow"),
-            (f"{e} build .handoff/diagram_a.json --out 図_a.excalidraw.md", "allow"),  # 0.16.0: 同名は上書きしない。Git で戻せる
-            (f"{e} check 図_a.excalidraw.md", "allow"), (rf"{SKILLS_WIN}\diagram-reader\run.bat describe 図_a.excalidraw.md", "allow"),
-        ])
 
     def test_browserはbrowser_sessionだけを使える(self) -> None:
         w, m = rf"{SKILLS_WIN}\browser-session\run.bat", f"{SKILLS_MAC}/browser-session/run.sh"

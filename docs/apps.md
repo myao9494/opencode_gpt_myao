@@ -10,7 +10,7 @@
 | `gantt` | gantt_react_myao | `127.0.0.1:8000` | タスクを探す・読む・作る・変える(削除はしない) |
 | `files` | file_manager | `127.0.0.1:8001` | 最近開いたフォルダ、人が開く URL |
 | `diff` | visual-diff-tool | `127.0.0.1:8078` | 2 つの画像・PDF・図面の差分を、数値と位置で読む |
-| `draw` | excalidraw_myao9494 | `127.0.0.1:3001` | 人が図を開く URL(図を読むのは `diagram-reader`、作るのは `excalidraw-diagram`) |
+| `draw` | excalidraw_myao9494 | `127.0.0.1:3001` | 人が図を開く URL(図を読むのは `diagram-reader`。図を作るスキルは 1.7.0 で Obsidian の Vault 側へ移した) |
 
 ポートは、各アプリの起動スクリプトの既定値(2026-11-07 に確認。重なりはない)。変えたときは、`skills/app-ecosystem/config.local.json` の `apps` に書く。
 

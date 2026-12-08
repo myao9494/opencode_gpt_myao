@@ -22,7 +22,7 @@
 | 既存ノートへのタグ付け | `vault-tags` |
 | ノートを開く・移動・改名(リンク自動更新)・リンク/タグ調査・プラグイン実行 | `obsidian-cli` |
 | Office・PDF・メール(`.msg` `.eml`)・RTF・ノート埋め込みを読む | `doc-convert` |
-| 図の作成 / 図の読み取り(Excalidraw・draw.io) | `diagram` / `diagram-reader` |
+| 図の読み取り(Excalidraw・draw.io) | `diagram-reader` |
 | 計算・単位換算 / 手順書・長い資料 / 要件ヒアリング | `calc-check` / `doc-writing` / `interview` |
 | 文章の推敲(短い文 / 長い文書) | `yomiyasu` / `polish` |
 | 文字化けの調査・修復 | `mojibake` |
@@ -63,7 +63,7 @@
   - Web のリンク: スキル `browser-session` で読む(ページが多ければ子 `browser`)。
   - **リンク切れは直さない。** 行番号・リンクと、`links` が出した `[ファイルマネージャーでノートを開く](URL)` を報告する。
 - **触らないもの**:
-  - `.excalidraw.md` のファイル(文章として編集すると壊れる)。図を作るのは子 `diagram`。既存の図は上書きしない。
+  - `.excalidraw.md` のファイル(文章として編集すると壊れる)。既存の図は上書きしない。
   - 添付ファイル(`.md` 以外)。
   - ノートの frontmatter・見出しの構成・Templater(`<% %>`)・Dataview のコードブロックは、依頼が無ければ変えない。
 

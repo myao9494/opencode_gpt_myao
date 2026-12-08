@@ -20,7 +20,7 @@
 | 手順書・長い資料の作成 / 要件ヒアリング | `doc-writing` / `interview` |
 | 文章の推敲(短い文 / 長い文書) | `yomiyasu` / `polish` |
 | ノート保存・修正・議事録 | `vault-notes` |
-| 図の作成 / 図の読み取り | `diagram` / `diagram-reader` |
+| 図の読み取り | `diagram-reader` |
 | タスク・Git 差分・自作アプリ | `app-ecosystem` |
 | Redmine チケット・Wiki・作業時間 | `redmine` |
 | メール・予定・フォルダ整理 | `outlook` |

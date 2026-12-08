@@ -86,7 +86,7 @@ PyPI へ直接つなぐ間は、悪意のあるパッケージや、似た名前
 | Word・Excel・PowerPoint の中身の分析 | 文書の変換(`doc-convert`。出るのは目次だけ)と、目次から数百行を読むこと |
 | 画像 4 枚以上、10 ページを超える PDF | 画像 1〜3 枚、10 ページまでの PDF |
 | 10 以上のファイル・ノートを読む調査 | 探す(スキル `file-finder`)、数ファイルを読む、編集 |
-| メールを何通も読む(`outlook`)、Web の操作(`browser`)、長い文書の推敲(`polish`)、図を作る(`diagram`) | ユーザーと確認しながら進める作業 |
+| メールを何通も読む(`outlook`)、Web の操作(`browser`)、長い文書の推敲(`polish`) | ユーザーと確認しながら進める作業 |
 
 この基準は、共通 `AGENTS.md` に書いてある。元のハーネス(窓が約 13 万)は、メインのコンテキストを守るため、「5 つ以上のファイル」から子に任せていた。
 
@@ -100,8 +100,7 @@ PyPI へ直接つなぐ間は、悪意のあるパッケージや、似た名前
 | `agents/researcher.md` + スキル `doc-convert` | Word・Excel・PowerPoint・PDF・メール(`.msg` `.eml`)・RTF を Markdown に変換してから読む(`read` では読めないため)。画面には保存先と目次だけを出し、必要な部分だけを読ませる([docs/convert.md](convert.md)) |
 | スキル `obsidian-cli` | 公式の Obsidian CLI で、ノートを開く・整理する(名前の変更・移動でリンクが自動で直る)・調べる・プラグインのコマンドを実行する。メインが行う(1.1.1 で、子 `obsidian` と `obsidian-run` から置き換えた。[docs/obsidian.md](obsidian.md)) |
 | `skills/vault-notes/`、`commands/save-note.md`、`commands/fix-note.md` | ノートの保存(今日のフォルダー)と修正(バックアップ → 最小の変更)。メインが行う |
-| `agents/diagram.md` + スキル `excalidraw-diagram` | Excalidraw の図を、仕様から作り、点検する。読み戻しは、`diagram-reader` を使う。[docs/excalidraw.md](excalidraw.md) |
-| スキル `diagram-reader`、`commands/read-diagram.md` | 図(Excalidraw・draw.io)を、構造のデータから文章にして読む(画像の図は `read` で見る)。`researcher` と `diagram` が使い、`describe` はメインからも確認なしで使える(画像が見られない環境のため)。[docs/diagram-reader.md](diagram-reader.md) |
+| スキル `diagram-reader`、`commands/read-diagram.md` | 図(Excalidraw・draw.io)を、構造のデータから文章にして読む(画像の図は `read` で見る)。`researcher` が使い、`describe` はメインからも確認なしで使える(画像が見られない環境のため)。[docs/diagram-reader.md](diagram-reader.md) |
 | `commands/summarize.md` | 1.1.0 からメインで動く。Office は変換して、数百行で足りるなら自分で読む。重いファイル(1,000 行超、10 ページ超の PDF、画像 4 枚以上、大きな Office の文書)だけ `researcher` に任せる |
 | `skills/handoff-clean/`、`commands/handoff-clean.md` | `.handoff/` の古いファイルを、`_trash` へ退避する(削除はしない)。メインが、一覧を見せて承認を得てから行う。サブエージェントには持たせない |
 | `skills/create-subagent/` | 新しいサブエージェントを作る手順と、返し方の約束の原本(`handoff-block.md`) |
