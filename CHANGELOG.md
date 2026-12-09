@@ -4,6 +4,30 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.8.0 (2026-12-10)
+
+**「メールを見て」で Outlook を見に行くようにし、利用者本人の立場で作業する決まりを足した。** 利用者の依頼「会社で試したら Outlook のメールを見に行かなかった。Obsidian に添付しているメールと混同していないか。作業は自分の立場・自分が関係することを中心に(ToDo は自分の分だけ)」。
+
+### 原因と思われる箇所
+
+- 共通 `AGENTS.md` の「コーディング以外の依頼は、必ず答える前に `file-finder` でローカル資料を探す」が、メールの依頼にも先に効いていた。Vault のノートに添付した `.msg` が見つかると、それで答えてしまう。
+- 同じく「ファイル形式ごとの読み方」に「メール(`.msg` `.eml`)は `doc-convert`」とあり、「メール」の語が `doc-convert` に結び付いていた。Outlook の子 `outlook` は「重い作業だけ子に任せる」の節に「メール・予定・フォルダ」とあるだけで、軽い確認では使わない読み方ができた。
+- Vault のテンプレートの対応表でも、「メール(`.msg` `.eml`)を読む → `doc-convert`」が上にあり、`outlook` は「メール・予定・フォルダ整理」(整理用に読める)だった。
+
+### 変えたこと
+
+- 共通 `AGENTS.md`: 「メール・予定は Outlook のこと。`file-finder` で探さず、すぐ子 `outlook`」を足した。`.msg` `.eml` は「メールのファイル(ノートの添付など、ファイルを指されたときだけ)」と書き分けた。`outlook` は「軽い確認でも必ず任せる」。**利用者本人の立場で作業する**(ToDo・予定・要点・返信案は、本人が担当・宛先・関係するものだけ。他人の ToDo は入れない。本人は `who --self`)を足した。
+- `templates/obsidian/AGENTS.md`: 「メールは 2 か所にある」の節(Outlook と、Vault に添付したメールのファイル)を足し、対応表の先頭を `outlook` にした。
+- `templates/project/document/AGENTS.md`: 対応表の `outlook` の行に「メールを見て」はこれ、と書いた。
+- 子 `outlook`(説明文と手順): Vault の `.msg` は探さない。ToDo・依頼は本人あて・本人が引き受けたものだけを拾い、CC で見ているだけ・他人あての件は入れない。
+- スキル `vault-notes` の議事録: ToDo は自分の分だけ(他人の担当は入れない)。
+- スキル `outlook-mail` の説明文を短くした(説明文の合計の上限に収めるため)。
+
+### 会社で手で行うこと
+
+- 本番の Vault の `AGENTS.md` を、`templates/obsidian/AGENTS.md` から写し直す(メールの節と対応表が変わった)。一般資料のプロジェクトの `AGENTS.md` も、`outlook` の行を写す。
+- 共通 `AGENTS.md`(`~/.config/opencode/AGENTS.md`)を、このリポジトリの `AGENTS.md` で置き換える。
+
 ## 1.7.1 (2026-12-09)
 
 **スキル `vault-tags`(既存のノートにタグを付ける)を、このハーネスから外した。** 利用者の依頼「vault-tags を移す。移したものは OpenCode から消す方針」。スクリプト(`check`・`suggest`・`add`)とテストは、Obsidian の Vault の `.agents/skills/tag-organizer`(Claude Code・Codex・Gemini CLI が読む)へ、Vault の決まりに合わせて移した。

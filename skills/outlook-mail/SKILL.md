@@ -1,6 +1,6 @@
 ---
 name: outlook-mail
-description: 【子 outlook 用のOutlook操作手順】クラシック版Outlookのメール・予定・フォルダをスクリプトで操作する手順。通常は子エージェント outlook に任せる
+description: 【子 outlook 用】クラシック版Outlookのメール・予定・フォルダをスクリプトで操作する手順。通常は子 outlook に任せる
 ---
 
 ## コマンド早見表
