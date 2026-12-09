@@ -35,6 +35,12 @@ class Base(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.vault = Path(tmp.name) / "vault"
         (self.vault / ".obsidian").mkdir(parents=True)
+        self.wiki = Path(tmp.name) / "config" / "opencode" / "wiki"  # 1.9.0: wiki はコンフィグの中に 1 つ (どのフォルダから呼んでも同じ)
+        self.outside = Path(tmp.name) / "work"  # Vault ではない作業フォルダ
+        self.outside.mkdir()
+        old_env = os.environ.get(cli.WIKI_ENV)
+        os.environ[cli.WIKI_ENV] = str(self.wiki)
+        self.addCleanup(lambda: os.environ.pop(cli.WIKI_ENV, None) if old_env is None else os.environ.__setitem__(cli.WIKI_ENV, old_env))
         self.write("01_data/2026/11/07/B橋点検.md", SOURCE)
         self.write("05_people/山田 太郎.md", "---\ntags:\n---\n\n# 山田 太郎\n")
         self.write("99_knowledge/経費精算の締め日.md", "---\nai_generated: opencode\nai_reviewed: false\n---\n\n毎月 25 日。\n")
@@ -49,9 +55,9 @@ class Base(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def run_cli(self, *argv: str, now: dt.datetime = NOW) -> tuple[int, str, str]:
+    def run_cli(self, *argv: str, now: dt.datetime = NOW, cwd: Path | None = None) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
-        code = cli.main(list(argv), stdout=out, stderr=err, cwd=self.vault, now=now)
+        code = cli.main(list(argv), stdout=out, stderr=err, cwd=cwd or self.vault, now=now)
         return code, out.getvalue(), err.getvalue()
 
     def put(self, title: str = "B橋の点検", body: str = BODY, *extra: str, kind: str = "テーマ", summary: str = "B 橋の点検の周期と窓口",
@@ -62,29 +68,35 @@ class Base(unittest.TestCase):
     def text(self, relative: str) -> str:
         return (self.vault / relative).read_text(encoding="utf-8")
 
+    def wtext(self, name: str) -> str:
+        return (self.wiki / name).read_text(encoding="utf-8")
+
 
 class PutTests(Base):
     def test_ページと目次と記録を作り_検査OK(self) -> None:
         code, out, err = self.put()
         self.assertEqual(code, 0, out + err)
         self.assertIn("検査: OK", out)
-        page = self.text("20_wiki/B橋の点検.md")
+        page = self.wtext("B橋の点検.md")
         for line in ("created: 2026-12-08 10:00:00", "updated: 2026-12-08 10:00:00", "wiki_type: テーマ", 'summary: "B 橋の点検の周期と窓口"',
                      "ai_generated: opencode", "ai_reviewed: false"):
             self.assertIn(line, page)
-        index = self.text("20_wiki/index.md")
+        index = self.wtext("index.md")
         self.assertIn("- [[B橋の点検]] — B 橋の点検の周期と窓口 (出典 1・更新 2026-12-08)", index)
         self.assertIn("## 目的", index)
-        log = self.text("20_wiki/log.md")
+        log = self.wtext("log.md")
         self.assertIn("## [2026-12-08] ingest | B橋の点検", log)
-        self.assertIn("- 出典: 01_data/2026/11/07/B橋点検.md", log)
+        self.assertIn("- 出典: " + (self.vault / "01_data/2026/11/07/B橋点検.md").resolve().as_posix(), log)
+        self.assertFalse((self.vault / "20_wiki").exists(), "Vault の中には作らない")
+        page = self.wtext("B橋の点検.md")
+        self.assertIn("## 出典\n\n- `" + (self.vault / "01_data/2026/11/07/B橋点検.md").resolve().as_posix() + "`", page, "出典は絶対パスに直す")
 
     def test_dry_runは確かめるだけで書かない(self) -> None:
         code, out, _ = self.put("B橋の点検", BODY.replace("[[山田 太郎]]", "[[無いページ]]"), "--dry-run")
         self.assertEqual(code, 0, out)
         self.assertIn("[試行] 作るページ", out)
         self.assertIn("[[無いページ]]", out)
-        self.assertFalse((self.vault / "20_wiki").exists())
+        self.assertFalse((self.wiki).exists())
         code, out, _ = self.put("B橋の点検", "要点だけ。\n", "--dry-run")
         self.assertEqual(code, 2)
         self.assertIn("書いていません", out)
@@ -93,7 +105,7 @@ class PutTests(Base):
         code, out, _ = self.put(body="要点だけ。\n")
         self.assertEqual(code, 2)
         self.assertIn("「## 出典」の節がありません", out)
-        self.assertFalse((self.vault / "20_wiki/B橋の点検.md").exists())
+        self.assertFalse((self.wiki / "B橋の点検.md").exists())
 
     def test_無い出典_AIのまとめ_wikiのページは出典にできない(self) -> None:
         for source, message in (("[[無いノート]]", "Vault にありません"), ("[[B橋点検_summary]]", "未レビューの AI のまとめ"),
@@ -128,7 +140,7 @@ class PutTests(Base):
 
     def test_updateは作成日時を保ち_前の版を残し_未レビューに戻す(self) -> None:
         self.put()
-        page = self.vault / "20_wiki/B橋の点検.md"
+        page = self.wiki / "B橋の点検.md"
         page.write_text(page.read_text(encoding="utf-8").replace("ai_reviewed: false", "ai_reviewed: true"), encoding="utf-8")
         later = NOW + dt.timedelta(days=1)
         code, out, err = self.put("B橋の点検", BODY.replace("要点。", "要点 (直した)。"), "--update", now=later)
@@ -138,7 +150,7 @@ class PutTests(Base):
         self.assertIn("updated: 2026-12-09 10:00:00", text)
         self.assertIn("ai_reviewed: false", text)
         self.assertIn("未レビュー (ai_reviewed: false) に戻しました", out)
-        self.assertTrue(list((self.vault / ".handoff/backup/wiki").glob("*_B橋の点検.md")))
+        self.assertTrue(list((self.wiki / ".backup").glob("*_B橋の点検.md")))
 
     def test_引用の食い違いと切れたリンクを知らせる(self) -> None:
         body = BODY.replace("「5 年に 1 回」", "「3 年ごと」").replace("[[山田 太郎]]", "[[まだ無いページ]]")
@@ -163,7 +175,7 @@ class PutTests(Base):
         self.assertEqual(self.run_cli("init", "--purpose", "点検の周期を間違えない")[0], 0)
         self.put()
         self.put("C橋の点検", BODY, summary="C 橋")
-        index = self.text("20_wiki/index.md")
+        index = self.wtext("index.md")
         self.assertIn("点検の周期を間違えない", index)
         self.assertEqual(index.count("[[B橋の点検]]"), 1)
         self.assertIn("## テーマ (2)", index)
@@ -194,7 +206,9 @@ class ReadTests(Base):
         self.put()
         code, out, _ = self.run_cli("draft", "--title", "B橋の点検")
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.text(".handoff/wiki/B橋の点検.md").strip(), BODY.strip())
+        draft = self.text(".handoff/wiki/B橋の点検.md")
+        self.assertIn("周期は「5 年に 1 回」", draft)
+        self.assertIn("- `" + (self.vault / "01_data/2026/11/07/B橋点検.md").resolve().as_posix() + "`", draft)
 
 
 class MaintenanceTests(Base):
@@ -224,7 +238,7 @@ class MaintenanceTests(Base):
 
     def test_lintは目次の食い違いを見つけ_reindexで直る(self) -> None:
         self.put()
-        (self.vault / "20_wiki/B橋の点検.md").rename(self.vault / "20_wiki/改名.md")
+        (self.wiki / "B橋の点検.md").rename(self.wiki / "改名.md")
         _, out, _ = self.run_cli("lint")
         self.assertIn("目次が古い", out)
         code, out, _ = self.run_cli("reindex")
@@ -237,9 +251,9 @@ class MaintenanceTests(Base):
         self.put("B橋の点検2", BODY, summary="重複")
         code, out, _ = self.run_cli("retire", "--title", "B橋の点検2", "--into", "B橋の点検")
         self.assertEqual(code, 0, out)
-        self.assertTrue((self.vault / "20_wiki/B橋の点検2.md").exists())
-        self.assertIn("wiki_status: retired", self.text("20_wiki/B橋の点検2.md"))
-        self.assertIn("## 統合済み (1)", self.text("20_wiki/index.md"))
+        self.assertTrue((self.wiki / "B橋の点検2.md").exists())
+        self.assertIn("wiki_status: retired", self.wtext("B橋の点検2.md"))
+        self.assertIn("## 統合済み (1)", self.wtext("index.md"))
         _, out, _ = self.run_cli("lint")
         self.assertNotIn("重複の疑い", out)
 
@@ -247,16 +261,53 @@ class MaintenanceTests(Base):
         self.put()
         code, out, _ = self.run_cli("log", "--op", "lint", "--title", "定期の整理", "--text", "切れたリンクを 2 つ直した\n重複を 1 つ統合")
         self.assertEqual(code, 0, out)
-        log = self.text("20_wiki/log.md")
+        log = self.wtext("log.md")
         self.assertTrue(log.rstrip().endswith("- 重複を 1 つ統合"))
         self.assertIn("## [2026-12-08] lint | 定期の整理", log)
 
     def test_initは上書きしない(self) -> None:
         self.assertEqual(self.run_cli("init")[0], 0)
-        self.write("20_wiki/index.md", self.text("20_wiki/index.md").replace(cli.PURPOSE_PLACEHOLDER, "人が書いた目的"))
+        (self.wiki / "index.md").write_text(self.wtext("index.md").replace(cli.PURPOSE_PLACEHOLDER, "人が書いた目的"), encoding="utf-8")
         code, out, _ = self.run_cli("init", "--purpose", "上書き")
         self.assertIn("もうあります", out)
-        self.assertIn("人が書いた目的", self.text("20_wiki/index.md"))
+        self.assertIn("人が書いた目的", self.wtext("index.md"))
+
+
+class AnywhereTests(Base):
+    """1.9.0: wiki はコンフィグの中に 1 つ。Vault の外の作業フォルダからも使え、同じ wiki が見える。"""
+
+    def test_Vaultの外でも絶対パスの出典で作れ_Vaultから同じwikiが見える(self) -> None:
+        source = self.outside / "仕様" / "契約.txt"
+        source.parent.mkdir()
+        source.write_text("報告の期限は「翌月 10 日まで」とする。", encoding="utf-8")
+        draft = self.outside / ".handoff" / "wiki" / "d.md"
+        draft.parent.mkdir(parents=True)
+        draft.write_text("期限は「翌月 10 日まで」。\n\n## 出典\n\n- 仕様/契約.txt\n", encoding="utf-8")
+        code, out, err = self.run_cli("put", "--title", "契約の報告", "--type", "資料", "--summary", "報告の期限",
+                                      "--body-file", ".handoff/wiki/d.md", cwd=self.outside)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("- `" + source.resolve().as_posix() + "`", self.wtext("契約の報告.md"))
+        _, out, _ = self.run_cli("show")
+        self.assertIn("[[契約の報告]]", out)
+        _, out, _ = self.run_cli("lint", cwd=self.outside)
+        self.assertNotIn("出典が無い・使えない (", out)
+
+    def test_Vaultの外では_ノートのリンクを出典にできない(self) -> None:
+        draft = self.outside / "d.md"
+        draft.write_text("要点。\n\n## 出典\n\n- [[B橋点検]]\n", encoding="utf-8")
+        code, out, _ = self.run_cli("put", "--title", "x", "--type", "テーマ", "--summary", "x", "--body-file", str(draft), cwd=self.outside)
+        self.assertEqual(code, 2)
+        self.assertIn("Vault の中でしか探せません", out)
+
+    def test_Vaultのノートへの本文のリンクは知らせる(self) -> None:
+        code, out, _ = self.put()
+        self.assertEqual(code, 0)
+        self.assertIn("Vault のノートへのリンク", out)
+        self.assertIn("[[山田 太郎]]", out)
+
+    def test_置き場所の既定はコンフィグの中(self) -> None:
+        os.environ.pop(cli.WIKI_ENV, None)
+        self.assertEqual(cli.wiki_root(), (Path.home() / ".config" / "opencode" / "wiki").resolve())
 
 
 if __name__ == "__main__":

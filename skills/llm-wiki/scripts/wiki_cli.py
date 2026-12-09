@@ -1,9 +1,12 @@
-"""LLM wiki (Vault の 20_wiki/) を、決まった形で育てる補助コマンド (スキル llm-wiki から呼ぶ)。
+"""LLM wiki (コンフィグの ~/.config/opencode/wiki/) を、決まった形で育てる補助コマンド (スキル llm-wiki から呼ぶ)。
+
+wiki は、どの作業フォルダから呼んでも同じ 1 つ (1.9.0。以前は Vault の 20_wiki/)。置き場所は環境変数 OPENCODE_WIKI_DIR で変えられる。
+原典は絶対パスで出典に残す (どのフォルダから点検しても、たどれるように)。Vault の中で呼んだときだけ、[[ノート]] を Vault から探して絶対パスに直す。
 
 Karpathy の LLM Wiki と、Anthropic の「The components of agent memory」(2026-11-06) の考え方に合わせた。
 原典 (ノート・資料) は読むだけで、AI が wiki のページ (原典への地図) を書き、目次と記録を保つ。
 
-  init     : 20_wiki/ に目次 (index.md) と記録 (log.md) を作る (あれば何もしない)。--purpose で目的を書く
+  init     : wiki のフォルダに目次 (index.md) と記録 (log.md) を作る (あれば何もしない)。--purpose で目的を書く
   show     : 目次と、最近の記録を見せる (質問に答える前に読む。読み取りだけ)
   search   : wiki のページを語で探す (名前・要約・本文。読み取りだけ)
   draft    : 既存のページの本文を、直すための下書き (.handoff/wiki/) に書き出す
@@ -13,7 +16,7 @@ Karpathy の LLM Wiki と、Anthropic の「The components of agent memory」(20
   lint     : wiki を点検する (古い・切れたリンク・引用の食い違い・重複・大きすぎ・孤立。読み取りだけ)
   reindex  : 目次の一覧を、ページから作り直す
 
-書くのは Vault の 20_wiki/ と .handoff/wiki/ だけ。原典・人物ノート・知識ノートは書き換えない。削除はしない。
+書くのは wiki のフォルダ (前の版は その中の .backup/) と、作業フォルダの .handoff/wiki/ だけ。原典・人物ノート・知識ノートは書き換えない。削除はしない。
 書いた後に読み直し、最後の行に「検査: OK / NG」を出す (NG は終了コード 6)。標準ライブラリだけで動く。
 """
 from __future__ import annotations
@@ -30,7 +33,8 @@ import unicodedata
 from pathlib import Path
 from typing import TextIO
 
-WIKI_DIR = "20_wiki"
+WIKI_ENV = "OPENCODE_WIKI_DIR"
+BACKUP_DIR = ".backup"
 PEOPLE_DIR = "05_people"
 KNOWLEDGE_DIR = "99_knowledge"
 SUMMARY_DIR = "10_summary"
@@ -102,11 +106,19 @@ def is_within(path: Path, root: Path) -> bool:
     return path_s == root_s or path_s.startswith(root_s.rstrip("\\/") + os.sep)
 
 
-def find_vault(start: Path) -> Path:
+def find_vault(start: Path) -> Path | None:
+    """いまのフォルダから上へたどった Vault (.obsidian のある場所)。無ければ None (wiki は Vault が無くても使える)。"""
     for candidate in [start, *start.parents]:
         if (candidate / ".obsidian").is_dir():
             return candidate
-    raise WikiError(f"Obsidian の Vault が見つかりません ({start} から上に .obsidian がありません)。Vault の中で実行してください")
+    return None
+
+
+def wiki_root() -> Path:
+    override = os.environ.get(WIKI_ENV)
+    if override:
+        return Path(os.path.expanduser(override)).resolve()
+    return (Path.home() / ".config" / "opencode" / "wiki").resolve()
 
 
 def safe_title(title: str) -> str:
@@ -165,7 +177,6 @@ def build_page(created: str, updated: str, kind: str, summary: str, body: str, s
 class Vault:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
-        self.wiki = self.root / WIKI_DIR
         self._index: dict[str, list[Path]] | None = None
 
     def index(self) -> dict[str, list[Path]]:
@@ -205,11 +216,6 @@ class Vault:
         except ValueError:
             return str(path)
 
-    def pages(self) -> list[Path]:
-        if not self.wiki.is_dir():
-            return []
-        return sorted(p for p in self.wiki.glob("*.md") if p.name not in (INDEX, LOG))
-
     def stem_in(self, folder: str, stem: str) -> Path | None:
         directory = self.root / folder
         if not directory.is_dir():
@@ -221,14 +227,46 @@ class Vault:
         return None
 
 
-def ai_unreviewed(path: Path, vault: Vault) -> bool:
+class Store:
+    """wiki のフォルダ (どこから呼んでも同じ) と、いまの作業フォルダ・Vault (あれば)。"""
+
+    def __init__(self, wiki: Path, cwd: Path, vault: Vault | None) -> None:
+        self.wiki = wiki
+        self.cwd = cwd
+        self.vault = vault
+
+    def pages(self) -> list[Path]:
+        if not self.wiki.is_dir():
+            return []
+        return sorted(p for p in self.wiki.glob("*.md") if p.name not in (INDEX, LOG))
+
+    def page(self, target: str) -> Path | None:
+        """[[リンク]] の文字 → wiki のページ (大文字小文字は区別しない)。"""
+        name = target.strip().replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".md").lower()
+        for path in self.pages():
+            if path.stem.lower() == name:
+                return path
+        return None
+
+    def in_wiki(self, path: Path) -> bool:
+        return is_within(path.resolve(), self.wiki)
+
+    def show(self, path: Path) -> str:
+        """表示用のパス。wiki の中は wiki からの相対、ほかは絶対パス (/ 区切り)。"""
+        resolved = path.resolve()
+        if self.in_wiki(resolved):
+            return "wiki/" + resolved.relative_to(self.wiki).as_posix()
+        return resolved.as_posix()
+
+
+def ai_unreviewed(path: Path) -> bool:
     """未レビューの AI のまとめか (ai_generated があり ai_reviewed が true でない、または 10_summary/)。99_knowledge/ は人の知識。"""
-    top = vault.top(path)
-    if top == KNOWLEDGE_DIR or path.suffix.lower() != ".md":
+    parts = {p.lower() for p in path.resolve().parts}
+    if KNOWLEDGE_DIR in parts or path.suffix.lower() != ".md":
         return False
     front, _ = split_front(read_text(path, 4096))
     reviewed = (front.get("ai_reviewed") or "").lower() in ("true", "yes")
-    return (top == SUMMARY_DIR or bool(front.get("ai_generated"))) and not reviewed
+    return (SUMMARY_DIR in parts or bool(front.get("ai_generated"))) and not reviewed
 
 
 # ---------------------------------------------------------------- 本文の読み取り
@@ -251,11 +289,11 @@ def source_items(section: str) -> list[str]:
         if not match:
             continue
         text = match.group(1).strip()
+        code = re.search(r"`([^`]+)`", text)
         link = LINK_RE.search(text)
-        if link:
+        if link and not (code and code.start() < link.start()):
             items.append("[[" + link.group(1).strip() + "]]")
             continue
-        code = re.search(r"`([^`]+)`", text)
         target = code.group(1) if code else re.split(r"\s+[—–-]\s+|\s+\(", text)[0]
         if target.strip():
             items.append(target.strip())
@@ -266,24 +304,40 @@ def link_targets(text: str) -> list[str]:
     return list(dict.fromkeys(m.group(1).strip() for m in LINK_RE.finditer(text) if m.group(1).strip()))
 
 
-def resolve_source(item: str, vault: Vault, cwd: Path) -> tuple[Path | None, str]:
+def resolve_source(item: str, store: Store) -> tuple[Path | None, str]:
     """出典の 1 つ → (ファイル, 問題)。問題が空なら使ってよい。"""
     if item.startswith("[["):
         name = item[2:-2]
-        path = vault.resolve(name)
+        if store.page(name) is not None:
+            return store.page(name), f"{item} は wiki のページです (出典は原典にする。wiki のページは本文で [[ ]] にする)"
+        if store.vault is None:
+            return None, f"{item} は Vault の中でしか探せません (原典は絶対パスで `C:/…/ノート.md` のように書く)"
+        path = store.vault.resolve(name)
         if path is None:
-            return None, f"[[{name}]] が Vault にありません"
+            return None, f"{item} が Vault にありません"
     else:
         raw = Path(os.path.expanduser(item.strip().strip('"')))
-        path = raw if raw.is_absolute() else (vault.root / raw if (vault.root / raw).exists() else cwd / raw)
+        if raw.is_absolute():
+            path = raw
+        elif store.vault is not None and (store.vault.root / raw).exists():
+            path = store.vault.root / raw
+        else:
+            path = store.cwd / raw
         if not path.exists():
             return None, f"{item} がありません"
-    top = vault.top(path)
-    if top == WIKI_DIR:
+    path = path.resolve()
+    if store.in_wiki(path):
         return path, f"{item} は wiki のページです (出典は原典にする。wiki のページは本文で [[ ]] にする)"
-    if ai_unreviewed(path, vault):
+    if ai_unreviewed(path):
         return path, f"{item} は未レビューの AI のまとめです (原典を読んで、原典を出典にする)"
     return path, ""
+
+
+def with_sources(body: str, files: list[Path]) -> str:
+    """出典の節を、絶対パスの箇条書きに直す (どのフォルダから点検しても、たどれるように)。"""
+    main, _ = split_sources(body)
+    lines = [f"- `{p.as_posix()}`" for p in dict.fromkeys(files)]
+    return main.rstrip("\n") + "\n\n## 出典\n\n" + "\n".join(lines)
 
 
 def page_info(path: Path) -> dict[str, str]:
@@ -297,9 +351,9 @@ def page_info(path: Path) -> dict[str, str]:
 
 # ---------------------------------------------------------------- 目次と記録
 
-def index_list(vault: Vault) -> str:
+def index_list(store: Store) -> str:
     groups: dict[str, list[str]] = {kind: [] for kind in [*TYPES, RETIRED]}
-    for path in vault.pages():
+    for path in store.pages():
         info = page_info(path)
         kind = RETIRED if info["status"] == "retired" else (info["type"] if info["type"] in TYPES else "テーマ")
         _, sources = split_sources(info["body"])
@@ -332,28 +386,28 @@ def new_log(now: dt.datetime) -> str:
                       "# LLM wiki の記録", "", "追記だけ。見出しは `## [日付] 種類 | 題名` (種類: init / ingest / query / lint / retire)。", ""])
 
 
-def ensure_wiki(vault: Vault, now: dt.datetime, purpose: str | None = None) -> list[str]:
+def ensure_wiki(store: Store, now: dt.datetime, purpose: str | None = None) -> list[str]:
     created = []
-    vault.wiki.mkdir(parents=True, exist_ok=True)
-    if not (vault.wiki / INDEX).exists():
-        write_text(vault.wiki / INDEX, new_index(now, purpose) + "\n" + index_list(vault))
+    store.wiki.mkdir(parents=True, exist_ok=True)
+    if not (store.wiki / INDEX).exists():
+        write_text(store.wiki / INDEX, new_index(now, purpose) + "\n" + index_list(store))
         created.append(INDEX)
-    if not (vault.wiki / LOG).exists():
-        write_text(vault.wiki / LOG, new_log(now))
+    if not (store.wiki / LOG).exists():
+        write_text(store.wiki / LOG, new_log(now))
         created.append(LOG)
     return created
 
 
-def rebuild_index(vault: Vault) -> str:
-    path = vault.wiki / INDEX
-    text = head_of_index(read_text(path)) + "\n\n" + index_list(vault)
+def rebuild_index(store: Store) -> str:
+    path = store.wiki / INDEX
+    text = head_of_index(read_text(path)) + "\n\n" + index_list(store)
     write_text(path, text)
     return text
 
 
-def append_log(vault: Vault, now: dt.datetime, op: str, title: str, lines: list[str]) -> str:
+def append_log(store: Store, now: dt.datetime, op: str, title: str, lines: list[str]) -> str:
     entry = "\n".join([f"## [{now:%Y-%m-%d}] {op} | {title}", *[f"- {line}" for line in lines if line], ""])
-    path = vault.wiki / LOG
+    path = store.wiki / LOG
     current = read_text(path)
     write_text(path, current.rstrip("\n") + "\n\n" + entry)
     return entry
@@ -369,36 +423,37 @@ def report_check(problems: list[str], ok_text: str, out: TextIO) -> int:
 
 # ---------------------------------------------------------------- コマンド
 
-def cmd_init(vault: Vault, now: dt.datetime, purpose: str | None, out: TextIO) -> int:
-    created = ensure_wiki(vault, now, purpose)
+def cmd_init(store: Store, now: dt.datetime, purpose: str | None, out: TextIO) -> int:
+    created = ensure_wiki(store, now, purpose)
     if not created:
-        out.write(f"{WIKI_DIR}/ はもうあります (何も変えていません)。目的を変えるときは {WIKI_DIR}/{INDEX} の「目的」を edit で直す\n")
+        out.write(f"wiki ({store.wiki.as_posix()}) はもうあります (何も変えていません)。目的を変えるときは {store.show(store.wiki / INDEX)} の「目的」を edit で直す\n")
         return 0
     if INDEX in created and LOG in created:
-        append_log(vault, now, "init", "wiki を作った", [f"目的: {purpose}" if purpose else "目的: (未記入)"])
-    out.write(f"作りました: {', '.join(f'{WIKI_DIR}/{c}' for c in created)}\n")
-    problems = [f"{c} がありません" for c in (INDEX, LOG) if not (vault.wiki / c).is_file()]
-    if purpose and purpose not in read_text(vault.wiki / INDEX):
+        append_log(store, now, "init", "wiki を作った", [f"目的: {purpose}" if purpose else "目的: (未記入)"])
+    out.write(f"作りました: {', '.join(store.show(store.wiki / c) for c in created)} (場所: {store.wiki.as_posix()})\n")
+    problems = [f"{c} がありません" for c in (INDEX, LOG) if not (store.wiki / c).is_file()]
+    if purpose and purpose not in read_text(store.wiki / INDEX):
         problems.append("目的が目次にありません")
     return report_check(problems, "目次と記録を読み直した", out)
 
 
-def last_logs(vault: Vault, count: int) -> list[tuple[str, str, str]]:
-    return LOG_HEAD_RE.findall(read_text(vault.wiki / LOG))[-count:]
+def last_logs(store: Store, count: int) -> list[tuple[str, str, str]]:
+    return LOG_HEAD_RE.findall(read_text(store.wiki / LOG))[-count:]
 
 
-def cmd_show(vault: Vault, now: dt.datetime, count: int, out: TextIO) -> int:
-    if not (vault.wiki / INDEX).is_file():
-        out.write(f"LLM wiki はまだありません ({WIKI_DIR}/{INDEX} が無い)。質問には file-finder で答える。取り込みを頼まれたら put が作る\n")
+def cmd_show(store: Store, now: dt.datetime, count: int, out: TextIO) -> int:
+    if not (store.wiki / INDEX).is_file():
+        out.write(f"LLM wiki はまだありません ({store.wiki.as_posix()}/{INDEX} が無い)。質問には file-finder で答える。取り込みを頼まれたら put が作る\n")
         return 0
-    _, body = split_front(read_text(vault.wiki / INDEX))
+    _, body = split_front(read_text(store.wiki / INDEX))
+    out.write(f"場所: {store.wiki.as_posix()} (どのフォルダから呼んでも同じ wiki。ページは この中の「題名.md」を read で読む)\n\n")
     out.write(body.replace(MARKER + "\n", "").strip("\n") + "\n")
-    logs = last_logs(vault, count)
+    logs = last_logs(store, count)
     if logs:
         out.write(f"\n## 最近の記録 ({len(logs)} 件)\n")
         out.write("".join(f"- [{d}] {op} | {title}\n" for d, op, title in logs))
-    lints = [d for d, op, _ in LOG_HEAD_RE.findall(read_text(vault.wiki / LOG)) if op == "lint"]
-    pages = len(vault.pages())
+    lints = [d for d, op, _ in LOG_HEAD_RE.findall(read_text(store.wiki / LOG)) if op == "lint"]
+    pages = len(store.pages())
     if pages >= 5:
         days = (now.date() - dt.date.fromisoformat(lints[-1])).days if lints else None
         if days is None or days >= 30:
@@ -407,12 +462,12 @@ def cmd_show(vault: Vault, now: dt.datetime, count: int, out: TextIO) -> int:
     return 0
 
 
-def cmd_search(vault: Vault, terms: list[str], limit: int, out: TextIO) -> int:
+def cmd_search(store: Store, terms: list[str], limit: int, out: TextIO) -> int:
     keys = [norm(t) for t in terms if norm(t)]
     if not keys:
         raise WikiError("探す語を指定してください")
     scored = []
-    for path in vault.pages():
+    for path in store.pages():
         info = page_info(path)
         fields = {"名前": norm(info["name"]), "要約": norm(info["summary"]), "本文": norm(info["body"])}
         score, hits = 0, []
@@ -436,47 +491,52 @@ def cmd_search(vault: Vault, terms: list[str], limit: int, out: TextIO) -> int:
     return 0
 
 
-def find_page(vault: Vault, title: str) -> Path:
+def find_page(store: Store, title: str) -> Path:
     name = safe_title(title)
-    path = vault.wiki / f"{name}.md"
+    path = store.wiki / f"{name}.md"
     if not path.is_file():
-        near = difflib.get_close_matches(name, [p.stem for p in vault.pages()], n=3, cutoff=0.5)
+        near = difflib.get_close_matches(name, [p.stem for p in store.pages()], n=3, cutoff=0.5)
         raise WikiError(f"wiki のページ '{name}' がありません" + (f" (近い名前: {'、'.join(near)})" if near else ""))
     return path
 
 
-def cmd_draft(vault: Vault, title: str, out: TextIO) -> int:
-    path = find_page(vault, title)
+def cmd_draft(store: Store, title: str, out: TextIO) -> int:
+    path = find_page(store, title)
     info = page_info(path)
-    target = vault.root / ".handoff" / "wiki" / f"{path.stem}.md"
+    target = store.cwd / ".handoff" / "wiki" / f"{path.stem}.md"
     write_text(target, info["body"].strip("\n") + "\n")
-    out.write(f"下書きに書き出しました: {vault.rel(target)}\n  種類: {info['type']} / 要約: {info['summary']}\n"
-              f"edit で直し、put --title \"{path.stem}\" --type {info['type'] or 'テーマ'} --summary \"…\" --body-file {vault.rel(target)} --update で戻す\n")
+    out.write(f"下書きに書き出しました: .handoff/wiki/{path.stem}.md\n  種類: {info['type']} / 要約: {info['summary']}\n"
+              f"edit で直し、put --title \"{path.stem}\" --type {info['type'] or 'テーマ'} --summary \"…\" --body-file .handoff/wiki/{path.stem}.md --update で戻す\n")
     problems = [] if read_back_text(target).strip("\n") == info["body"].strip("\n") else ["下書きが、ページの本文と違います"]
     return report_check(problems, "下書きを読み直した", out)
 
 
-def check_body(vault: Vault, body: str, cwd: Path, name: str) -> tuple[list[str], list[str], list[Path]]:
+def check_body(store: Store, body: str, name: str) -> tuple[list[str], list[str], list[Path]]:
     """(書けない理由, 注意, 出典のファイル)。"""
     errors, notes, files = [], [], []
     main, section = split_sources(body)
     if not section:
-        errors.append("本文に「## 出典」の節がありません (原典を 1 つ以上、- [[ノート]] か - `パス` で並べる)")
+        errors.append("本文に「## 出典」の節がありません (原典を 1 つ以上、- `絶対パス` で並べる。Vault の中なら - [[ノート]] でもよい)")
     items = source_items(section)
     if section and not items:
         errors.append("「## 出典」に原典がありません")
     for item in items:
-        path, problem = resolve_source(item, vault, cwd)
+        path, problem = resolve_source(item, store)
         if problem:
             errors.append("出典: " + problem)
         elif path is not None:
             files.append(path)
     if len(body) > MAX_PAGE_CHARS:
         errors.append(f"本文が {len(body):,} 文字で、上限 {MAX_PAGE_CHARS:,} を超えています (要点に絞るか、ページを分ける。原典を写さない)")
-    missing = [t for t in link_targets(main) if vault.resolve(t) is None and t != name]
+    others = [t for t in link_targets(main) if store.page(t) is None and t != name]
+    outside = [t for t in others if store.vault is not None and store.vault.resolve(t) is not None]
+    missing = [t for t in others if t not in outside]
+    if outside:
+        notes.append(f"注意: Vault のノートへのリンクが {len(outside)} 個: " + "、".join(f"[[{m}]]" for m in outside)
+                     + " (wiki は Vault の外にあるので開けない。原典なら「## 出典」に入れ、人は名前だけを書く)")
     if missing:
         notes.append(f"注意: 見つからないリンクが {len(missing)} 個: " + "、".join(f"[[{m}]]" for m in missing)
-                     + " (名前を確かめる。まだ無い wiki のページなら、後で作るか [[ ]] を外す)")
+                     + " ([[ ]] は wiki のページだけ。まだ無いページなら、後で作るか [[ ]] を外す)")
     quotes = list(dict.fromkeys(m.group(1) for m in QUOTE_RE.finditer(main)))
     texts = [p for p in files if p.suffix.lower() in TEXT_SUFFIXES and p.is_file()]
     if quotes and texts:
@@ -488,13 +548,12 @@ def check_body(vault: Vault, body: str, cwd: Path, name: str) -> tuple[list[str]
                          + " (原文どおりに直す。言い換えなら「」を外す)")
         elif loose:
             notes.append(f"注意: 「」の引用 {len(loose)} 個が、テキストの出典に見つかりません (Office・PDF の出典は照合していない。原文どおりかを確かめる)")
-    people = [t for t in link_targets(main) if (p := vault.resolve(t)) is not None and vault.top(p) == PEOPLE_DIR]
-    if re.search(r"(?m)^#{1,3} .*(人物|担当者一覧)", main) and not people:
-        notes.append("注意: 人のことは人物ノート (スキル people) に書き、wiki では [[人物ノート]] にリンクするだけにする")
+    if re.search(r"(?m)^#{1,3} .*(人物|担当者一覧)", main):
+        notes.append("注意: 人のことは人物ノート (スキル people) に書き、wiki では名前を書くだけにする")
     return errors, notes, files
 
 
-def cmd_put(vault: Vault, now: dt.datetime, cwd: Path, title: str, kind: str, summary: str, body_file: str, update: bool, op: str,
+def cmd_put(store: Store, now: dt.datetime, title: str, kind: str, summary: str, body_file: str, update: bool, op: str,
             note: str | None, out: TextIO, dry_run: bool = False) -> int:
     name = safe_title(title)
     summary = re.sub(r"\s+", " ", summary).strip()
@@ -503,11 +562,11 @@ def cmd_put(vault: Vault, now: dt.datetime, cwd: Path, title: str, kind: str, su
     if len(summary) > MAX_SUMMARY_CHARS:
         raise WikiError(f"--summary が {len(summary)} 文字です ({MAX_SUMMARY_CHARS} 文字以内の 1 行にする)")
     for folder, where, skill in ((PEOPLE_DIR, "人物ノート", "people"), (KNOWLEDGE_DIR, "知識ノート", "vault-notes の「知識ノート」")):
-        same = vault.stem_in(folder, name)
+        same = store.vault.stem_in(folder, name) if store.vault is not None else None
         if same:
-            raise WikiError(f"同じ名前の{where}があります: {vault.rel(same)}。そのことは {skill} で直し、wiki からは [[{same.stem}]] にリンクする")
+            raise WikiError(f"同じ名前の{where}があります: {same.as_posix()}。そのことは {skill} で直し、wiki には書かない (知識ノートは出典にしてよい)")
     source = Path(body_file)
-    source = source if source.is_absolute() else cwd / source
+    source = source if source.is_absolute() else store.cwd / source
     if not source.is_file():
         raise WikiError(f"本文のファイルがありません: {body_file}")
     if source.stat().st_size > MAX_BODY_BYTES:
@@ -517,22 +576,19 @@ def cmd_put(vault: Vault, now: dt.datetime, cwd: Path, title: str, kind: str, su
         raise WikiError("本文が空です")
     if body.lstrip().startswith("---"):
         raise WikiError("本文が --- で始まっています (frontmatter は自動で付けます。本文から外してください)")
-    target = vault.wiki / f"{name}.md"
+    target = store.wiki / f"{name}.md"
     existed = target.is_file()
     if existed and not update:
         raise WikiError(f"wiki のページ '{name}' はもうあります。直すなら、draft で本文を書き出して直し、--update を付ける (別の話題なら題名を変える)")
     if update and not existed:
         raise WikiError(f"wiki のページ '{name}' がありません (新しく作るなら --update を外す)")
-    errors, notes, files = check_body(vault, body, cwd, name)
+    errors, notes, files = check_body(store, body, name)
     if errors:
         out.write("書いていません。直してから、もう一度 put する:\n" + "".join(f"- {e}\n" for e in errors))
         return 2
-    elsewhere = [p for p in vault.index().get(name.lower(), []) if vault.top(p) != WIKI_DIR]
-    if elsewhere:
-        notes.append(f"注意: wiki の外に同じ名前のノートがあります ({vault.rel(elsewhere[0])})。[[{name}]] が wiki を指すとは限らないので、"
-                     f"リンクはフォルダつき [[{WIKI_DIR}/{name}]] にする")
+    body = with_sources(body, files)
     if dry_run:
-        out.write(f"[試行] {'直す' if existed else '作る'}ページ: {WIKI_DIR}/{name}.md ({kind}。本文 {len(body):,} 文字、出典 {len(files)} 件)。書けます\n")
+        out.write(f"[試行] {'直す' if existed else '作る'}ページ: wiki/{name}.md ({kind}。本文 {len(body):,} 文字、出典 {len(files)} 件)。書けます\n")
         out.write("".join(n + "\n" for n in notes))
         out.write("実際には何も書いていません (提案して了承を得たら、--dry-run を外して put する)\n")
         return 0
@@ -541,18 +597,17 @@ def cmd_put(vault: Vault, now: dt.datetime, cwd: Path, title: str, kind: str, su
         old = page_info(target)
         created = old["created"] or created
         was_reviewed = old["reviewed"] in ("true", "yes")
-        backup = vault.root / ".handoff" / "backup" / "wiki" / f"{now:%Y%m%d-%H%M%S}_{name}.md"
+        backup = store.wiki / BACKUP_DIR / f"{now:%Y%m%d-%H%M%S}_{name}.md"
         backup.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(target, backup)
-    ensure_wiki(vault, now)
+    ensure_wiki(store, now)
     write_text(target, build_page(created, stamp(now), kind, summary, body))
-    vault._index = None
-    rebuild_index(vault)
-    lines = ["出典: " + "、".join(vault.rel(p) for p in files), f"メモ: {note}" if note else ""]
-    entry = append_log(vault, now, op, name, lines)
-    out.write(f"{'直しました' if existed else '作りました'}: {WIKI_DIR}/{name}.md ({kind}。本文 {len(body):,} 文字、出典 {len(files)} 件)\n")
+    rebuild_index(store)
+    lines = ["出典: " + "、".join(store.show(p) for p in files), f"メモ: {note}" if note else ""]
+    entry = append_log(store, now, op, name, lines)
+    out.write(f"{'直しました' if existed else '作りました'}: wiki/{name}.md ({kind}。本文 {len(body):,} 文字、出典 {len(files)} 件)\n")
     if backup:
-        out.write(f"  前の版: {vault.rel(backup)}\n")
+        out.write(f"  前の版: {store.show(backup)}\n")
     if was_reviewed:
         out.write("  人がレビュー済みのページだったので、未レビュー (ai_reviewed: false) に戻しました。報告に書く\n")
     out.write("".join(n + "\n" for n in notes))
@@ -562,63 +617,62 @@ def cmd_put(vault: Vault, now: dt.datetime, cwd: Path, title: str, kind: str, su
         problems.append("ページの本文が、渡した本文と違います")
     if info["type"] != kind or info["summary"] != summary or info["updated"] != stamp(now):
         problems.append("ページの種類・要約・更新日時が違います")
-    if f"[[{name}]]" not in read_text(vault.wiki / INDEX):
+    if f"[[{name}]]" not in read_text(store.wiki / INDEX):
         problems.append("目次にページがありません")
-    if not read_text(vault.wiki / LOG).rstrip("\n").endswith(entry.rstrip("\n")):
+    if not read_text(store.wiki / LOG).rstrip("\n").endswith(entry.rstrip("\n")):
         problems.append("記録の最後に、この件がありません")
     return report_check(problems, "ページ・目次・記録を読み直した", out)
 
 
-def cmd_retire(vault: Vault, now: dt.datetime, title: str, into: str, out: TextIO) -> int:
-    path = find_page(vault, title)
-    keep = find_page(vault, into)
+def cmd_retire(store: Store, now: dt.datetime, title: str, into: str, out: TextIO) -> int:
+    path = find_page(store, title)
+    keep = find_page(store, into)
     if path == keep:
         raise WikiError("統合する先が、同じページです")
     old = page_info(path)
-    backup = vault.root / ".handoff" / "backup" / "wiki" / f"{now:%Y%m%d-%H%M%S}_{path.stem}.md"
+    backup = store.wiki / BACKUP_DIR / f"{now:%Y%m%d-%H%M%S}_{path.stem}.md"
     backup.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(path, backup)
     body = f"このページは [[{keep.stem}]] に統合した ({now:%Y-%m-%d})。内容は統合先を読む。\n\n## 出典\n\n- (統合先を見る)"
     write_text(path, build_page(old["created"] or stamp(now), stamp(now), old["type"] or "テーマ", f"[[{keep.stem}]] に統合した", body, "retired"))
-    vault._index = None
-    rebuild_index(vault)
-    entry = append_log(vault, now, "retire", path.stem, [f"統合先: [[{keep.stem}]]"])
-    out.write(f"統合済みにしました: {WIKI_DIR}/{path.stem}.md → [[{keep.stem}]] (削除はしていない。前の版: {vault.rel(backup)})\n"
+    rebuild_index(store)
+    entry = append_log(store, now, "retire", path.stem, [f"統合先: [[{keep.stem}]]"])
+    out.write(f"統合済みにしました: wiki/{path.stem}.md → [[{keep.stem}]] (削除はしていない。前の版: {store.show(backup)})\n"
               "  統合先に、このページの大事な内容が入っているかを確かめる。要らなくなったファイルを消すかは、人が決める\n")
     problems = []
     if page_info(path)["status"] != "retired":
         problems.append("統合済みの印がありません")
-    if not read_text(vault.wiki / LOG).rstrip("\n").endswith(entry.rstrip("\n")):
+    if not read_text(store.wiki / LOG).rstrip("\n").endswith(entry.rstrip("\n")):
         problems.append("記録の最後に、この件がありません")
     return report_check(problems, "ページ・目次・記録を読み直した", out)
 
 
-def cmd_log(vault: Vault, now: dt.datetime, op: str, title: str, text: str | None, out: TextIO) -> int:
-    if not (vault.wiki / LOG).is_file():
-        raise WikiError(f"{WIKI_DIR}/{LOG} がありません (まだ wiki が無い)")
+def cmd_log(store: Store, now: dt.datetime, op: str, title: str, text: str | None, out: TextIO) -> int:
+    if not (store.wiki / LOG).is_file():
+        raise WikiError(f"{store.show(store.wiki / LOG)} がありません (まだ wiki が無い)")
     title = re.sub(r"\s+", " ", title).strip()
     if not title:
         raise WikiError("--title が空です")
     lines = [line.strip().lstrip("-").strip() for line in (text or "").replace("\\n", "\n").splitlines() if line.strip()]
-    entry = append_log(vault, now, op, title, lines)
+    entry = append_log(store, now, op, title, lines)
     out.write(f"記録に足しました: {entry.splitlines()[0]}\n")
-    ok = read_text(vault.wiki / LOG).rstrip("\n").endswith(entry.rstrip("\n"))
+    ok = read_text(store.wiki / LOG).rstrip("\n").endswith(entry.rstrip("\n"))
     return report_check([] if ok else ["記録の最後に、この件がありません"], "記録を読み直した", out)
 
 
-def cmd_reindex(vault: Vault, out: TextIO) -> int:
-    if not (vault.wiki / INDEX).is_file():
-        raise WikiError(f"{WIKI_DIR}/{INDEX} がありません (init で作る)")
-    rebuild_index(vault)
-    pages = vault.pages()
+def cmd_reindex(store: Store, out: TextIO) -> int:
+    if not (store.wiki / INDEX).is_file():
+        raise WikiError(f"{store.show(store.wiki / INDEX)} がありません (init で作る)")
+    rebuild_index(store)
+    pages = store.pages()
     out.write(f"目次を作り直しました ({len(pages)} ページ。「目的」は変えていない)\n")
-    text = read_text(vault.wiki / INDEX)
+    text = read_text(store.wiki / INDEX)
     missing = [p.stem for p in pages if f"[[{p.stem}]]" not in text]
     return report_check([f"目次に無いページ: {'、'.join(missing)}"] if missing else [], "目次を読み直した", out)
 
 
-def cmd_lint(vault: Vault, cwd: Path, out: TextIO) -> int:
-    pages = vault.pages()
+def cmd_lint(store: Store, out: TextIO) -> int:
+    pages = store.pages()
     if not pages:
         out.write("wiki のページがありません (点検するものが無い)\n")
         return 0
@@ -640,12 +694,12 @@ def cmd_lint(vault: Vault, cwd: Path, out: TextIO) -> int:
         if not items:
             found["出典が無い・使えない"].append(f"[[{path.stem}]]: 出典がありません")
         for item in items:
-            file, problem = resolve_source(item, vault, cwd)
+            file, problem = resolve_source(item, store)
             if problem:
                 found["出典が無い・使えない"].append(f"[[{path.stem}]]: {problem}")
             elif file is not None:
                 files.append(file)
-        source_sets[path.stem] = tuple(sorted(vault.rel(f) for f in files))
+        source_sets[path.stem] = tuple(sorted(f.as_posix() for f in files))
         updated = parse_stamp(info["updated"])
         for file in files:
             try:
@@ -653,7 +707,7 @@ def cmd_lint(vault: Vault, cwd: Path, out: TextIO) -> int:
             except OSError:
                 continue
             if updated and changed > updated + dt.timedelta(minutes=1):
-                found["原典がページより新しい (古い恐れ)"].append(f"[[{path.stem}]]: {vault.rel(file)} が {changed:%Y-%m-%d %H:%M} に更新 (ページは {updated:%Y-%m-%d %H:%M})")
+                found["原典がページより新しい (古い恐れ)"].append(f"[[{path.stem}]]: {file.as_posix()} が {changed:%Y-%m-%d %H:%M} に更新 (ページは {updated:%Y-%m-%d %H:%M})")
         texts = [f for f in files if f.suffix.lower() in TEXT_SUFFIXES and f.is_file()]
         quotes = list(dict.fromkeys(m.group(1) for m in QUOTE_RE.finditer(main)))
         if quotes and texts and len(texts) == len(files):
@@ -668,15 +722,15 @@ def cmd_lint(vault: Vault, cwd: Path, out: TextIO) -> int:
             if len(info["body"]) > max(size, SMALL_PAGE_CHARS):
                 found["大きすぎる・原典より大きい"].append(f"[[{path.stem}]]: 本文 {len(info['body']):,} 文字が、原典の合計 {size:,} 文字より大きい (要点に絞る)")
         for target in link_targets(main):
-            resolved = vault.resolve(target)
+            resolved = store.page(target)
             if resolved is None:
                 broken.setdefault(target, []).append(path.stem)
-            elif vault.top(resolved) == WIKI_DIR and resolved.stem in inbound and resolved.stem != path.stem:
+            elif resolved.stem in inbound and resolved.stem != path.stem:
                 inbound[resolved.stem] += 1
         for folder, where in ((PEOPLE_DIR, "人物ノート"), (KNOWLEDGE_DIR, "知識ノート")):
-            same = vault.stem_in(folder, path.stem)
+            same = store.vault.stem_in(folder, path.stem) if store.vault is not None else None
             if same:
-                found["人物・知識ノートと重なる"].append(f"[[{path.stem}]]: 同じ名前の{where} {vault.rel(same)} がある (内容はそちらへ。wiki からはリンクだけ)")
+                found["人物・知識ノートと重なる"].append(f"[[{path.stem}]]: 同じ名前の{where} {same.as_posix()} がある (内容はそちらへ。wiki には書かない)")
     for target, where in sorted(broken.items(), key=lambda item: (-len(item[1]), item[0])):
         near = difflib.get_close_matches(target, names, n=1, cutoff=0.6)
         hint = f" → 候補: [[{near[0]}]] に張り替える" if near else (" → 2 か所以上から指されているので、ページを作る候補" if len(where) >= 2 else "")
@@ -689,10 +743,10 @@ def cmd_lint(vault: Vault, cwd: Path, out: TextIO) -> int:
                 found["重複の疑い"].append(f"[[{first}]] と [[{second}]]" + (" (出典が同じ)" if same_sources else " (名前が近い)"))
     if len(active) >= 3:
         found["孤立 (ほかのページからリンクが無い)"] += [f"[[{n}]]" for n in active if inbound.get(n, 0) == 0]
-    index_text = read_text(vault.wiki / INDEX)
+    index_text = read_text(store.wiki / INDEX)
     if not index_text:
-        found["目次が古い"].append(f"{WIKI_DIR}/{INDEX} がありません (init で作る)")
-    elif index_list(vault).strip() not in index_text:
+        found["目次が古い"].append(f"{store.show(store.wiki / INDEX)} がありません (init で作る)")
+    elif index_list(store).strip() not in index_text:
         found["目次が古い"].append("ページと目次が合っていません (reindex で作り直す)")
     total = 0
     out.write(f"# LLM wiki の点検 ({len(active)} ページ、統合済み {len(names) - len(active)})\n")
@@ -708,7 +762,7 @@ def cmd_lint(vault: Vault, cwd: Path, out: TextIO) -> int:
 # ---------------------------------------------------------------- 入口
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="wiki_cli", description=f"LLM wiki (Vault の {WIKI_DIR}/) を育てる補助 (原典は書き換えない。削除はしない)")
+    parser = argparse.ArgumentParser(prog="wiki_cli", description="LLM wiki (~/.config/opencode/wiki/。OPENCODE_WIKI_DIR で変えられる) を育てる補助 (原典は書き換えない。削除はしない)")
     sub = parser.add_subparsers(dest="command", required=True)
     init = sub.add_parser("init", help="目次と記録を作る (あれば何もしない)")
     init.add_argument("--purpose", help="この wiki で何を大事にするか (目次の「目的」)")
@@ -724,7 +778,7 @@ def build_parser() -> argparse.ArgumentParser:
     put.add_argument("--type", required=True, choices=list(TYPES), help="テーマ / 資料 / まとめ")
     put.add_argument("--summary", required=True, help=f"目次に載る 1 行の要約 ({MAX_SUMMARY_CHARS} 文字以内)")
     put.add_argument("--body-file", required=True, help="本文 (frontmatter なし。「## 出典」の節が要る)")
-    put.add_argument("--update", action="store_true", help="既存のページを直す (前の版は .handoff/backup/wiki/ に残る)")
+    put.add_argument("--update", action="store_true", help="既存のページを直す (前の版は wiki の .backup/ に残る)")
     put.add_argument("--op", default="ingest", choices=["ingest", "query", "lint"], help="記録の種類 (取り込み / 質問の答え / 整理)")
     put.add_argument("--note", help="記録に残す 1 行 (取り込んだ資料の名前など)")
     put.add_argument("--dry-run", action="store_true", help="書かずに、書けるかと注意だけを確かめる (提案の前に)")
@@ -752,24 +806,25 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
     work = (cwd or Path.cwd()).resolve()
     moment = (now or dt.datetime.now()).replace(microsecond=0)
     try:
-        vault = Vault(find_vault(work))
+        found_vault = find_vault(work)
+        store = Store(wiki_root(), work, Vault(found_vault) if found_vault else None)
         if args.command == "init":
-            return cmd_init(vault, moment, args.purpose, out)
+            return cmd_init(store, moment, args.purpose, out)
         if args.command == "show":
-            return cmd_show(vault, moment, max(1, args.log), out)
+            return cmd_show(store, moment, max(1, args.log), out)
         if args.command == "search":
-            return cmd_search(vault, args.terms, max(1, args.limit), out)
+            return cmd_search(store, args.terms, max(1, args.limit), out)
         if args.command == "draft":
-            return cmd_draft(vault, args.title, out)
+            return cmd_draft(store, args.title, out)
         if args.command == "put":
-            return cmd_put(vault, moment, work, args.title, args.type, args.summary, args.body_file, args.update, args.op, args.note, out, args.dry_run)
+            return cmd_put(store, moment, args.title, args.type, args.summary, args.body_file, args.update, args.op, args.note, out, args.dry_run)
         if args.command == "retire":
-            return cmd_retire(vault, moment, args.title, args.into, out)
+            return cmd_retire(store, moment, args.title, args.into, out)
         if args.command == "log":
-            return cmd_log(vault, moment, args.op, args.title, args.text, out)
+            return cmd_log(store, moment, args.op, args.title, args.text, out)
         if args.command == "lint":
-            return cmd_lint(vault, work, out)
-        return cmd_reindex(vault, out)
+            return cmd_lint(store, out)
+        return cmd_reindex(store, out)
     except WikiError as exc:
         err.write(f"エラー: {exc}\n")
         return 2
