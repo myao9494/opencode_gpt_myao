@@ -124,11 +124,10 @@ class PutTests(Base):
         code, out, err = self.put("締め日", body=body)
         self.assertEqual(code, 0, out + err)
 
-    def test_人物と知識ノートと同じ名前のページは作らない(self) -> None:
-        for title, skill in (("山田 太郎", "people"), ("経費精算の締め日", "知識ノート")):
-            code, _, err = self.put(title)
-            self.assertEqual(code, 2)
-            self.assertIn(skill, err)
+    def test_人物ノートと同じ名前のページは作らない(self) -> None:
+        code, _, err = self.put("山田 太郎")
+        self.assertEqual(code, 2)
+        self.assertIn("people", err)
 
     def test_既存のページは_updateが無いと上書きしない(self) -> None:
         self.put()
@@ -315,6 +314,60 @@ class AnywhereTests(Base):
     def test_置き場所の既定はコンフィグの中(self) -> None:
         os.environ.pop(cli.WIKI_ENV, None)
         self.assertEqual(cli.wiki_root(), (Path.home() / ".config" / "opencode" / "wiki").resolve())
+
+
+TAUGHT = """経費精算の締め日は毎月 25 日(利用者に教わった)。
+
+## 要点
+- 締め日は「毎月 25 日」。過ぎたら翌月に回す
+
+## 出典
+- 利用者
+"""
+
+
+class TaughtTests(Base):
+    """1.13.0: 知識ノート (99_knowledge/) を wiki の「教わったこと」にまとめた。出典は利用者と日付。聞かずに入れ、根拠にしてよい。"""
+
+    def test_利用者を出典にして作れる_日付が付く(self) -> None:
+        code, out, _ = self.put("経費精算の締め日", TAUGHT, "--op", "teach", kind="教わったこと", summary="経費精算の締め日は毎月 25 日")
+        self.assertEqual(code, 0, out)
+        self.assertIn("検査: OK", out)
+        page = self.wtext("経費精算の締め日.md")
+        self.assertIn("wiki_type: 教わったこと", page)
+        self.assertIn("- 利用者 (2026-12-08)", page)
+        index = self.wtext("index.md")
+        self.assertIn("## 教わったこと (1)", index)
+        self.assertIn("[[経費精算の締め日]]", index)
+        self.assertIn("teach | 経費精算の締め日", self.wtext("log.md"))
+
+    def test_教わった日が書いてあれば残す_ファイルの出典も併せてよい(self) -> None:
+        body = TAUGHT.replace("- 利用者\n", "- 利用者 (2026-11-30)\n- `" + (self.vault / "01_data/2026/11/07/B橋点検.md").as_posix() + "`\n")
+        code, out, _ = self.put("経費精算の締め日", body, kind="教わったこと", summary="締め日")
+        self.assertEqual(code, 0, out)
+        page = self.wtext("経費精算の締め日.md")
+        self.assertIn("- 利用者 (2026-11-30)", page)
+        self.assertIn("B橋点検.md`", page)
+
+    def test_教わったことには利用者の出典が要る(self) -> None:
+        code, out, _ = self.put("経費精算の締め日", BODY, kind="教わったこと", summary="締め日")
+        self.assertEqual(code, 2)
+        self.assertIn("利用者", out)
+
+    def test_ほかの種類では利用者を出典にできない(self) -> None:
+        code, out, _ = self.put("経費精算の締め日", TAUGHT, kind="テーマ", summary="締め日")
+        self.assertEqual(code, 2)
+        self.assertIn("--type 教わったこと", out)
+
+    def test_lintは利用者の出典を問題にしない(self) -> None:
+        self.put("経費精算の締め日", TAUGHT, kind="教わったこと", summary="締め日")
+        _, out, _ = self.run_cli("lint")
+        self.assertNotIn("経費精算の締め日]]: ", out.split("切れたリンク")[0])
+
+    def test_showは教わったことを聞かずに入れるよう案内する(self) -> None:
+        _, out, _ = self.run_cli("show")
+        self.assertIn("教わったこと", out)
+        self.assertIn("聞かずに", out)
 
 
 if __name__ == "__main__":

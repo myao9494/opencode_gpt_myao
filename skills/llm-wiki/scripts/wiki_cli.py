@@ -39,7 +39,10 @@ PEOPLE_DIR = "05_people"
 KNOWLEDGE_DIR = "99_knowledge"
 SUMMARY_DIR = "10_summary"
 INDEX, LOG = "index.md", "log.md"
-TYPES = {"テーマ": "案件・製品・設備・用語・手順など、1 つの話題", "資料": "条件・数値の多い 1 つの重要な資料", "まとめ": "比較・分析・質問の答え"}
+TYPES = {"テーマ": "案件・製品・設備・用語・手順など、1 つの話題", "資料": "条件・数値の多い 1 つの重要な資料", "まとめ": "比較・分析・質問の答え",
+         "教わったこと": "資料に無く、利用者に教わった用語・略称・社内の決まり・案件の事情 (出典は利用者)"}
+TAUGHT = "教わったこと"  # 1.13.0: 知識ノート (99_knowledge/) をまとめた。出典は「利用者 (日付)」。聞かずに入れ、根拠にしてよい
+USER_SOURCE_RE = re.compile(r"^\s*[-*]\s+利用者(?:\s*[(（]\s*(\d{4}-\d{2}-\d{2})[^)）]*[)）])?")
 RETIRED = "統合済み"
 MARKER = "<!-- ここから下は、スキル llm-wiki のスクリプトが作り直す。手で直さない -->"
 PURPOSE_PLACEHOLDER = "(この wiki で何を大事にするか。人が書き換えてよい。例: 契約の条件と数値は、原文どおりに引く)"
@@ -333,10 +336,10 @@ def resolve_source(item: str, store: Store) -> tuple[Path | None, str]:
     return path, ""
 
 
-def with_sources(body: str, files: list[Path]) -> str:
-    """出典の節を、絶対パスの箇条書きに直す (どのフォルダから点検しても、たどれるように)。"""
+def with_sources(body: str, files: list[Path], users: list[str] | None = None) -> str:
+    """出典の節を、絶対パスの箇条書きに直す (どのフォルダから点検しても、たどれるように)。利用者の出典は先頭に残す。"""
     main, _ = split_sources(body)
-    lines = [f"- `{p.as_posix()}`" for p in dict.fromkeys(files)]
+    lines = [f"- {u}" for u in users or []] + [f"- `{p.as_posix()}`" for p in dict.fromkeys(files)]
     return main.rstrip("\n") + "\n\n## 出典\n\n" + "\n".join(lines)
 
 
@@ -371,7 +374,7 @@ def head_of_index(text: str) -> str:
     """目次の、人が書く部分 (印より前)。印が消えていれば、生成した見出しより前。"""
     if MARKER in text:
         return text[: text.index(MARKER)].rstrip("\n")
-    match = re.search(r"(?m)^## (テーマ|資料|まとめ|統合済み) \(", text)
+    match = re.search(r"(?m)^## (テーマ|資料|まとめ|教わったこと|統合済み) \(", text)
     return (text[: match.start()] if match else text).rstrip("\n")
 
 
@@ -449,6 +452,7 @@ PROPOSE = (
     "  出典: `原典のパス`\n"
     "  この内容で入れてよいですか?\n"
     "  聞かないのは: 原典を読んでいない・ささいな事・その場かぎり・wiki に同じことがある・この会話で断られた、のときだけ\n"
+    "資料に無く利用者に教わったこと(用語・略称・社内の決まり・案件の事情)は、聞かずに --type 教わったこと(出典は - 利用者)で入れて報告する。根拠にしてよい\n"
 )
 
 
@@ -526,14 +530,25 @@ def cmd_draft(store: Store, title: str, out: TextIO) -> int:
     return report_check(problems, "下書きを読み直した", out)
 
 
-def check_body(store: Store, body: str, name: str) -> tuple[list[str], list[str], list[Path]]:
-    """(書けない理由, 注意, 出典のファイル)。"""
+def user_sources(section: str, now: dt.datetime) -> list[str]:
+    """出典の「- 利用者 (日付)」の行 (日付が無ければ今日)。"""
+    return list(dict.fromkeys(f"利用者 ({m.group(1) or now.date().isoformat()})" for m in map(USER_SOURCE_RE.match, section.splitlines()) if m))
+
+
+def check_body(store: Store, body: str, name: str, kind: str = "テーマ", now: dt.datetime | None = None) -> tuple[list[str], list[str], list[Path], list[str]]:
+    """(書けない理由, 注意, 出典のファイル, 利用者の出典)。"""
     errors, notes, files = [], [], []
     main, section = split_sources(body)
+    users = user_sources(section, now or dt.datetime.now())
     if not section:
-        errors.append("本文に「## 出典」の節がありません (原典を 1 つ以上、- `絶対パス` で並べる。Vault の中なら - [[ノート]] でもよい)")
-    items = source_items(section)
-    if section and not items:
+        errors.append("本文に「## 出典」の節がありません (原典を 1 つ以上、- `絶対パス` で並べる。Vault の中なら - [[ノート]] でもよい。"
+                      "利用者に教わったことなら --type 教わったこと で - 利用者)")
+    items = [i for i in source_items(section) if not i.startswith("利用者")]
+    if kind == TAUGHT and not users:
+        errors.append("教わったことの「## 出典」には「- 利用者」(教わった日があれば「- 利用者 (2026-12-01)」) が要る")
+    if kind != TAUGHT and users:
+        errors.append("出典が利用者です。利用者に教わったことは --type 教わったこと にする (資料から分かったことなら、原典を出典にする)")
+    if section and not items and not users:
         errors.append("「## 出典」に原典がありません")
     for item in items:
         path, problem = resolve_source(item, store)
@@ -565,7 +580,7 @@ def check_body(store: Store, body: str, name: str) -> tuple[list[str], list[str]
             notes.append(f"注意: 「」の引用 {len(loose)} 個が、テキストの出典に見つかりません (Office・PDF の出典は照合していない。原文どおりかを確かめる)")
     if re.search(r"(?m)^#{1,3} .*(人物|担当者一覧)", main):
         notes.append("注意: 人のことは人物ノート (スキル people) に書き、wiki では名前を書くだけにする")
-    return errors, notes, files
+    return errors, notes, files, users
 
 
 def cmd_put(store: Store, now: dt.datetime, title: str, kind: str, summary: str, body_file: str, update: bool, op: str,
@@ -576,10 +591,9 @@ def cmd_put(store: Store, now: dt.datetime, title: str, kind: str, summary: str,
         raise WikiError("--summary (目次に載る 1 行の要約) が空です")
     if len(summary) > MAX_SUMMARY_CHARS:
         raise WikiError(f"--summary が {len(summary)} 文字です ({MAX_SUMMARY_CHARS} 文字以内の 1 行にする)")
-    for folder, where, skill in ((PEOPLE_DIR, "人物ノート", "people"), (KNOWLEDGE_DIR, "知識ノート", "vault-notes の「知識ノート」")):
-        same = store.vault.stem_in(folder, name) if store.vault is not None else None
-        if same:
-            raise WikiError(f"同じ名前の{where}があります: {same.as_posix()}。そのことは {skill} で直し、wiki には書かない (知識ノートは出典にしてよい)")
+    same = store.vault.stem_in(PEOPLE_DIR, name) if store.vault is not None else None
+    if same:  # 知識ノート (99_knowledge/) は 1.13.0 で wiki の「教わったこと」にまとめたので、重なりは見ない
+        raise WikiError(f"同じ名前の人物ノートがあります: {same.as_posix()}。人のことは people で直し、wiki には書かない")
     source = Path(body_file)
     source = source if source.is_absolute() else store.cwd / source
     if not source.is_file():
@@ -597,11 +611,11 @@ def cmd_put(store: Store, now: dt.datetime, title: str, kind: str, summary: str,
         raise WikiError(f"wiki のページ '{name}' はもうあります。直すなら、draft で本文を書き出して直し、--update を付ける (別の話題なら題名を変える)")
     if update and not existed:
         raise WikiError(f"wiki のページ '{name}' がありません (新しく作るなら --update を外す)")
-    errors, notes, files = check_body(store, body, name)
+    errors, notes, files, users = check_body(store, body, name, kind, now)
     if errors:
         out.write("書いていません。直してから、もう一度 put する:\n" + "".join(f"- {e}\n" for e in errors))
         return 2
-    body = with_sources(body, files)
+    body = with_sources(body, files, users)
     if dry_run:
         out.write(f"[試行] {'直す' if existed else '作る'}ページ: wiki/{name}.md ({kind}。本文 {len(body):,} 文字、出典 {len(files)} 件)。書けます\n")
         out.write("".join(n + "\n" for n in notes))
@@ -618,7 +632,7 @@ def cmd_put(store: Store, now: dt.datetime, title: str, kind: str, summary: str,
     ensure_wiki(store, now)
     write_text(target, build_page(created, stamp(now), kind, summary, body))
     rebuild_index(store)
-    lines = ["出典: " + "、".join(store.show(p) for p in files), f"メモ: {note}" if note else ""]
+    lines = ["出典: " + "、".join(users + [store.show(p) for p in files]), f"メモ: {note}" if note else ""]
     entry = append_log(store, now, op, name, lines)
     out.write(f"{'直しました' if existed else '作りました'}: wiki/{name}.md ({kind}。本文 {len(body):,} 文字、出典 {len(files)} 件)\n")
     if backup:
@@ -693,7 +707,7 @@ def cmd_lint(store: Store, out: TextIO) -> int:
         return 0
     found: dict[str, list[str]] = {key: [] for key in (
         "出典が無い・使えない", "原典がページより新しい (古い恐れ)", "引用が原典に無い", "切れたリンク", "大きすぎる・原典より大きい",
-        "重複の疑い", "人物・知識ノートと重なる", "孤立 (ほかのページからリンクが無い)", "目次が古い")}
+        "重複の疑い", "人物ノートと重なる", "孤立 (ほかのページからリンクが無い)", "目次が古い")}
     inbound: dict[str, int] = {p.stem: 0 for p in pages}
     broken: dict[str, list[str]] = {}
     infos = {p.stem: page_info(p) for p in pages}
@@ -704,9 +718,10 @@ def cmd_lint(store: Store, out: TextIO) -> int:
         if info["status"] == "retired":
             continue
         main, section = split_sources(info["body"])
-        items = source_items(section)
+        users = [m for m in map(USER_SOURCE_RE.match, section.splitlines()) if m]
+        items = [i for i in source_items(section) if not i.startswith("利用者")]
         files: list[Path] = []
-        if not items:
+        if not items and not users:
             found["出典が無い・使えない"].append(f"[[{path.stem}]]: 出典がありません")
         for item in items:
             file, problem = resolve_source(item, store)
@@ -742,10 +757,9 @@ def cmd_lint(store: Store, out: TextIO) -> int:
                 broken.setdefault(target, []).append(path.stem)
             elif resolved.stem in inbound and resolved.stem != path.stem:
                 inbound[resolved.stem] += 1
-        for folder, where in ((PEOPLE_DIR, "人物ノート"), (KNOWLEDGE_DIR, "知識ノート")):
-            same = store.vault.stem_in(folder, path.stem) if store.vault is not None else None
-            if same:
-                found["人物・知識ノートと重なる"].append(f"[[{path.stem}]]: 同じ名前の{where} {same.as_posix()} がある (内容はそちらへ。wiki には書かない)")
+        same = store.vault.stem_in(PEOPLE_DIR, path.stem) if store.vault is not None else None
+        if same:
+            found["人物ノートと重なる"].append(f"[[{path.stem}]]: 同じ名前の人物ノート {same.as_posix()} がある (人のことはそちらへ。wiki には書かない)")
     for target, where in sorted(broken.items(), key=lambda item: (-len(item[1]), item[0])):
         near = difflib.get_close_matches(target, names, n=1, cutoff=0.6)
         hint = f" → 候補: [[{near[0]}]] に張り替える" if near else (" → 2 か所以上から指されているので、ページを作る候補" if len(where) >= 2 else "")
@@ -790,18 +804,18 @@ def build_parser() -> argparse.ArgumentParser:
     draft.add_argument("--title", required=True)
     put = sub.add_parser("put", help="下書きからページを作る・直す (--update)")
     put.add_argument("--title", required=True, help="ページの題名 (ファイル名になる)")
-    put.add_argument("--type", required=True, choices=list(TYPES), help="テーマ / 資料 / まとめ")
+    put.add_argument("--type", required=True, choices=list(TYPES), help="テーマ / 資料 / まとめ / 教わったこと (出典は - 利用者)")
     put.add_argument("--summary", required=True, help=f"目次に載る 1 行の要約 ({MAX_SUMMARY_CHARS} 文字以内)")
     put.add_argument("--body-file", required=True, help="本文 (frontmatter なし。「## 出典」の節が要る)")
     put.add_argument("--update", action="store_true", help="既存のページを直す (前の版は wiki の .backup/ に残る)")
-    put.add_argument("--op", default="ingest", choices=["ingest", "query", "lint"], help="記録の種類 (取り込み / 質問の答え / 整理)")
+    put.add_argument("--op", default="ingest", choices=["ingest", "query", "lint", "teach"], help="記録の種類 (取り込み / 質問の答え / 整理)")
     put.add_argument("--note", help="記録に残す 1 行 (取り込んだ資料の名前など)")
     put.add_argument("--dry-run", action="store_true", help="書かずに、書けるかと注意だけを確かめる (提案の前に)")
     retire = sub.add_parser("retire", help="重複したページを、統合先への案内にする (削除はしない)")
     retire.add_argument("--title", required=True)
     retire.add_argument("--into", required=True)
     log = sub.add_parser("log", help="記録に 1 件足す")
-    log.add_argument("--op", required=True, choices=["ingest", "query", "lint"])
+    log.add_argument("--op", required=True, choices=["ingest", "query", "lint", "teach"])
     log.add_argument("--title", required=True)
     log.add_argument("--text", help="中身 (改行で複数行)")
     sub.add_parser("lint", help="wiki を点検する (読み取りだけ)")

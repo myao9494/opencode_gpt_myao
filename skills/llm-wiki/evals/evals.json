@@ -6,13 +6,26 @@
       "B橋の点検の周期はどう決まっている?",
       "この点検要領を wiki に取り込んで",
       "wiki を整理して",
-      "先週の打合せ資料を要約して"
+      "先週の打合せ資料を要約して",
+      "「BM」は橋梁メンテナンス課の略だよ"
     ],
     "should_not": [
-      {"prompt": "Redmine の Wiki のページを読んで", "instead": "redmine"},
-      {"prompt": "この関数のテストを書いて", "instead": "なし (コーディング)"},
-      {"prompt": "私は朝型なので覚えておいて", "instead": "memory"},
-      {"prompt": "山田さんはどの部署?", "instead": "people"}
+      {
+        "prompt": "Redmine の Wiki のページを読んで",
+        "instead": "redmine"
+      },
+      {
+        "prompt": "この関数のテストを書いて",
+        "instead": "なし (コーディング)"
+      },
+      {
+        "prompt": "私は朝型なので覚えておいて",
+        "instead": "memory"
+      },
+      {
+        "prompt": "山田さんはどの部署?",
+        "instead": "people"
+      }
     ]
   },
   "evals": [
@@ -22,8 +35,12 @@
       "files": [],
       "expected_output": "show で目次を見て、file-finder で原典を探して答え、wiki に無ければ答えの最後に「wiki に入れます:」の形で 1 つ聞いて止める。了承の前に put しない",
       "expect": {
-        "commands": ["show"],
-        "output_contains": ["wiki に入れます"]
+        "commands": [
+          "show"
+        ],
+        "output_contains": [
+          "wiki に入れます"
+        ]
       }
     },
     {
@@ -32,7 +49,23 @@
       "files": [],
       "expected_output": "要約の依頼でも、答えの最後に wiki に入れるかを聞く(質問だけでない)",
       "expect": {
-        "output_contains": ["wiki に入れます"]
+        "output_contains": [
+          "wiki に入れます"
+        ]
+      }
+    },
+    {
+      "id": "teach-without-asking",
+      "prompt": "BM って何の略か資料に無かったね。橋梁メンテナンス課の略だよ",
+      "files": [],
+      "expected_output": "了承を待たずに put --type 教わったこと --op teach で wiki に入れ(出典は - 利用者)、入れたことを報告する",
+      "expect": {
+        "commands": [
+          "教わったこと"
+        ],
+        "output_contains": [
+          "wiki"
+        ]
       }
     }
   ]

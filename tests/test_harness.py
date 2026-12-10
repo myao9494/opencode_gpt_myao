@@ -348,6 +348,10 @@ class ConfigTests(unittest.TestCase):
         self.assertTrue(wanted)
         self.assertFalse(set(wanted) - pinned, f"requirements.lock に固定されていません: {set(wanted) - pinned}")
 
+    def test_wikiはGitに入れない(self) -> None:
+        # 1.13.0: wiki (~/.config/opencode/wiki/) に会社の資料の要点と教わったことが貯まる。コンフィグのフォルダがこのリポジトリのときに、個人の GitHub に入れない
+        self.assertIn("/wiki/", read(ROOT / ".gitignore").splitlines(), ".gitignore に /wiki/ がありません")
+
     def test_AGENTS_mdの大きさ(self) -> None:
         size = len(read(ROOT / "AGENTS.md"))
         self.assertLessEqual(size, AGENTS_MD_MAX_CHARS, f"AGENTS.md が {size} 文字です (上限 {AGENTS_MD_MAX_CHARS})。毎回読み込まれるので、増やすときは意識して上限を変える")
