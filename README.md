@@ -67,7 +67,7 @@
 | 名前 | 内容 |
 |---|---|
 | `create-subagent` | サブエージェントを作る手順(要否の判断、権限の雛形、動作確認)と、返し方の原本。作ったファイルは `check` で機械的に点検する(名前・置き場所・`steps`・権限の順序・本文の節・返し方の約束) |
-| `skill-creator` | **スキルを作る・直す・試す**(Anthropic の [skill-creator](https://github.com/anthropics/skills)(Apache 2.0)の手順書を `references/upstream-SKILL.md` に同梱し、このハーネス向けに日本語で短く書き直した)。会話のやり方を拾う → 雛形(`init`。`--script` で `run.bat`・`run.sh`・`scripts/`・`tests/` も。同名は上書きしない)→ 説明文と本文 → 点検(`check`。名前、説明文の長さ、雛形の書き残し、指すファイル、`run.bat`・`run.sh` の形)→ 2〜3 の依頼で自分で試す → 直す。置き場所は、ハーネスでは `skills/`、ほかでは `.opencode/skills/`。元の、子での並行の試験・`claude -p` での説明文の最適化・ビューアーは使わない |
+| `skill-creator` | **スキルを作る・直す・点検する・opencode で試す**(Anthropic・OpenAI Codex・Gemini CLI の skill-creator と Agent Skills の仕様を調べて取り入れた。[docs/skill-creator.md](docs/skill-creator.md))。置き場所の候補(`where`。作業フォルダの**ローカル**か、ハーネスの**大元**)→ **ユーザーに確認** → 雛形(`init --scope local|global`。`--script` で `run.bat`・`run.sh`・`scripts/`・`tests/` も。同名は上書きしない。大元が運ばれた写しなら `.handoff/skill-global/` に下書き)→ **先に期待する動き**(`evals/evals.json`: 使われるべき依頼・使われてはいけない依頼・確かめる例。スクリプトはテストも)→ 実装 → 点検と単体テスト(`test`。本文 200 行・8,000 文字などの上限)→ `opencode run --format json` で実際に送り、スキルが使われたかを数える(`trial`。毎回、一時フォルダの写しで動かす) |
 | `outlook-mail` | Outlook の操作(スクリプト)。受信と送信のメールのキャッシュ(SQLite)。1 通を `.msg` に保存する(`mail-save`。1.10.0)。**送信と削除はできない** |
 | `file-finder` | ファイル検索と、見つけたテキストの読み取り(スクリプト)。**読み取り専用。対象は設定のフォルダだけ** |
 | `mojibake` | **文字化けを見つけて直す**(スクリプト。標準ライブラリだけ)。文字コードの推定と化けた行(`check`)、直した写し(`fix`。UTF-8・Excel 用の BOM つき・Shift-JIS)、化けた文字列の復元(`text`。UTF-8 を Shift-JIS で読んだ、Shift-JIS を欧文で読んだ、zip の cp437 など)、ファイル名(`names`。Mac の濁点など)、この PC の設定(`env`)。**読み取り専用。書くのは `.handoff/mojibake/` だけ** |
@@ -127,6 +127,7 @@
 | [docs/people.md](docs/people.md) | 登場人物を覚える仕組み(人物ノートの形、メールの集計、照合の問題、インタビュー、書かないこと、段階) |
 | [docs/memory.md](docs/memory.md) | 利用者のプロフィールを毎回読ませる仕組み(置き場所、`instructions`、`/remember`、opencode-mem を採らなかった理由) |
 | [docs/wiki.md](docs/wiki.md) | LLM wiki の設計と、記憶の層(毎回読む・wiki・メモ・原典)の分け方、参考にした記事、スクリプトが確かめること、採らなかったもの |
+| [docs/skill-creator.md](docs/skill-creator.md) | スキルクリエイターの設計(調べた出典と取り入れたもの、長さの上限、置き場所の分け方、`trial` の仕組み、会社の PC での確認) |
 | [docs/company-checklist.md](docs/company-checklist.md) | 会社で、上から順に確認するチェックリスト |
 
 ## 3. 会社の環境の前提
@@ -267,7 +268,7 @@ obsidian version   # Obsidian を使うとき (クイックスタートの 7)
 & "$cfg\skills\app-ecosystem\run.bat" status
 & "$cfg\skills\browser-session\run.bat" status
 
-# 5. ハーネス全体のテスト実行 (全 19 スイート・662 テスト。AI_work のひな形のスキルを含む)
+# 5. ハーネス全体のテスト実行 (全 28 スイート・977 テスト。AI_work のひな形のスキルを含む)
 #    相対パスで動かすので、ハーネスのフォルダに移ってから実行する (B の場合は、$cfg ではなくリポジトリのルートへ移る)
 Set-Location $cfg
 .\.venv\Scripts\python.exe run_tests.py

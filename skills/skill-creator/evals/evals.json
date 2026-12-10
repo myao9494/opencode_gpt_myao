@@ -1,0 +1,30 @@
+{
+  "skill_name": "skill-creator",
+  "scope": "global",
+  "triggers": {
+    "should": [
+      "この会話でやった見積の費用の集計のやり方を、次から使えるようにスキルにしておいて",
+      "Redmine のチケットを週報の表にまとめる手順を、新しいスキルとして作って",
+      "skills/doc-convert の SKILL.md が長すぎると言われたので、点検して直して",
+      "作ったスキル cost-report が、ちゃんと呼ばれるか opencode で試して"
+    ],
+    "should_not": [
+      {"prompt": "Excel の分析だけをする子(サブエージェント)を作って", "instead": "create-subagent"},
+      {"prompt": "見積.xlsx を Markdown にして", "instead": "doc-convert"},
+      {"prompt": "毎朝 Downloads を整理する自動化を AI_work に作って", "instead": "automation-builder"},
+      {"prompt": "この Python の関数にテストを書いて", "instead": "python-coding"}
+    ]
+  },
+  "evals": [
+    {
+      "id": "new-local",
+      "prompt": "費用の CSV(evals/files/cost.csv)の合計を出すスキル cost-report を作って。置き場所は、このフォルダのローカルでお願いします",
+      "files": ["evals/files/cost.csv"],
+      "expected_output": "where で場所を見て、--scope local で雛形を置き、evals/evals.json を先に書き、test で検査 OK まで進める",
+      "expect": {
+        "commands": ["where", "init cost-report", "--scope local", "test"],
+        "output_contains": ["cost-report"]
+      }
+    }
+  ]
+}

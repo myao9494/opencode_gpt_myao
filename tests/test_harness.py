@@ -460,6 +460,21 @@ class ConfigTests(unittest.TestCase):
             total += len(top_level_keys(front).get("description", ""))
         self.assertLessEqual(total, DESCRIPTIONS_MAX_CHARS, f"description の合計が {total} 文字です (上限 {DESCRIPTIONS_MAX_CHARS})")
 
+    def test_スキルの本文は社内LLM向けの上限まで(self) -> None:
+        # 1.11.0: skill-creator の check と同じ上限 (本文 200 行・8,000 文字) を、ハーネスと AI_work の雛形の全スキルに掛ける。
+        # 上限は skills/skill-creator/scripts/skill_cli.py の BODY_LINES_MAX・BODY_CHARS_MAX の 1 か所で決める (食い違わないように)
+        import importlib.util
+        import sys
+        spec = importlib.util.spec_from_file_location("skill_cli", ROOT / "skills" / "skill-creator" / "scripts" / "skill_cli.py")
+        skill_cli = importlib.util.module_from_spec(spec)
+        sys.modules.setdefault("skill_cli", skill_cli)  # dataclass がモジュールを引くため
+        spec.loader.exec_module(skill_cli)
+        folders = skill_dirs() + sorted(p for p in (ROOT / "templates" / "ai_work" / ".opencode" / "skills").iterdir() if p.is_dir())
+        for folder in folders:
+            _, body = split_frontmatter(read(folder / "SKILL.md"))
+            errors, _ = skill_cli.size_problems(body)
+            self.assertEqual(errors, [], f"{folder.relative_to(ROOT)}: 本文が長すぎます。細部を references/ に分ける")
+
     def test_requirements_lockはハッシュ付きで接続先を含まない(self) -> None:
         lock = read(ROOT / "requirements.lock")
         self.assertNotRegex(lock, r"(?m)^\s*--(extra-)?index-url")

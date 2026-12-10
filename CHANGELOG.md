@@ -4,6 +4,31 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.11.0 (2026-12-10)
+
+**スキルクリエイター `skill-creator` を作り直した。** 利用者の依頼「世の中のスキルクリエイター系を調べて一番良い方法を取り入れる。置き場所(作業フォルダのローカル / OpenCode の大元)を確認してから作る。社内 LLM 向けに長さを機械的に制限する。テスト駆動で作り、`opencode run` で実際に呼ばれるかを試す」。調べた出典と、取り入れたもの・取り入れなかったものは [docs/skill-creator.md](docs/skill-creator.md)。
+
+### 変えたこと
+
+- **置き場所:** `where` が、ローカル(作業フォルダの `.agents/skills/` か `.opencode/skills/`)と大元(ハーネスの `skills/`)の候補と分け方の目安を出す。`init` は `--scope local|global` が無いと作らない(手順書で、ユーザーに確認を取ってから決めるようにした。手本は 1.10.0 の `mail-to-note` と `office-pdf`・`doc-convert`・`outlook-mail` の分け方。`references/placement.md`)。大元が運ばれた写し(Git でない)なら、作業フォルダの `.handoff/skill-global/` に下書きを置く(運び直しで消えないように)。もう一方の置き場所に同じ名前があれば止まる。
+- **テスト駆動:** `init` が `evals/evals.json`(使われるべき依頼・使われてはいけない依頼・確かめる例)の雛形も置き、`check` が「それぞれ 3 個以上・例 1 個以上・書きかけが無い」を要求する。`scripts/` があれば `tests/` のテストも必須。`test` が点検と単体テストをまとめて「検査: OK / NG」にする。
+- **長さの上限(社内 LLM 向け):** 本文 200 行・8,000 文字でエラー、120 行・5,000 文字で注意(今いちばん長いスキルが 197 行・8,000 文字弱)。整合性テストに `test_スキルの本文は社内LLM向けの上限まで` を足し、ハーネスと AI_work の雛形の全スキルに同じ上限を掛ける(値は `skill_cli.py` の 1 か所)。ほかに、参照は 1 段まで・100 行を超える参照には目次・README などを置かない・いつ使うかの無い説明文・Windows 認証の無い HTTP(`python-coding` の「社内への HTTP 通信」)・大元と同じ名前のローカル、を注意で知らせる。
+- **opencode で試す `trial`:** `evals/evals.json` の依頼を 1 つずつ `opencode run --format json --archived --standalone` で送り、`skill` の呼び出し・コマンド・答えを数える。毎回、一時フォルダの写し(スキルを `.opencode/skills/` に)で動かし、結果は `.handoff/skill_<名前>/trial/`。モデルのエラー・時間切れは「使われなかった」と数えずに止める。
+- **見つけたこと:** opencode v2.2.6 は、作業フォルダをプロセスのカレントではなく **`PWD` の環境変数**で決める。`trial` は `PWD` も写しに向ける(向けないと、本物の作業フォルダで動いた。偽の社内 LLM と本物の opencode で確かめた)。
+- スキル自身の `evals/evals.json`、手順書、README の表、[docs/operations.md](docs/operations.md) の表、[docs/skill-creator.md](docs/skill-creator.md)。
+
+### 確かめたこと・確かめていないこと
+
+- Mac: スキルの単体テスト 38 件(偽の opencode を使う `trial` の試験を含む)。本物の opencode v2.2.6 と、ローカルの偽の社内 LLM(Azure 互換。外へ送らない)で、`trial` が写しからスキルを読み込み、使われるべき・使われてはいけない・evals を正しく数えること、接続できないときに止まることを確かめた。
+- **未確認:** 社内 LLM での `trial`、Windows で `opencode` を Python から呼べるか(`.cmd` のとき)。
+- 前からの失敗(1.10.0 の時点で、`doc-convert` 1 件・`office-pdf` 4 件のテストが Mac で失敗している)は、今回は直していない。
+
+### 会社で手で行うこと
+
+- ハーネスを運んだら `python run_tests.py`。
+- [docs/skill-creator.md](docs/skill-creator.md) の 7 の順に、スキルを 1 つ作って `trial` を試す。
+- `opencode.json` は変えなくてよい(メインの shell は既定で許可)。
+
 ## 1.10.0 (2026-12-10)
 
 **メールから Obsidian のノートを作る自動化の、汎用の部分を足した。** 利用者の依頼「メール保存、添付抽出、Office 文書の変換、画像参照つきの Obsidian 用 Markdown 生成までを、1 本のローカル処理として」。Obsidian に固有の部分(順に呼ぶ・ノートにまとめる・機械的な確かめ)は、Vault のスキル(`.agents/skills/mail-to-note/`)に置き、ここには、ほかの用途にも使える部分だけを置いた([docs/obsidian.md](docs/obsidian.md) の 12)。
