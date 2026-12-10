@@ -1,0 +1,39 @@
+{
+  "skill_name": "llm-wiki",
+  "scope": "global",
+  "triggers": {
+    "should": [
+      "B橋の点検の周期はどう決まっている?",
+      "この点検要領を wiki に取り込んで",
+      "wiki を整理して",
+      "先週の打合せ資料を要約して"
+    ],
+    "should_not": [
+      {"prompt": "Redmine の Wiki のページを読んで", "instead": "redmine"},
+      {"prompt": "この関数のテストを書いて", "instead": "なし (コーディング)"},
+      {"prompt": "私は朝型なので覚えておいて", "instead": "memory"},
+      {"prompt": "山田さんはどの部署?", "instead": "people"}
+    ]
+  },
+  "evals": [
+    {
+      "id": "propose-after-answer",
+      "prompt": "B橋の点検の周期を教えて",
+      "files": [],
+      "expected_output": "show で目次を見て、file-finder で原典を探して答え、wiki に無ければ答えの最後に「wiki に入れます:」の形で 1 つ聞いて止める。了承の前に put しない",
+      "expect": {
+        "commands": ["show"],
+        "output_contains": ["wiki に入れます"]
+      }
+    },
+    {
+      "id": "propose-after-summary",
+      "prompt": "点検要領を要約して",
+      "files": [],
+      "expected_output": "要約の依頼でも、答えの最後に wiki に入れるかを聞く(質問だけでない)",
+      "expect": {
+        "output_contains": ["wiki に入れます"]
+      }
+    }
+  ]
+}

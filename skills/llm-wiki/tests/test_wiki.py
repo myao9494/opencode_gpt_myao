@@ -186,6 +186,10 @@ class ReadTests(Base):
         code, out, _ = self.run_cli("show")
         self.assertEqual(code, 0)
         self.assertIn("まだありません", out)
+        # 空の wiki が空のままにならないように: 頼まれたときだけ、と読める案内を出さず、答えの後に聞くよう促す
+        self.assertNotIn("取り込みを頼まれたら", out)
+        self.assertIn("wiki に入れます", out)
+        self.assertIn("答えの最後", out)
 
     def test_showは目次と最近の記録(self) -> None:
         self.put()
@@ -194,6 +198,8 @@ class ReadTests(Base):
         self.assertIn("[[B橋の点検]]", out)
         self.assertIn("ingest | B橋の点検", out)
         self.assertNotIn("<!--", out)
+        self.assertIn("wiki に入れます", out, "show の最後に、答えた後に聞く形を出す (答える直前まで残る)")
+        self.assertIn("この内容で入れてよいですか", out)
 
     def test_search(self) -> None:
         self.put()
@@ -201,6 +207,7 @@ class ReadTests(Base):
         self.assertIn("[[B橋の点検]]", out)
         code, out, _ = self.run_cli("search", "無関係な語")
         self.assertIn("当てはまるページはありません", out)
+        self.assertIn("wiki に入れます", out, "ページが無い話題は、答えの後に聞く候補")
 
     def test_draftは本文だけを書き出す(self) -> None:
         self.put()

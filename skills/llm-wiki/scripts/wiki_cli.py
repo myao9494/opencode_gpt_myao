@@ -441,9 +441,22 @@ def last_logs(store: Store, count: int) -> list[tuple[str, str, str]]:
     return LOG_HEAD_RE.findall(read_text(store.wiki / LOG))[-count:]
 
 
+PROPOSE = (
+    "答えの最後に(コーディング以外の依頼で、原典を読んで答えたとき。質問・調査・要約・照合のどれでも):\n"
+    "  原典で分かった事実・条件・数値・経緯が wiki に無い(または食い違う)なら、次の形で 1 つ聞いて止める。書くのは了承の後。\n"
+    "  **wiki に入れます:** [[ページ名]](新規 / 更新)\n"
+    "  - 要点(条件・数値は原文どおり「」で)\n"
+    "  出典: `原典のパス`\n"
+    "  この内容で入れてよいですか?\n"
+    "  聞かないのは: 原典を読んでいない・ささいな事・その場かぎり・wiki に同じことがある・この会話で断られた、のときだけ\n"
+)
+
+
 def cmd_show(store: Store, now: dt.datetime, count: int, out: TextIO) -> int:
     if not (store.wiki / INDEX).is_file():
-        out.write(f"LLM wiki はまだありません ({store.wiki.as_posix()}/{INDEX} が無い)。質問には file-finder で答える。取り込みを頼まれたら put が作る\n")
+        out.write(f"LLM wiki はまだありません ({store.wiki.as_posix()}/{INDEX} が無い)。今回は file-finder の原典で答える。"
+                  "wiki に何も無いので、原典で分かったことは、どれも入れる候補になる(了承されたら put が wiki を作る)\n\n")
+        out.write(PROPOSE)
         return 0
     _, body = split_front(read_text(store.wiki / INDEX))
     out.write(f"場所: {store.wiki.as_posix()} (どのフォルダから呼んでも同じ wiki。ページは この中の「題名.md」を read で読む)\n\n")
@@ -458,7 +471,8 @@ def cmd_show(store: Store, now: dt.datetime, count: int, out: TextIO) -> int:
         days = (now.date() - dt.date.fromisoformat(lints[-1])).days if lints else None
         if days is None or days >= 30:
             out.write(f"\nメモ: 最後の整理 (lint) から {'一度も整理していない' if days is None else f'{days} 日'}。頼まれたら、または答えた後に一言「整理できます」と伝える\n")
-    out.write("\n使い方: 関係するページを read で読み、ページの「出典」から原典を読んで確かめてから答える (wiki は根拠にしない)\n")
+    out.write("\n使い方: 関係するページを read で読み、ページの「出典」から原典を読んで確かめてから答える (wiki は根拠にしない)\n\n")
+    out.write(PROPOSE)
     return 0
 
 
@@ -481,7 +495,8 @@ def cmd_search(store: Store, terms: list[str], limit: int, out: TextIO) -> int:
             scored.append((score, info, hits))
     scored.sort(key=lambda item: (-item[0], item[1]["name"]))
     if not scored:
-        out.write(f"wiki に当てはまるページはありません (探した語: {'、'.join(terms)})。言い換え・略称でも探す\n")
+        out.write(f"wiki に当てはまるページはありません (探した語: {'、'.join(terms)})。言い換え・略称でも探す。"
+                  "それでも無ければ、wiki に無い話題なので、原典で答えた後に「**wiki に入れます:**」の形で入れるかを聞く\n")
         return 0
     out.write("| ページ | 種類 | 要約 | 点数 | 一致 |\n|---|---|---|---|---|\n")
     for score, info, hits in scored[:limit]:
