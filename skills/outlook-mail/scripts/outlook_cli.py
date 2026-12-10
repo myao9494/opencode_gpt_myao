@@ -88,6 +88,51 @@ def check_out_path(raw: str, cwd: Path | None = None) -> Path:
     return target
 
 
+MSG_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # .msg は OLE の複合ファイル
+MAIL_SAVE_DIR = Path(".handoff") / "mail"
+_BAD_NAME_CHARS = str.maketrans({c: "_" for c in '\\/:*?"<>|#^[]\t\r\n'})
+
+
+def default_msg_path(subject: str, cwd: Path | None = None) -> str:
+    """--out を省いたときの保存先: .handoff/mail/<件名>.msg (あれば _2、_3)。"""
+    work = cwd or Path.cwd()
+    stem = (subject or "").translate(_BAD_NAME_CHARS).strip(" .") or "メール"
+    stem = stem[:60].rstrip(" .")
+    if stem.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}:
+        stem = "_" + stem
+    candidate, number = MAIL_SAVE_DIR / f"{stem}.msg", 2
+    while (work / candidate).exists():
+        candidate, number = MAIL_SAVE_DIR / f"{stem}_{number}.msg", number + 1
+    return candidate.as_posix()
+
+
+def cmd_mail_save(args: argparse.Namespace, client: oc.OutlookClient, stdout: TextIO) -> int:
+    if args.out and not args.out.lower().endswith(".msg"):
+        raise ValueError("--out の名前は .msg で終える (例: .handoff/mail/見積.msg)")
+    work = Path.cwd()
+    raw = args.out or default_msg_path(client.get_mail(args.id)["subject"], work)
+    target = check_out_path(raw, work)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    saved = client.save_mail(args.id, target)
+    shown = os.path.relpath(target, os.path.realpath(work)).replace(os.sep, "/")  # target は .handoff の中 (check_out_path で確かめた)
+    stdout.write(
+        f"保存しました: {shown}\n件名: {saved['subject']}\n差出人: {saved['sender']}\n日時: {saved['time']}\n"
+        f"添付: {', '.join(saved['attachments']) if saved['attachments'] else 'なし'}\n"
+        "メールそのものは変えていません (移動・削除・送信はしていない)。\n"
+    )
+    problems = []
+    try:
+        data = target.read_bytes()
+    except OSError as exc:
+        data = b""
+        problems.append(f"保存したファイルを読み直せません ({exc})")
+    if not problems and not data.startswith(MSG_MAGIC):
+        problems.append("保存したファイルが Outlook の .msg の形ではありません")
+    if saved["unread_changed"]:
+        problems.append("保存の間に、メールの既読・未読が変わりました。Outlook で元に戻してください")
+    return report_check(problems, f"{shown} は .msg の形 ({len(data):,} バイト)。既読・未読は変わっていない", stdout)
+
+
 # ---------------------------------------------------------------------------
 # 出力の整形
 # ---------------------------------------------------------------------------
@@ -570,6 +615,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-quote", action="store_true", help="引用された過去のやり取りを省く")
     add_out(p)
 
+    p = sub.add_parser("mail-save", help="1 通を Outlook の .msg のファイルに保存する (メールは変えない)")
+    p.add_argument("id", help="cache-search・mail-list で表示された ID")
+    p.add_argument("--out", help="保存先 (.handoff の中、.msg で終える。既定は .handoff/mail/<件名>.msg)")
+
     p = sub.add_parser("cache-search", help="キャッシュからメールを探す (メールのフォルダの全部。先に、新しい分だけを Outlook から取り込む)")
     p.add_argument("words", nargs="*", help="探す語 (件名・差出人・宛先・本文。スペースで並べると AND)。省略すると、条件に合う全部")
     p.add_argument("--folder", default="all", choices=["all", "inbox", "sent"], help="all: 受信と送信 (既定)、inbox: 受信したメール、sent: 自分が送ったメール (どのフォルダにあっても)")
@@ -687,7 +736,7 @@ def main(argv: list[str] | None = None, client_factory: Callable[[], Any] | None
             handlers = {
                 "check": cmd_check, "mail-list": cmd_mail_list, "mail-get": cmd_mail_get, "cal-list": cmd_cal_list,
                 "folder-list": cmd_folder_list, "folder-create": cmd_folder_create, "mail-move": cmd_mail_move,
-                "mail-undo": cmd_mail_undo, "move-log": cmd_move_log,
+                "mail-undo": cmd_mail_undo, "move-log": cmd_move_log, "mail-save": cmd_mail_save,
             }
             with factory() as client:
                 exit_code = handlers[args.command](args, client, out)

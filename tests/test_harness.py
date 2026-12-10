@@ -741,7 +741,7 @@ class PermissionBehaviorTests(unittest.TestCase):
 
 
 VENDORED_SKILLS = {"yomiyasu"}  # 手を加えずに同梱したスキル。ハーネスの案内は、SKILL.md でなく VENDOR.md に書く
-WINDOWS_ONLY_SKILLS = {"outlook-mail"}  # COM は Windows 専用なので、run.sh を作らない (file-finder は、Mac でも全文検索だけは動く)
+WINDOWS_ONLY_SKILLS = {"outlook-mail", "office-pdf"}  # COM (Outlook・Word・PowerPoint) は Windows 専用なので、run.sh を作らない (file-finder は、Mac でも全文検索だけは動く)
 
 
 def sh_skills() -> list[str]:

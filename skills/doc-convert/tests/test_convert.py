@@ -735,5 +735,73 @@ class CliTests(Base):
         self.assertIn("Word / Excel / PowerPoint / CSV は可", out)
 
 
+
+PNG_BIG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 4000  # 取り出しの対象 (2 KB 以上)
+PNG_SMALL = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100  # アイコン (飛ばす)
+
+
+class JsonAndOfficeImageTests(Base):
+    """--json (ほかのスクリプトから呼ぶ) と、Word・PowerPoint・Excel の中の画像の取り出し (1.10.0)。"""
+
+    run_cli = CliTests.run_cli
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+        make_docx(self.work / "報告書.docx", para("概要", "1") + para("本文です。"))
+
+    def test_convertのjsonに_保存先と種類と検査が入る(self) -> None:
+        code, out, err = self.run_cli("convert", "報告書.docx", "--json")
+        self.assertEqual((code, err), (0, ""))
+        data = json.loads(out)
+        self.assertEqual(data["markdown"], ".handoff/converted/報告書.docx.md")
+        self.assertEqual((data["kind"], data["exit_code"], data["error"]), ("docx", 0, ""))
+        self.assertTrue(data["check"].startswith("検査: OK"))
+        self.assertIn("変換しました", data["output"])
+
+    def test_jsonはエラーもJSONで返す(self) -> None:
+        code, out, _ = self.run_cli("convert", "無い.docx", "--json")
+        data = json.loads(out)
+        self.assertEqual(code, data["exit_code"])
+        self.assertNotEqual(code, 0)
+        self.assertIn("エラー", data["error"])
+
+    def test_infoのjsonにExcelのシートの一覧(self) -> None:
+        make_xlsx(self.work / "見積.xlsx", [("集計", "visible", sheet_xml(row(1, c("A1", "1")))), ("裏", "hidden", sheet_xml(row(1, c("A1", "2"))))])
+        code, out, _ = self.run_cli("info", "見積.xlsx", "--json")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["sheets"], [{"name": "集計", "visible": True}, {"name": "裏", "visible": False}])
+
+    def test_PowerPointの画像はスライドの番号つきで取り出す(self) -> None:
+        pptx = make_pptx(self.work / "工程.pptx", [sp_title("一"), sp_title("二")])
+        with zipfile.ZipFile(pptx, "a") as archive:
+            archive.writestr("ppt/media/image1.png", PNG_BIG)
+            archive.writestr("ppt/media/image2.png", PNG_SMALL)
+            archive.writestr("ppt/media/image3.emf", b"x" * 5000)
+            archive.writestr("ppt/slides/_rels/slide2.xml.rels", rels({"rId1": ("image", "../media/image1.png")}))
+        before = hashlib.sha256(pptx.read_bytes()).hexdigest()
+        code, out, err = self.run_cli("images", "工程.pptx", "--json")
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["images"], [{"path": ".handoff/converted/工程.pptx_画像/s002_image1.png", "slide": 2}])
+        self.assertEqual((self.work / data["images"][0]["path"]).read_bytes(), PNG_BIG)
+        self.assertTrue(any("小さな画像 1 枚" in n for n in data["notes"]))
+        self.assertTrue(any("EMF" in n for n in data["notes"]))
+        self.assertEqual(hashlib.sha256(pptx.read_bytes()).hexdigest(), before)
+
+    def test_Wordの画像も取り出し_無ければ終了コード4(self) -> None:
+        make_docx(self.work / "図入り.docx", para("本文"), {"word/media/image1.jpeg": b"\xff\xd8\xff" + b"\x00" * 3000})
+        code, out, _ = self.run_cli("images", "図入り.docx")
+        self.assertEqual(code, 0)
+        self.assertIn("図入り.docx_画像/image1.jpg", out)
+        self.assertEqual(self.run_cli("images", "報告書.docx")[0], 4)
+
+    def test_imagesはCSVを拒否する(self) -> None:
+        (self.work / "a.csv").write_text("a,b\n", encoding="utf-8")
+        code, _, err = self.run_cli("images", "a.csv")
+        self.assertEqual(code, 2)
+        self.assertIn("PDF と Word・PowerPoint・Excel", err)
+
 if __name__ == "__main__":
     unittest.main()

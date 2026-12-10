@@ -9,7 +9,7 @@ description: 【Office/PDF/メール変換】Word・Excel・PowerPoint・PDF・C
 |---|---|
 | Office/PDF/メール/RTFを変換 | `convert <ファイル> [--sheets 名] [--pages 1-10] [--attachments]` |
 | 先に構成(シート・ページ数)だけ見る | `info <ファイル>` |
-| スキャンPDFから画像を取り出す | `images <ファイル.pdf> --pages 3-5` |
+| スキャンPDF・Office 文書の中の画像を取り出す | `images <ファイル.pdf> --pages 3-5` / `images <ファイル.pptx>` |
 | ノートの埋め込み・リンク切れを調べる | `links <ノート.md>` |
 | 対象フォルダ・pypdf確認 | `check` |
 
@@ -56,6 +56,19 @@ run.bat images 図面.pdf --pages 3-5
 - 取り出せるのは、ページに画像として入っているもの(複合機のスキャンの JPEG・白黒の FAX 形式、写真)。保存先は `.handoff/converted/<元の名前>_画像/p<ページ>_<番号>.jpg|png`。既定は全ページ(50 ページまで)。
 - 「画像の無いページ」は、文字や線で描かれている。文字は `convert` で読む。線で描かれた図・グラフは取り出せない。
 - 「取り出せなかった」(JPEG 2000・JBIG2 など)ページは「未確認」とし、要るなら、そのページを画像にしてもらうよう人に頼む。
+
+### Word・PowerPoint・Excel の中の画像を見る
+
+```
+run.bat images 工程表.pptx
+```
+
+- 文書に貼られた画像(`word/media` など)を `.handoff/converted/<元の名前>_画像/` に取り出す。PowerPoint は、使っているスライドの番号が名前の先頭に付く(`s003_image5.png`)。出たパスを `read` で見る。
+- 小さな画像(アイコン・飾り)と、図形の画像(EMF・WMF。`read` で見られない)は取り出さない(注意に数が出る)。図形やグラフで描かれたものは取り出せない。スライドの見た目そのものが要るときは、スキル `office-pdf`(Windows)でスライドを画像にする。
+
+### ほかのスクリプトから呼ぶ(`--json`)
+
+`convert`・`info`・`images` に `--json` を付けると、画面の文の代わりに 1 つの JSON を出す(保存先 `markdown`、取り出した `attachments`・`images`、Excel のシートの一覧 `sheets`、注意 `notes`、`check`(検査の行)、`exit_code`、`error`、ふだんの画面の文 `output`)。Obsidian の Vault の `mail-to-note` などのスクリプトが使う。人が読むときは付けない。
 
 ### メール(`.msg` `.eml` `winmail.dat`)
 

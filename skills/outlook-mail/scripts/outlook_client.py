@@ -48,6 +48,8 @@ CACHE_TIME_ATTRS = {"inbox": "ReceivedTime", "sent": "SentOn", "other": "Receive
 
 OL_FOLDER_DELETED = 3
 OL_FOLDER_JUNK = 23
+OL_CLASS_MAIL = 43  # MailItem.Class (olMail)
+OL_SAVE_MSG_UNICODE = 9  # MailItem.SaveAs の形式 olMSGUnicode (日本語の件名・本文を落とさない)
 OL_MAIL_ITEM = 0  # Folder.DefaultItemType がこれのものだけが、メールのフォルダ (予定表・連絡先などは除く)
 # キャッシュに取り込まない既定のフォルダ: 削除済み、送信トレイ、下書き、競合、同期の問題、ローカルエラー、サーバーエラー、迷惑メール
 CACHE_EXCLUDED_DEFAULTS = (3, 4, 16, 19, 20, 21, 22, 23)
@@ -671,6 +673,30 @@ class OutlookClient:
             "subject": str(getattr(item, "Subject", "") or ""),
             "attachments": _count(getattr(item, "Attachments", None)),
             "body": body,
+        }
+
+    def save_mail(self, ref: str, target: Path) -> dict[str, Any]:
+        """メールを 1 通、Outlook の .msg (Unicode) としてファイルに保存する。メールそのものは変えない (移動・既読にしない)。"""
+        entry_id = resolve_id(ref)
+        item = self.ns.GetItemFromID(entry_id)
+        item_class = _int(getattr(item, "Class", OL_CLASS_MAIL), OL_CLASS_MAIL)
+        if item_class != OL_CLASS_MAIL:
+            raise ValueError(f"'{ref}' はメールではありません (Outlook のアイテムの種類 {item_class})。メールの ID を指定してください")
+        unread_before = getattr(item, "UnRead", None)
+        names: list[str] = []
+        try:
+            for attachment in item.Attachments:
+                names.append(str(getattr(attachment, "FileName", "") or ""))
+        except Exception:  # noqa: BLE001
+            pass
+        item.SaveAs(str(target), OL_SAVE_MSG_UNICODE)
+        return {
+            "id": make_alias("m", entry_id),
+            "subject": str(getattr(item, "Subject", "") or ""),
+            "sender": str(getattr(item, "SenderName", "") or ""),
+            "time": fmt_time(naive(getattr(item, "ReceivedTime", None) or getattr(item, "SentOn", None))),
+            "attachments": names,
+            "unread_changed": unread_before is not None and getattr(item, "UnRead", None) != unread_before,
         }
 
     def create_reply_draft(self, ref: str, body: str, reply_all: bool = False) -> dict[str, Any]:

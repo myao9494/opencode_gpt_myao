@@ -10,6 +10,7 @@ description: 【子 outlook 用】クラシック版Outlookのメール・予定
 | キャッシュ検索(基本はこれ) | `cache-search [語...] [--from 名] [--since YYYY-MM-DD\|today] [--folder all\|inbox\|sent] [--thread ID]` |
 | 複数メールの本文を読む | `cache-show <ID1> <ID2> [--no-quote]` |
 | 未読・下書き・期間外を直接取得 | `mail-list [--folder inbox\|drafts\|パス] [--unread]` / `mail-get <ID> [--no-quote]` |
+| 1 通を `.msg` に保存(ノートの原本などに) | `mail-save <ID> [--out .handoff/mail/名前.msg]` |
 | 返信の下書き作成 | `reply-draft <ID> --body-file .handoff/返信.md [--reply-all]` |
 | フォルダ確認・作成 / 移動・取消 | `folder-list --depth 3` / `folder-create "パス"` / `mail-move <ID...> --to "パス"` / `mail-undo --last N` |
 | 予定の確認・作成 | `cal-list [--since ... --until ...]` / `cal-create --subject "名" --start "YYYY-MM-DD HH:MM" --duration-min 60` |
@@ -99,6 +100,17 @@ run.bat mail-get m1a2b3c --no-quote --max-chars 2000
 
 - ID は、`mail-list` で表示されたもの。
 - 長い本文は、`--max-chars` で切られる。引用された過去のやり取りは、`--no-quote` で省ける。
+
+### メールを `.msg` に保存する
+
+```
+run.bat mail-save m1a2b3c
+run.bat mail-save m1a2b3c --out .handoff/mail/見積の件.msg
+```
+
+- 1 通を、Outlook の `.msg`(Unicode)で保存する。添付ファイルも `.msg` の中に入る。メール・ノートの原本や、添付を取り出すために使う(取り出しと読むのは、スキル `doc-convert` の `convert <.msg> --attachments`)。
+- 保存先は `.handoff/` の中だけ。既定は `.handoff/mail/<件名>.msg`(あれば `_2`)。上書きしない。
+- **メールそのものは変えない**(移動・既読・削除をしない)。最後の行の「検査」で、`.msg` の形と、既読・未読が変わっていないことを確かめる。
 
 ### 返信の下書き
 

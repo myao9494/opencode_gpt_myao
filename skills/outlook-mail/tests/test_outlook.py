@@ -136,6 +136,11 @@ class FakeMail(Trap):
         self.replies.append(reply)
         return reply
 
+    def SaveAs(self, path: str, kind: int) -> None:  # noqa: N802
+        """本物の Outlook と同じく、ファイルを書くだけ (アイテムは変えない)。"""
+        self.saved_as = (path, kind)
+        Path(path).write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + self.Subject.encode("utf-16-le"))
+
     def ReplyAll(self) -> FakeReply:  # noqa: N802
         reply = FakeReply(self.reply_html)
         reply.CC = "all@example.com"
@@ -453,6 +458,65 @@ class MailGetTests(OutlookTestCase):
         code, out, _ = self.run_cli(["mail-get", long_id("b")])
         self.assertEqual(code, 0)
         self.assertIn("会議の日程", out)
+
+
+class MailSaveTests(OutlookTestCase):
+    """mail-save: 1 通を .msg に保存する (メール・ノートの原本にするため。メールは変えない)。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        cwd = os.getcwd()
+        os.chdir(self.tmp)
+        self.addCleanup(os.chdir, cwd)
+
+    def test_既定は_handoffのmailに件名で保存し_形と既読を確かめる(self) -> None:
+        app = self.sample_app()
+        mail = app.inbox.Items._items[0]
+        code, out, err = self.run_cli(["mail-save", long_id("a")], app)
+        self.assertEqual(code, 0, err)
+        saved = self.tmp / ".handoff" / "mail" / "見積のご連絡.msg"
+        self.assertTrue(saved.read_bytes().startswith(cli.MSG_MAGIC))
+        self.assertEqual(mail.saved_as[1], oc.OL_SAVE_MSG_UNICODE)
+        self.assertIn("保存しました: .handoff/mail/見積のご連絡.msg", out)
+        self.assertIn("添付: 見積.xlsx", out)
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK"))
+        self.assertIn(mail, app.inbox.Items._items)  # 移動していない
+        code, out, _ = self.run_cli(["mail-save", long_id("a")], app)  # 2 回目は上書きせず _2
+        self.assertEqual(code, 0)
+        self.assertIn("見積のご連絡_2.msg", out)
+
+    def test_handoffの外と_msg以外の名前は拒否(self) -> None:
+        for out_path in ("../x.msg", "C:/Users/u/Desktop/x.msg", ".handoff/x.md"):
+            code, _, err = self.run_cli(["mail-save", long_id("a"), "--out", out_path])
+            self.assertEqual(code, 2, out_path)
+            self.assertIn("エラー", err)
+
+    def test_件名の使えない文字は置き換える(self) -> None:
+        mail = FakeMail(long_id("ab"), "RE: 見積/再送 <至急>", "山田", datetime(2026, 11, 6))
+        code, out, _ = self.run_cli(["mail-save", long_id("ab")], FakeApp([mail]))
+        self.assertEqual(code, 0)
+        self.assertIn("RE_ 見積_再送 _至急_.msg", out)
+
+    def test_既読が変わったら検査NG(self) -> None:
+        mail = FakeMail(long_id("cd"), "件", "山田", datetime(2026, 11, 6))
+        mail.UnRead = True
+
+        def save_and_read(path: str, kind: int) -> None:
+            Path(path).write_bytes(cli.MSG_MAGIC)
+            mail.UnRead = False
+
+        mail.SaveAs = save_and_read
+        code, out, _ = self.run_cli(["mail-save", long_id("cd")], FakeApp([mail]))
+        self.assertEqual(code, cli.VERIFY_FAILED)
+        self.assertIn("既読・未読が変わりました", out)
+
+    def test_メール以外は保存しない(self) -> None:
+        item = FakeMail(long_id("ef"), "予定", "山田", datetime(2026, 11, 6))
+        item.Class = 26
+        code, _, err = self.run_cli(["mail-save", long_id("ef")], FakeApp([item]))
+        self.assertEqual(code, 2)
+        self.assertIn("メールではありません", err)
+        self.assertFalse(hasattr(item, "saved_as"))
 
 
 class ReplyDraftTests(OutlookTestCase):

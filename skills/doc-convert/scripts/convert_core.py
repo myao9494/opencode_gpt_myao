@@ -883,6 +883,71 @@ def convert_file(path: Path, options: Options | None = None) -> Result:
     return converter(path, options)
 
 
+OFFICE_MEDIA_PREFIX = {".docx": "word/media/", ".docm": "word/media/", ".pptx": "ppt/media/", ".pptm": "ppt/media/", ".xlsx": "xl/media/", ".xlsm": "xl/media/"}
+OFFICE_IMAGE_EXT = {"png": "png", "jpg": "jpg", "jpeg": "jpg", "gif": "gif", "bmp": "bmp"}
+OFFICE_MEDIA_MIN_BYTES = 2048  # これより小さい画像 (アイコン・飾り) は取り出さない
+OFFICE_MEDIA_MAX_BYTES = 50 * 1024 * 1024
+
+
+@dataclass
+class OfficeImage:
+    name: str  # 取り出したときのファイル名 (スライドのものは s003_image5.png)
+    data: bytes
+    slide: int | None = None
+
+
+def office_images(path: Path) -> tuple[list[OfficeImage], list[str]]:
+    """Word・PowerPoint・Excel の中に入っている画像 (word/media など) を取り出す。PowerPoint は、使っているスライドの番号を付ける。
+    戻り値は (画像, 注意)。EMF・WMF (図形の画像) は、read で見られないので取り出さず、注意に数を書く。"""
+    prefix = OFFICE_MEDIA_PREFIX.get(path.suffix.lower())
+    if prefix is None:
+        raise ConvertError(f"画像を取り出せるのは PDF と Word・PowerPoint・Excel (.docx .pptx .xlsx) だけです: '{path.name}'")
+    notes: list[str] = []
+    with open_zip(path) as archive:
+        slide_of: dict[str, int] = {}
+        if prefix == "ppt/media/":
+            for number, part in enumerate(_slides(archive), start=1):
+                folder, _, name = part.rpartition("/")
+                rels = read_rels(archive, f"{folder}/_rels/{name}.rels", folder)
+                for target, _type, external in rels.values():
+                    if not external and target.startswith(prefix):
+                        slide_of.setdefault(target, number)
+        images: list[OfficeImage] = []
+        vector = small = 0
+        for member in sorted(n for n in archive.namelist() if n.startswith(prefix)):
+            base = member[len(prefix):]
+            ext = base.rpartition(".")[2].lower()
+            if ext in ("emf", "wmf", "svg"):
+                vector += 1
+                continue
+            if ext not in OFFICE_IMAGE_EXT:
+                continue
+            info = archive.getinfo(member)
+            if info.file_size > OFFICE_MEDIA_MAX_BYTES:
+                notes.append(f"{base} は大きすぎるので取り出していません ({info.file_size:,} バイト)")
+                continue
+            if info.file_size < OFFICE_MEDIA_MIN_BYTES:
+                small += 1
+                continue
+            data = archive.read(member)
+            stem = base.rpartition(".")[0]
+            slide = slide_of.get(member)
+            name = (f"s{slide:03d}_" if slide else "") + f"{stem}.{OFFICE_IMAGE_EXT[ext]}"
+            images.append(OfficeImage(name=name, data=data, slide=slide))
+    images.sort(key=lambda image: (image.slide or 0, image.name))
+    if small:
+        notes.append(f"小さな画像 {small} 枚 (アイコン・飾りなど) は飛ばしました")
+    if vector:
+        notes.append(f"図形の画像 (EMF・WMF・SVG) {vector} 枚は取り出していません (read で見られない。要るなら、その部分を画像にしてもらう)")
+    return images, notes
+
+
+def sheet_list(path: Path) -> list[dict[str, Any]]:
+    """Excel のシートの一覧 [{"name", "visible"}] (info --json 用)。"""
+    with open_zip(path) as archive:
+        return [{"name": sheet["name"], "visible": sheet["state"] == "visible"} for sheet in _excel_sheets(archive)[0]]
+
+
 def outline(markdown: str, limit: int = 40) -> list[tuple[int, str]]:
     """Markdown の見出し行 → [(行番号, 見出し)]。"""
     result = []

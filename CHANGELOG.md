@@ -4,6 +4,23 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.10.0 (2026-12-10)
+
+**メールから Obsidian のノートを作る自動化の、汎用の部分を足した。** 利用者の依頼「メール保存、添付抽出、Office 文書の変換、画像参照つきの Obsidian 用 Markdown 生成までを、1 本のローカル処理として」。Obsidian に固有の部分(順に呼ぶ・ノートにまとめる・機械的な確かめ)は、Vault のスキル(`.agents/skills/mail-to-note/`)に置き、ここには、ほかの用途にも使える部分だけを置いた([docs/obsidian.md](docs/obsidian.md) の 12)。
+
+### 変えたこと
+
+- **新しいスキル `office-pdf`(Windows 専用):** Word・PowerPoint を、会社の Office で PDF にする。PowerPoint は「PDF として保存」(試しで、文字が最もよく残った経路)で、`--slides-png` でスライドを PNG にもする。元のファイルは開かず、`.handoff/pdf/_work/` のコピーを読み取り専用で開く(マクロは動かさない。人が開いている文書は閉じない)。変換は別のプロセスで動かし、300 秒で打ち切る(ダイアログで止まったとき)。最後に、PDF の形・ページ数・文字の量・スライドの画像・元のファイルが変わっていないことを確かめる(「検査: OK / NG」)。テストは偽の Word・PowerPoint で行った。**本物の Office では、まだ確かめていない。**
+- **`outlook-mail` の `mail-save`:** メールを 1 通、`.msg`(Unicode)で `.handoff/mail/` に保存する。メールは変えない(移動・既読・削除をしない)。保存した後、`.msg` の形と、既読・未読が変わっていないことを確かめる。子 `outlook` の返し方に 1 行足した。
+- **`doc-convert`:** `convert`・`info`・`images` に `--json`(ほかのスクリプトが、画面の文を解析せずに結果を使う)。`info --json` は Excel のシートの一覧(表示・非表示)を返す。`images` が、Word・PowerPoint・Excel の中の画像も取り出す(PowerPoint は、使っているスライドの番号つき。小さな画像と EMF・WMF は取り出さない)。
+- 整合性テストの `WINDOWS_ONLY_SKILLS` に `office-pdf` を足した。README の表、[docs/obsidian.md](docs/obsidian.md) の 12(分け方、OpenCode が Vault の `.agents/skills/` を読むか、読めなかったときの置き方)。
+
+### 会社で手で行うこと
+
+- ハーネスを運んだら、`skills\office-pdf\run.bat check` で、pywin32・Word・PowerPoint が「あり」になることを確かめる(`office-pdf` の手順書の「会社の PC で確かめる」)。
+- Vault のフォルダで OpenCode を起動し、スキルの一覧に Vault の `mail-to-note` が出るかを確かめる。出なければ、[docs/obsidian.md](docs/obsidian.md) の 12 の置き方で置く。
+- `opencode.json` は変えなくてよい(メインの shell は既定で許可。子 `outlook` は `outlook-mail` の `run.bat` を許可済み)。
+
 ## 1.9.0 (2026-12-10)
 
 **LLM wiki を、Vault だけでなくすべての作業で使うようにし、置き場所をコンフィグの中に移した。** 利用者の依頼「LLM wiki に入れますかと一回も聞かれなかった。Vault だけではなく、すべての場合に適用したいので、大元のコンフィグの中のスキルで入れてほしかった。貯めていく場所もコンフィグの中のファイルに」。

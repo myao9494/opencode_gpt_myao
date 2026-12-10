@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
@@ -205,6 +206,9 @@ def cmd_convert(args: argparse.Namespace, cwd: Path, roots: list[str], out: Text
     text = header + result.markdown
     target.write_text(text, encoding="utf-8", newline="\n")
     shown = target.relative_to(cwd).as_posix()
+    meta = getattr(args, "meta", {})
+    meta.update({"source": str(source), "markdown": shown, "kind": result.kind, "units": result.units, "unit_label": result.unit_label,
+                 "chars": len(text), "attachments": [], "attachment_count": len(result.files), "notes": list(result.notes)})
     out.write(f"変換しました: {shown}\n")
     out.write(f"種類: {result.kind} / {result.units:,} {result.unit_label} / {len(text.splitlines()):,} 行 / {len(text):,} 文字\n")
     headings = core.outline(text)
@@ -218,6 +222,7 @@ def cmd_convert(args: argparse.Namespace, cwd: Path, roots: list[str], out: Text
         out.write(f"添付を取り出しました ({len(saved)} 個。Office・PDF・メールは convert、画像は read で読む):\n")
         for path, _ in saved:
             out.write(f"  {path.relative_to(cwd).as_posix()}\n")
+            meta["attachments"].append(path.relative_to(cwd).as_posix())
     elif result.files:
         out.write(f"添付: {len(result.files)} 個 (取り出すには --attachments)\n")
     for note in result.notes:
@@ -226,6 +231,7 @@ def cmd_convert(args: argparse.Namespace, cwd: Path, roots: list[str], out: Text
         out.write(f"注意: {note}\n")
     if len(result.markdown.strip()) == 0:
         out.write("注意: 変換結果が空です\n")
+        meta["notes"].append("変換結果が空です")
         return 4
     problems = check_written(target, text.encode("utf-8"), "変換した .md")
     for path, data in saved:
@@ -238,8 +244,13 @@ def cmd_convert(args: argparse.Namespace, cwd: Path, roots: list[str], out: Text
 
 def cmd_info(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextIO) -> int:
     source = check_input(args.file, cwd, roots)
-    for line in core.inspect_file(source):
+    lines = core.inspect_file(source)
+    for line in lines:
         out.write(line + "\n")
+    meta = getattr(args, "meta", {})
+    meta.update({"source": str(source), "kind": source.suffix.lower()[1:], "lines": lines})
+    if source.suffix.lower() in (".xlsx", ".xlsm"):
+        meta["sheets"] = core.sheet_list(source)
     return 0
 
 
@@ -258,8 +269,12 @@ def new_directory(base: Path) -> Path:
 
 def cmd_images(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextIO) -> int:
     source = check_input(args.file, cwd, roots)
+    if source.suffix.lower() in core.OFFICE_MEDIA_PREFIX:
+        return office_images(source, cwd, out, getattr(args, "meta", {}))
     if source.suffix.lower() != ".pdf":
-        raise core.ConvertError("images は PDF だけです (画像のファイルは、そのまま read で見る)")
+        raise core.ConvertError("images は PDF と Word・PowerPoint・Excel だけです (画像のファイルは、そのまま read で見る)")
+    meta = getattr(args, "meta", {})
+    meta.update({"source": str(source), "images": []})
     reader = core._open_pdf(source)
     total = len(reader.pages)
     pages = core.parse_page_spec(args.pages, total) if args.pages else list(range(1, total + 1))
@@ -283,6 +298,7 @@ def cmd_images(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextI
             size = f"{len(image.data) / 1024:,.0f} KB" if len(image.data) >= 1024 else f"{len(image.data)} バイト"
             warn = " (20 MiB を超えるので read で開けない)" if len(image.data) > READ_LIMIT_BYTES else ""
             out.write(f"  ページ {image.page}: {target.relative_to(cwd).as_posix()} ({image.width}×{image.height}、{image.kind}、{size}){warn}\n")
+            meta["images"].append({"path": target.relative_to(cwd).as_posix(), "page": image.page, "width": image.width, "height": image.height})
     else:
         out.write("取り出せる画像はありませんでした\n")
         status = 4
@@ -297,6 +313,33 @@ def cmd_images(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextI
     if result.images:
         return report_check(problems, f"{len(result.images)} 枚を読み直し、書いた中身と同じで、画像の形 (PNG・JPEG) になっている", out)
     return status
+
+
+def office_images(source: Path, cwd: Path, out: TextIO, meta: dict) -> int:
+    """Word・PowerPoint・Excel の中の画像を、.handoff/converted/<元の名前>_画像/ に取り出す。"""
+    digest_before = digest(source)
+    images, notes = core.office_images(source)
+    meta.update({"source": str(source), "images": [], "notes": notes})
+    problems: list[str] = []
+    if images:
+        directory = new_directory(cwd / OUT_SUBDIR / (fit_stem(cwd / OUT_SUBDIR, safe_name(source.name), "_画像", 25) + "_画像"))
+        out.write(f"画像を取り出しました ({len(images)} 枚。1 枚ずつ read で開いて見る。見えたことだけを書く):\n")
+        for image in images:
+            target = unique_file(directory, safe_file_name(image.name))
+            target.write_bytes(image.data)
+            problems += check_written(target, image.data, target.name)
+            where = f"スライド {image.slide}: " if image.slide else ""
+            out.write(f"  {where}{target.relative_to(cwd).as_posix()} ({len(image.data) / 1024:,.0f} KB)\n")
+            meta["images"].append({"path": target.relative_to(cwd).as_posix(), "slide": image.slide})
+    else:
+        out.write("取り出せる画像はありませんでした\n")
+    for note in notes:
+        out.write(f"注意: {note}\n")
+    if digest(source) != digest_before:
+        problems.append("元のファイルが、取り出しの間に変わっています")
+    if not images and not problems:
+        return 4
+    return report_check(problems, f"{len(images)} 枚を読み直し、書いた中身と同じ。元のファイルは変わっていない", out)
 
 
 LINK_WIKI = re.compile(r"!?\[\[([^\]|#^]+?)(?:[#^][^\]|]*)?(?:\|[^\]]*)?\]\]")
@@ -543,10 +586,13 @@ def build_parser() -> argparse.ArgumentParser:
     convert.add_argument("--include-hidden", action="store_true", help="Excel: 非表示のシートも変換する")
     convert.add_argument("--max-rows", type=int, default=500, help="表 1 つあたりの最大行数 (既定 500)")
     convert.add_argument("--attachments", action="store_true", help="メール: 添付を .handoff/converted/<元の名前>_添付/ に取り出す")
+    convert.add_argument("--json", action="store_true", help="結果を 1 つの JSON で出す (ほかのスクリプトから呼ぶとき)")
     info = sub.add_parser("info", help="構成 (ページ数・シート名・スライド数・メールの件名と添付) だけを調べる")
     info.add_argument("file")
-    images = sub.add_parser("images", help="PDF のページの画像 (スキャンしたページ) を .handoff/converted/<元の名前>_画像/ に取り出す")
+    info.add_argument("--json", action="store_true", help="結果を 1 つの JSON で出す (Excel はシートの一覧つき)")
+    images = sub.add_parser("images", help="PDF のページの画像 (スキャンしたページ) と、Word・PowerPoint・Excel の中の画像を .handoff/converted/<元の名前>_画像/ に取り出す")
     images.add_argument("file")
+    images.add_argument("--json", action="store_true", help="結果を 1 つの JSON で出す")
     images.add_argument("--pages", help="調べるページ (例: 3-5,8。既定は全部、最大 50 ページ)")
     links = sub.add_parser("links", help="ノートが埋め込む・リンクする文書・図・画像の場所を調べる")
     links.add_argument("note")
@@ -563,6 +609,12 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
                 stream.reconfigure(encoding="utf-8")  # Windows の標準出力の文字化けを防ぐ
     args = build_parser().parse_args(argv)
     work = (cwd or Path.cwd()).resolve()
+    if getattr(args, "json", False):
+        return run_json(args, work, config_path, out)
+    return main_dispatch(args, work, config_path, out, err)
+
+
+def main_dispatch(args: argparse.Namespace, work: Path, config_path: Path | None, out: TextIO, err: TextIO) -> int:
     try:
         roots = load_roots(config_path)
         if args.command == "convert":
@@ -582,6 +634,20 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
     except OSError as exc:  # 他のアプリ (Word など) が開いていて読めない、書き込めない、など
         err.write(f"エラー: ファイルを読み書きできません (他のアプリで開いている可能性があります): {exc}\n")
         return 2
+
+
+def run_json(args: argparse.Namespace, work: Path, config_path: Path | None, out: TextIO) -> int:
+    """--json: ふだんの画面の出力を "output" に入れ、取り出したもの (保存先・添付・シート・画像) と一緒に、1 つの JSON で出す。
+    ほかのスクリプト (Obsidian のスキル mail-to-note など) が、画面の文を解析せずに結果を使うため。エラーも JSON の "error" に入る。"""
+    args.json = False
+    args.meta = {}
+    buffer, errors = io.StringIO(), io.StringIO()
+    code = main_dispatch(args, work, config_path, buffer, errors)
+    lines = buffer.getvalue().splitlines()
+    check = next((line for line in reversed(lines) if line.startswith("検査: ")), "")
+    payload = {"command": args.command, "exit_code": code, "error": errors.getvalue().strip(), "check": check, **args.meta, "output": buffer.getvalue()}
+    out.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    return code
 
 
 if __name__ == "__main__":

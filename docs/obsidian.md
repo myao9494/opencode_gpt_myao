@@ -138,3 +138,37 @@ Obsidian の中で動く Claudian(プラグイン `realclaudian`、2.3.39 で確
 そのため、ハーネスの側で「返答でノートを示すときは `[[ノート名]]` で書く」を決まりにした(`templates/obsidian/AGENTS.md` の「作業のしかた」、`vault-notes` の報告、`obsidian-cli` の「ノートを開く」)。同名のノートがあるときは、フォルダつき(`[[01_data/…/ノート名]]`)にする。表の中では `[[名前|別名]]` の `|` が表の区切りになるので、別名を使わない。
 
 **確認していないこと:** 実際の Claudian の画面で、モデルが `[[ ]]` を書いたときにクリックで開けること(コードを読んで判断した)。会社の Claudian の版で同じ作りか。
+
+## 12. Vault のスキル(`.agents/skills/`)と、メールからノートを作る(1.10.0)
+
+**方針(2026-12-10、利用者の依頼):** Obsidian に固有のスキルは、Mac の Vault の `.agents/skills/` で育てる(Claude Code は `.claude/skills/` のリンク経由で同じものを読む)。PDF 化、`.msg`・`.eml` の読み取りと添付の取り出し、Excel の読み取りのような**汎用の部分は、このハーネスのスキルに置き、Vault のスキルから組み合わせて使う**。
+
+### 分け方
+
+| どこ | スキル | 受け持ち |
+|---|---|---|
+| ハーネス | `outlook-mail` の `mail-save` | Outlook のメールを 1 通、`.msg` で `.handoff/mail/` に保存する(メールは変えない) |
+| ハーネス | `doc-convert` | `.msg`・`.eml` の本文・差出人・添付の一覧と添付の取り出し(`convert --attachments`)、Excel のシートの一覧(`info --json`)と表(`convert --sheets`)、PDF の文字、Office 文書の中の画像(`images`)。`--json` で、ほかのスクリプトが結果を使える |
+| ハーネス | `office-pdf`(Windows) | Word・PowerPoint を Office で PDF に(PowerPoint の「PDF として保存」。試しで文字が最もよく残った経路)。スライドの PNG |
+| Vault | `mail-to-note` | 上の 3 つを順に呼び、1 つの変換の失敗で止めず、結果を `.handoff/mail-note/` にまとめ(ログ・`manifest.json`・下書き)、今日のフォルダにノート・`.msg`・画像をフラットに置き、受け入れの条件を機械的に確かめる |
+
+Vault の `mail_note.py` は、ハーネスのスキルを `run.bat`(Mac は `run.sh`)で呼ぶ。場所は `%USERPROFILE%\.config\opencode\skills\`(環境変数 `OPENCODE_SKILLS_DIR` で変えられる)。Vault のスキルは、ハーネスのスクリプトのソースを読み込まない(`--json` の出力だけを使う)。
+
+### OpenCode が Vault の `.agents/skills/` を読むか
+
+- **Mac の OpenCode v2.2.6 では、作業フォルダから上へ、`.claude`・`.agents`・`.opencode` のフォルダを探してスキルを読むコードになっている**(本体の文字列で確かめた。2026-12-10)。Vault を作業フォルダにして起動すれば、`.agents/skills/` のスキルが一覧に出る見込み。ただし、スキルの一覧の API は、Mac では空を返し、一覧に出ることそのものは確かめられていない。
+- **会社の PC の版で、同じかは未確認。** 確かめ方: Vault のフォルダで OpenCode を起動し、「使えるスキルの名前を全部挙げて」と聞いて、`mail-to-note`・`note-create` が出るか。
+- **読めなかったときの置き方(案):**
+  1. (おすすめ)ジャンクションで、ハーネスのスキルの場所から Vault のスキルを指す。管理者の権限は要らない。Vault のスキルを直せば、そのまま効く。
+     ```
+     mklink /J "%USERPROFILE%\.config\opencode\skills\mail-to-note" "<Vault>\.agents\skills\mail-to-note"
+     ```
+     ハーネスを運び直すとき(myao-patch-bridge)に、`skills\` の中のジャンクションが消えないかを確かめる。消えるなら、運び直した後に作り直す。
+  2. Vault の `.opencode\skills\` に写す(`robocopy "<Vault>\.agents\skills" "<Vault>\.opencode\skills" /MIR`)。写し忘れると古いままになるので、1 が使えないときだけ。
+- Git の設定によっては、Windows で `.claude/skills/` のリンクが、パスを書いた小さなファイルになる(`core.symlinks=false`)。そのファイルはスキルとして読まれないだけで害は無いが、迷ったら `.agents/skills/` を正とする。
+
+### メールからノートを作る流れ(会社の PC)
+
+1. メイン: 依頼「この件のメールをノートにして」 → 子 `outlook` に、対象のメールの特定と `mail-save` を任せる(`.handoff/mail/<件名>.msg`)。人がファイル(`.msg`・`.eml`)を指したときは、それを使う。
+2. メイン: Vault のスキル `mail-to-note` の手順で、`mail_note.py prepare <.msg>` → 下書きを埋める → `finish` → 検査。
+3. 送信・削除・共有の設定は、どの段でもしない。
