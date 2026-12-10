@@ -15,11 +15,11 @@
 ```
 メールキャッシュ (outlook-mail の SQLite, 読み取り専用) ─┐
                                                        ├─ people_cli.py ─→ 短い要約 (who)
-Vault の 05_people/*.md (人物ノート) ──────────────────┘     ↑ 呼ぶのは outlook サブエージェント (who だけ)・メイン
+コンフィグの people/*.md (人物ノート) ─────────────────┘     ↑ 呼ぶのは outlook サブエージェント (who だけ)・メイン
                          ↑ new / set / memo (ユーザーの承認の後。メインだけ)
 ```
 
-- `people` は、データを持たない。持つのは Vault の人物ノートだけ。データをスキルのフォルダに置かない(ハーネスの更新で上書きされるため)。
+- `people` は、データを持たない。持つのはコンフィグの `people/` の人物ノートだけ。データをスキルのフォルダに置かない(ハーネスの更新で上書きされるため)。
 - 標準ライブラリだけで動く(`run.bat` / `run.sh`)。
 - メールキャッシュの場所の決め方(`OPENCODE_OUTLOOK_MAILCACHE`、`LOCALAPPDATA`)と、`mails` テーブルの形に依存する。テストは本物の `outlook_cache` でキャッシュを作るので、形が変わると気付く。
 
@@ -27,8 +27,9 @@ Vault の 05_people/*.md (人物ノート) ────────────�
 
 ### 置き場所
 
-- Vault の `05_people/` に、1 人 1 ノート。ファイル名は氏名から空白を除いたもの(`山田太郎.md`)。
-- Vault の場所は、環境変数 `OPENCODE_VAULT` → `skills/people/config.local.json` の `vault` → いまのフォルダから上へたどる、の順に探す。メールの作業は Vault の外のフォルダで行うことがあるため。フォルダ名は `people_dir` で変えられる(Vault の中、ドットで始まらない場所だけ)。
+- **1.13.0 から、コンフィグの `people/`**(`~/.config/opencode/people/`、Windows は `%USERPROFILE%\.config\opencode\people\`。環境変数 `OPENCODE_PEOPLE_DIR` で変えられる)に、1 人 1 ノート。ファイル名は氏名から空白を除いたもの(`山田太郎.md`)。利用者の依頼「people も LLM wiki と合わせて全体の方に」。どのフォルダの作業でも同じ人物ノートを使い、Vault が無くても動く。`.gitignore` に `/people/`(個人の GitHub に入れない)。
+- 以前の置き場所(Vault の `05_people/`。Vault は `OPENCODE_VAULT` → `config.local.json` の `vault` → いまのフォルダから上へたどる。フォルダ名は `people_dir`)は、`import-vault` が写すときだけ使う。写すだけで、元は消さない・変えない。同じ名前のノートが `people/` にあれば飛ばす(上書きしない)。最後に写しを読み直して「検査: OK / NG」。
+- **変わること:** 人物ノートは Obsidian の Vault からは見えない。Vault のノートの `[[山田太郎]]` のリンクは、元の `05_people/` のノートを指したまま(元を消さなければ切れない)。
 
 ### 形
 

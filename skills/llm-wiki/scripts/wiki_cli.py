@@ -35,7 +35,7 @@ from typing import TextIO
 
 WIKI_ENV = "OPENCODE_WIKI_DIR"
 BACKUP_DIR = ".backup"
-PEOPLE_DIR = "05_people"
+PEOPLE_ENV = "OPENCODE_PEOPLE_DIR"  # 1.13.0: 人物ノートはコンフィグの people/ (スキル people と同じ決め方)
 KNOWLEDGE_DIR = "99_knowledge"
 SUMMARY_DIR = "10_summary"
 INDEX, LOG = "index.md", "log.md"
@@ -117,11 +117,33 @@ def find_vault(start: Path) -> Path | None:
     return None
 
 
+def config_home() -> Path:
+    """OpenCode のコンフィグの親 (OpenCode と同じく XDG_CONFIG_HOME、無ければ ~/.config)。"""
+    raw = os.environ.get("XDG_CONFIG_HOME")
+    return Path(os.path.expanduser(raw)) if raw else Path.home() / ".config"
+
+
+def people_root() -> Path:
+    override = os.environ.get(PEOPLE_ENV)
+    if override:
+        return Path(os.path.expanduser(override)).resolve()
+    return (config_home() / "opencode" / "people").resolve()
+
+
+def person_note(name: str) -> Path | None:
+    """同じ名前の人物ノート (空白などを除いて比べる)。無ければ None。"""
+    folder = people_root()
+    if not folder.is_dir():
+        return None
+    key = norm(name)
+    return next((p for p in sorted(folder.glob("*.md")) if norm(p.stem) == key), None)
+
+
 def wiki_root() -> Path:
     override = os.environ.get(WIKI_ENV)
     if override:
         return Path(os.path.expanduser(override)).resolve()
-    return (Path.home() / ".config" / "opencode" / "wiki").resolve()
+    return (config_home() / "opencode" / "wiki").resolve()
 
 
 def safe_title(title: str) -> str:
@@ -591,7 +613,7 @@ def cmd_put(store: Store, now: dt.datetime, title: str, kind: str, summary: str,
         raise WikiError("--summary (目次に載る 1 行の要約) が空です")
     if len(summary) > MAX_SUMMARY_CHARS:
         raise WikiError(f"--summary が {len(summary)} 文字です ({MAX_SUMMARY_CHARS} 文字以内の 1 行にする)")
-    same = store.vault.stem_in(PEOPLE_DIR, name) if store.vault is not None else None
+    same = person_note(name)
     if same:  # 知識ノート (99_knowledge/) は 1.13.0 で wiki の「教わったこと」にまとめたので、重なりは見ない
         raise WikiError(f"同じ名前の人物ノートがあります: {same.as_posix()}。人のことは people で直し、wiki には書かない")
     source = Path(body_file)
@@ -757,7 +779,7 @@ def cmd_lint(store: Store, out: TextIO) -> int:
                 broken.setdefault(target, []).append(path.stem)
             elif resolved.stem in inbound and resolved.stem != path.stem:
                 inbound[resolved.stem] += 1
-        same = store.vault.stem_in(PEOPLE_DIR, path.stem) if store.vault is not None else None
+        same = person_note(path.stem)
         if same:
             found["人物ノートと重なる"].append(f"[[{path.stem}]]: 同じ名前の人物ノート {same.as_posix()} がある (人のことはそちらへ。wiki には書かない)")
     for target, where in sorted(broken.items(), key=lambda item: (-len(item[1]), item[0])):

@@ -52,7 +52,9 @@ class Base(unittest.TestCase):
         with outlook_cache.CacheStore(self.cache) as store:
             for kind, record in MAILS:
                 store.add_mail(record, kind, "F1", "受信トレイ" if kind == "inbox" else "送信済み")
-        env = {k: v for k, v in os.environ.items() if k not in ("OPENCODE_VAULT",)}
+        self.people = self.tmp / "cfg" / "people"  # 1.13.0: 人物ノートはコンフィグの people/ (どのフォルダでも同じ)
+        env = {k: v for k, v in os.environ.items() if k not in ("OPENCODE_VAULT", "OPENCODE_PEOPLE_DIR")}
+        env["OPENCODE_PEOPLE_DIR"] = str(self.people)
         patcher = mock.patch.dict(os.environ, env, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -68,7 +70,7 @@ class Base(unittest.TestCase):
             return store.find(entry)["alias"]
 
     def note(self, name: str) -> str:
-        return (self.vault / "05_people" / f"{name}.md").read_text(encoding="utf-8")
+        return (self.people / f"{name}.md").read_text(encoding="utf-8")
 
     def add_yamada(self) -> None:
         code, _, err = self.run_cli("new", "山田 太郎", "--email", "taro.yamada@abc.co.jp", "--alias", "山田さん,山田部長",
@@ -127,7 +129,7 @@ class NewTests(Base):
             code, _, err = self.run_cli("new", "電話 人", "--point", point)
             self.assertEqual(code, 2, point)
             self.assertIn("書きません", err)
-        self.assertFalse((self.vault / "05_people").exists())
+        self.assertFalse((self.people).exists())
 
     def test_関係は決まった値だけ(self) -> None:
         code, _, err = self.run_cli("new", "誰か", "--relation", "友達")
@@ -145,13 +147,13 @@ class NewTests(Base):
         code, out, _ = self.run_cli("new", "山田 太郎", "--dry-run")
         self.assertEqual(code, 0)
         self.assertIn("試行", out)
-        self.assertFalse((self.vault / "05_people").exists())
+        self.assertFalse((self.people).exists())
 
 
 class EditTests(Base):
     def test_setは項目を直し_要点を足し_未レビューに戻す(self) -> None:
         self.add_yamada()
-        path = self.vault / "05_people" / "山田太郎.md"
+        path = self.people / "山田太郎.md"
         path.write_text(path.read_text(encoding="utf-8").replace("ai_reviewed: false", "ai_reviewed: true").replace("ai_generated: opencode\n", "") + "\n自由に書いた行\n", encoding="utf-8")
         code, out, err = self.run_cli("set", "山田さん", "--role", "仕様の窓口", "--alias", "Yamada", "--point", "図面は PDF で送る")
         self.assertEqual(code, 0, err)
@@ -166,8 +168,8 @@ class EditTests(Base):
         self.assertEqual(text.count("ai_reviewed"), 1)
 
     def test_setは知らない項目と人の書いた形を残す(self) -> None:
-        folder = self.vault / "05_people"
-        folder.mkdir()
+        folder = self.people
+        folder.mkdir(parents=True)
         (folder / "佐藤.md").write_text("---\nname: 佐藤 三郎\nemails: [sato@x.jp]\nmy_key: そのまま\nnested:\n  a: 1\n---\n人が書いた本文\n", encoding="utf-8")
         code, _, err = self.run_cli("set", "sato@x.jp", "--org", "X 社")
         self.assertEqual(code, 0, err)
@@ -196,8 +198,8 @@ class EditTests(Base):
         self.assertIn("ai_edited: 2026-11-11 10:00:00", text)
 
     def test_あいまいな指定では書かない(self) -> None:
-        folder = self.vault / "05_people"
-        folder.mkdir()
+        folder = self.people
+        folder.mkdir(parents=True)
         for name in ("山田 一", "山田 二"):
             (folder / f"{name}.md").write_text(f"---\nname: {name}\naliases:\n  - 山田さん\n---\n", encoding="utf-8")
         code, _, err = self.run_cli("memo", "山田さん", "x")
@@ -216,11 +218,11 @@ class WhoTests(Base):
         self.assertIn("よく一緒に入る人: 鈴木 花子 (2)", out)
         self.assertNotIn("自分 一郎 (", out)  # 自分は、よく一緒に入る人に出さない
         self.assertIn("最近の件: B 案の図面 / RE: 見積の件\n", out)  # 同じ件は 1 つ (最新の件名)
-        self.assertIn("ノート: 05_people/山田太郎.md", out)
+        self.assertIn("ノート: people/山田太郎.md", out)
 
     def test_レビュー済みは印が無い(self) -> None:
         self.add_yamada()
-        path = self.vault / "05_people" / "山田太郎.md"
+        path = self.people / "山田太郎.md"
         path.write_text(path.read_text(encoding="utf-8").replace("ai_reviewed: false", "ai_reviewed: true"), encoding="utf-8")
         _, out, _ = self.run_cli("who", "taro.yamada@abc.co.jp")
         self.assertNotIn("未レビュー", out)
@@ -282,35 +284,59 @@ class CandidatesAndCheckTests(Base):
         self.run_cli("new", "鈴木 花子")
         code, out, _ = self.run_cli("check")
         self.assertEqual(code, 0)
-        self.assertIn("アドレスが無い (メールと照合できない): 05_people/鈴木花子.md", out)
+        self.assertIn("アドレスが無い (メールと照合できない): people/鈴木花子.md", out)
         self.assertIn("確かめた日が無いか", out)
         self.assertIn("未レビュー", out)
         self.assertIn("自分の人物ノートが無い", out)
 
 
 class PlaceTests(Base):
-    def test_設定のVaultを使う(self) -> None:
-        config = self.tmp / "config.json"
-        config.write_text(json.dumps({"vault": str(self.vault)}), encoding="utf-8")
+    """1.13.0: 人物ノートは Vault ではなく、コンフィグの people/ に置く (wiki と同じく、どのフォルダの作業でも同じ)。"""
+
+    def test_Vaultの外でも使える(self) -> None:
         elsewhere = self.tmp / "work"
         elsewhere.mkdir()
-        code, out, err = self.run_cli("new", "山田 太郎", cwd=elsewhere, config=config)
+        code, _, err = self.run_cli("new", "山田 太郎", "--email", "taro.yamada@abc.co.jp", cwd=elsewhere)
         self.assertEqual(code, 0, err)
-        self.assertTrue((self.vault / "05_people" / "山田太郎.md").is_file())
+        self.assertTrue((self.people / "山田太郎.md").is_file())
+        code, out, _ = self.run_cli("who", "山田", cwd=elsewhere)
+        self.assertEqual(code, 0)
+        self.assertIn("ノート: people/山田太郎.md", out)
+        self.assertFalse((self.vault / "05_people").exists(), "Vault には書かない")
 
-    def test_Vaultが無ければ止める(self) -> None:
+    def test_既定はコンフィグのpeople(self) -> None:
+        os.environ.pop("OPENCODE_PEOPLE_DIR")
+        with mock.patch.object(cli.Path, "home", lambda: self.tmp / "home"):
+            self.assertEqual(cli.people_root(), (self.tmp / "home" / ".config" / "opencode" / "people").resolve())
+        # OpenCode と同じく XDG_CONFIG_HOME があればそちら (無料モデルの試験で、別の場所に書いていた)
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.tmp / "xdg")}):
+            self.assertEqual(cli.people_root(), (self.tmp / "xdg" / "opencode" / "people").resolve())
+
+    def test_Vaultの人物ノートを写す_元は残し_同じ名前は飛ばす(self) -> None:
+        old = self.vault / "05_people"
+        old.mkdir()
+        (old / "山田太郎.md").write_text("---\nemails:\n  - taro.yamada@abc.co.jp\n---\n\n# 山田 太郎\n古い方\n", encoding="utf-8")
+        (old / "鈴木花子.md").write_text("---\nrelation: 客先\n---\n\n# 鈴木 花子\n", encoding="utf-8")
+        (old / "メモ.txt").write_text("x", encoding="utf-8")
+        self.add_yamada()
+        code, out, err = self.run_cli("import-vault")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual((self.people / "鈴木花子.md").read_text(encoding="utf-8"), (old / "鈴木花子.md").read_text(encoding="utf-8"))
+        self.assertNotIn("古い方", self.note("山田太郎"), "同じ名前は上書きしない")
+        self.assertIn("山田太郎.md", out)
+        self.assertIn("飛ばした", out)
+        self.assertTrue((old / "鈴木花子.md").is_file(), "元は消さない")
+        self.assertFalse((self.people / "メモ.txt").exists())
+        self.assertIn("検査: OK", out)
+        code, out, _ = self.run_cli("import-vault")
+        self.assertIn("写すものはありません", out)
+
+    def test_写すときVaultが無ければ止める(self) -> None:
         elsewhere = self.tmp / "work"
         elsewhere.mkdir()
-        code, _, err = self.run_cli("who", "山田", cwd=elsewhere)
+        code, _, err = self.run_cli("import-vault", cwd=elsewhere)
         self.assertEqual(code, 2)
-        self.assertIn("config.local.json", err)
-
-    def test_ドットで始まる場所やVaultの外には置かない(self) -> None:
-        config = self.tmp / "config.json"
-        for bad in (".obsidian/people", "../out", "/abs"):
-            config.write_text(json.dumps({"people_dir": bad}), encoding="utf-8")
-            code, _, err = self.run_cli("new", "x", config=config)
-            self.assertEqual(code, 2, bad)
+        self.assertIn("Vault", err)
 
     def test_キャッシュの場所はoutlook_mailと同じ(self) -> None:
         with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.tmp)}, clear=False):

@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -42,7 +43,12 @@ class Base(unittest.TestCase):
         os.environ[cli.WIKI_ENV] = str(self.wiki)
         self.addCleanup(lambda: os.environ.pop(cli.WIKI_ENV, None) if old_env is None else os.environ.__setitem__(cli.WIKI_ENV, old_env))
         self.write("01_data/2026/11/07/B橋点検.md", SOURCE)
-        self.write("05_people/山田 太郎.md", "---\ntags:\n---\n\n# 山田 太郎\n")
+        self.people = Path(tmp.name) / "config" / "opencode" / "people"  # 1.13.0: 人物ノートはコンフィグの people/
+        self.people.mkdir(parents=True)
+        (self.people / "山田太郎.md").write_text("---\nname: 山田 太郎\n---\n\n# 山田 太郎\n", encoding="utf-8")
+        old_people = os.environ.get("OPENCODE_PEOPLE_DIR")
+        os.environ["OPENCODE_PEOPLE_DIR"] = str(self.people)
+        self.addCleanup(lambda: os.environ.pop("OPENCODE_PEOPLE_DIR", None) if old_people is None else os.environ.__setitem__("OPENCODE_PEOPLE_DIR", old_people))
         self.write("99_knowledge/経費精算の締め日.md", "---\nai_generated: opencode\nai_reviewed: false\n---\n\n毎月 25 日。\n")
         self.write("10_summary/B橋点検_summary.md", "# 要約\n")
         self.write("01_data/AIのまとめ.md", "---\nai_generated: opencode\nai_reviewed: false\n---\n\nまとめ\n")
@@ -128,6 +134,11 @@ class PutTests(Base):
         code, _, err = self.put("山田 太郎")
         self.assertEqual(code, 2)
         self.assertIn("people", err)
+        self.write(".handoff/wiki/draft.md", BODY)
+        (self.outside / ".handoff/wiki").mkdir(parents=True)
+        (self.outside / ".handoff/wiki/draft.md").write_text(BODY, encoding="utf-8")
+        code, _, err = self.run_cli("put", "--title", "山田 太郎", "--type", "テーマ", "--summary", "x", "--body-file", ".handoff/wiki/draft.md", cwd=self.outside)
+        self.assertEqual(code, 2, "Vault の外の作業でも、人物ノートと同じ名前は作らない")
 
     def test_既存のページは_updateが無いと上書きしない(self) -> None:
         self.put()
@@ -181,6 +192,13 @@ class PutTests(Base):
 
 
 class ReadTests(Base):
+    def test_場所はXDG_CONFIG_HOMEに従う(self) -> None:
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/x/cfg"}):
+            os.environ.pop(cli.WIKI_ENV, None)
+            os.environ.pop("OPENCODE_PEOPLE_DIR", None)
+            self.assertEqual(cli.wiki_root(), Path("/x/cfg/opencode/wiki").resolve())
+            self.assertEqual(cli.people_root(), Path("/x/cfg/opencode/people").resolve())
+
     def test_wikiが無いときのshow(self) -> None:
         code, out, _ = self.run_cli("show")
         self.assertEqual(code, 0)

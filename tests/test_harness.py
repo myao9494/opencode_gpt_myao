@@ -351,6 +351,7 @@ class ConfigTests(unittest.TestCase):
     def test_wikiはGitに入れない(self) -> None:
         # 1.13.0: wiki (~/.config/opencode/wiki/) に会社の資料の要点と教わったことが貯まる。コンフィグのフォルダがこのリポジトリのときに、個人の GitHub に入れない
         self.assertIn("/wiki/", read(ROOT / ".gitignore").splitlines(), ".gitignore に /wiki/ がありません")
+        self.assertIn("/people/", read(ROOT / ".gitignore").splitlines(), ".gitignore に /people/ がありません (人物ノートもコンフィグに置く)")
 
     def test_AGENTS_mdの大きさ(self) -> None:
         size = len(read(ROOT / "AGENTS.md"))

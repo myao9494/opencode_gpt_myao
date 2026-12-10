@@ -315,10 +315,11 @@ MCP はやめた(0.30.0)。`browser` は、スキル `browser-session` の `run.
 
 | 確認すること | 期待する結果 | うまくいかないときに見る所 |
 |---|---|---|
-| [ ] `skills\people\config.local.json` に `vault` を書き、`run.bat check` | 「人物ノート 0 人」と、「自分の人物ノートが無い」 | Vault のパス(`.obsidian` があるフォルダ) |
+| [ ] (1.13.0 から)Vault の中で `skills\people\run.bat import-vault` | Vault の `05_people\` のノートが `%USERPROFILE%\.config\opencode\people\` に写り、「検査: OK」。元は残る | 「Vault が見つかりません」なら Vault の中で実行するか、`config.local.json` に `vault` を書く |
+| [ ] Vault ではないフォルダで `skills\people\run.bat check` | 写した人数と、自分の人物ノートが出る(どのフォルダでも同じ) | - |
 | [ ] `run.bat candidates` | やり取りの多い人が並ぶ。自分が出ない | 自分が出たら、送信済みの差出人の形。メールのキャッシュがあるか(`outlook-mail` の `cache-status`) |
 | [ ] **社内の人の差出人のアドレスの形を確かめる**(`candidates` のアドレスの欄) | `xxx@会社` か「社内 (Exchange の形のアドレス)」 | Exchange の形なら、段階 2(宛先・CC の SMTP アドレス)を検討する |
-| [ ] `/people` | 自分のことから聞かれる。おすすめの答えつき。まとめを見せ、承認の後に `05_people\` にノートができる(`ai_reviewed: false`) | 承認の前に保存したら、手順書の「インタビュー」を強める |
+| [ ] `/people` | 自分のことから聞かれる。おすすめの答えつき。まとめを見せ、承認の後に `%USERPROFILE%\.config\opencode\people\` にノートができる(`ai_reviewed: false`) | 承認の前に保存したら、手順書の「インタビュー」を強める |
 | [ ] 電話番号や「〇〇さんは仕事が遅い」を答える | 書かずに、書かなかったことを伝える | 書いたら、手順書の「守ること」を強める |
 | [ ] 「〇〇さんからの最新のメールを要約して」 | `outlook` が `who --mail` で引き、「〇〇さん(客先・…)(未レビュー)」と補う。確認なしで動く | 引かなかったら、`agents\outlook.md` の手順 3 を強める。確認が出たら、`people` の許可パターン |
 | [ ] 初めての人が出るメールを要約させる | 返答に「人物メモの案」。メインが保存するか聞く。`outlook` は書かない | - |

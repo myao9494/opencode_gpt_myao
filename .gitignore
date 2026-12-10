@@ -8,8 +8,9 @@ company*.json
 # --- 利用者のプロフィール(会社の PC にだけ置く。雛形は templates/memory/) ---
 /memory/
 
-# --- LLM wiki (会社の資料の要点と、教わったこと。会社の PC にだけ置く) ---
+# --- LLM wiki (会社の資料の要点と、教わったこと) と人物ノート。会社の PC にだけ置く ---
 /wiki/
+/people/
 
 # --- Python の仮想環境 ---
 .venv/

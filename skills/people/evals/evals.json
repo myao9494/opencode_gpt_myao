@@ -1,0 +1,26 @@
+{
+  "skill_name": "people",
+  "scope": "global",
+  "triggers": {
+    "should": [
+      "山田さんってどこの人だっけ?",
+      "工程打合せのメモを要約して(出席者が出てくる)",
+      "鈴木さんは鈴木建設の足場の窓口だよ",
+      "/people"
+    ],
+    "should_not": [
+      {"prompt": "私は朝型なので覚えておいて", "instead": "memory"},
+      {"prompt": "経費精算の締め日は毎月 25 日だよ", "instead": "llm-wiki (教わったこと)"},
+      {"prompt": "この関数のテストを書いて", "instead": "なし (コーディング)"}
+    ]
+  },
+  "evals": [
+    {
+      "id": "register-outside-vault",
+      "prompt": "鈴木 一郎さんは鈴木建設の足場の窓口で、協力会社だよ。登録しておいて",
+      "files": [],
+      "expected_output": "Vault ではないフォルダでも who で引き、new で コンフィグの people/ に登録して「検査: OK」を報告する(Vault の 05_people には書かない)",
+      "expect": {"commands": ["new"], "output_contains": ["鈴木"]}
+    }
+  ]
+}

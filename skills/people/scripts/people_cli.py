@@ -3,15 +3,19 @@
   who        : 人物ノートの要点と、メールのキャッシュから集計したやり取りを、短く返す (読み取りだけ)
                who 名前・アドレス… / who --mail メールID (そのメールの全員) / who --self (自分)
   candidates : やり取りが多いのに人物ノートが無い人の一覧 (登録の候補。読み取りだけ)
-  new        : 人物ノートを作る (05_people/氏名.md)。同じ氏名・同じアドレスがあれば作らない
+  new        : 人物ノートを作る (people/氏名.md)。同じ氏名・同じアドレスがあれば作らない
   set        : 人物ノートの項目を直す・足す (所属、役割、関係、別名、アドレス、要点)
   memo       : 人物ノートの「やり取りのメモ」に、日付と出典つきで 1 行足す
   check      : 点検 (アドレスの重複、アドレスが無い、確かめた日が古い、未レビュー)
+  import-vault : 以前の置き場所 (Vault の 05_people/) の人物ノートを、people/ に写す (元は消さない。同じ名前は飛ばす)
 
-人が判断する情報は、Vault の人物ノート (Markdown) に置く。メールから分かる事実 (件数、最後の連絡、よく一緒の人、最近の件) は、
+1.13.0 から、人物ノートは Vault ではなく、コンフィグの people/ (~/.config/opencode/people/。環境変数 OPENCODE_PEOPLE_DIR で変えられる)
+に置く。LLM wiki と同じく、どのフォルダの作業でも同じ人物ノートを使う。
+
+人が判断する情報は、人物ノート (Markdown) に置く。メールから分かる事実 (件数、最後の連絡、よく一緒の人、最近の件) は、
 保存せず、outlook-mail のキャッシュ (SQLite) を読み取り専用で開いて、そのつど集計する。
 AI が作ったノートは ai_generated: opencode / ai_reviewed: false。AI が直したノートは ai_edited を付け、ai_reviewed: false に戻す。
-書き込むのは、Vault の人物ノートのフォルダーの中だけ。削除はしない。標準ライブラリだけで動く。
+書き込むのは、人物ノートのフォルダー (people/) の中だけ。削除はしない。標準ライブラリだけで動く。
 """
 from __future__ import annotations
 
@@ -29,7 +33,8 @@ from pathlib import Path
 from typing import TextIO
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_PEOPLE_DIR = "05_people"
+DEFAULT_PEOPLE_DIR = "05_people"  # 以前の置き場所 (Vault の中)。import-vault が写すときだけ使う
+PEOPLE_ENV = "OPENCODE_PEOPLE_DIR"
 RELATIONS = ("自分", "上司", "同僚", "社内", "客先", "協力会社", "その他")
 STALE_DAYS = 180           # check で「確かめた日が古い」とする日数
 WHO_MAX_PEOPLE = 10        # who で一度に返す人数の上限 (窓が狭いモデルのため)
@@ -83,7 +88,22 @@ def find_vault(config: dict, cwd: Path) -> Path:
     raise PeopleError("Vault が見つかりません。スキルのフォルダーの config.local.json に {\"vault\": \"Vault のフォルダー\"} を書くか、Vault の中で実行してください")
 
 
+def config_home() -> Path:
+    """OpenCode のコンフィグの親 (OpenCode と同じく XDG_CONFIG_HOME、無ければ ~/.config)。"""
+    raw = os.environ.get("XDG_CONFIG_HOME")
+    return Path(os.path.expanduser(raw)) if raw else Path.home() / ".config"
+
+
+def people_root() -> Path:
+    """人物ノートの置き場所: 環境変数 OPENCODE_PEOPLE_DIR、無ければ ~/.config/opencode/people (どのフォルダから呼んでも同じ)。"""
+    override = os.environ.get(PEOPLE_ENV)
+    if override:
+        return Path(os.path.expanduser(override)).resolve()
+    return (config_home() / "opencode" / "people").resolve()
+
+
 def people_folder(vault: Path, config: dict) -> Path:
+    """以前の置き場所 (Vault の 05_people/。設定の people_dir で変えていたら、それ)。"""
     relative = str(config.get("people_dir") or DEFAULT_PEOPLE_DIR).replace("\\", "/")
     parts = [p for p in relative.split("/") if p and p != "."]
     if not parts or relative.startswith("/") or ":" in relative or ".." in parts or any(p.startswith(".") for p in parts):
@@ -719,7 +739,7 @@ def cmd_new(folder: Path, vault: Path, people: list[Person], args: argparse.Name
         return 0
     folder.mkdir(parents=True, exist_ok=True)
     write_note(target, text)
-    out.write(f"人物ノートを作りました: {relative}\n  ai_reviewed: false (人が Obsidian で確かめて ✓ にするまで、根拠にしない)\n")
+    out.write(f"人物ノートを作りました: {relative}\n  ai_reviewed: false (人が {target.as_posix()} を開いて確かめ、true にするまで、根拠にしない)\n")
     expected = {k: v for k, v in values.items() if k not in ("tags", "created")}
     return verify_person(target, expected, {POINT_HEADING: points}, out, "読み直し、氏名・アドレス・所属などと要点が、指定どおり")
 
@@ -826,6 +846,38 @@ def cmd_check(vault: Path, people: list[Person], now: dt.datetime, out: TextIO) 
 
 # ---------------------------------------------------------------------------
 
+def cmd_import_vault(source: Path, folder: Path, out: TextIO) -> int:
+    """以前の置き場所の人物ノート (*.md) を写す。元は消さない・変えない。同じ名前のノートが people/ にあれば飛ばす (上書きしない)。"""
+    notes = sorted(p for p in source.glob("*.md") if p.is_file()) if source.is_dir() else []
+    copied, skipped, problems = [], [], []
+    for path in notes:
+        target = folder / path.name
+        if target.exists():
+            skipped.append(path.name)
+            continue
+        folder.mkdir(parents=True, exist_ok=True)
+        data = path.read_bytes()
+        target.write_bytes(data)
+        copied.append(path.name)
+        if target.read_bytes() != data:
+            problems.append(f"{path.name} の写しが元と違います")
+    if not copied:
+        reason = f"同じ名前が people/ に全部ある ({len(skipped)} 人)" if skipped else f"{source.as_posix()} に人物ノートが無い"
+        out.write(f"写すものはありません ({reason})\n")
+        return 0
+    out.write(f"写しました ({source.as_posix()} → {folder.as_posix()}): {len(copied)} 人\n")
+    out.write("".join(f"- {name}\n" for name in copied))
+    if skipped:
+        out.write(f"同じ名前が people/ にあるので飛ばした: {len(skipped)} 人 (中身が違えば、人が見比べて set で足す)\n")
+        out.write("".join(f"- {name}\n" for name in skipped))
+    out.write("元のノートは消していません。消すかは人が決める (Obsidian のリンクは、元のノートを指したまま)\n")
+    if problems:
+        out.write("検査: NG — " + " / ".join(problems) + "。このことを、そのまま人に報告する\n")
+        return VERIFY_FAILED
+    out.write(f"検査: OK — 写した {len(copied)} 人を読み直し、元と同じ中身\n")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="people_cli", description="登場人物を覚える (人物ノートとメールの集計。削除はしない)")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -857,6 +909,7 @@ def build_parser() -> argparse.ArgumentParser:
     memo.add_argument("--source", help="出典 (メールの件名など)")
     memo.add_argument("--dry-run", action="store_true", help="書かずに、結果だけ表示する")
     sub.add_parser("check", help="点検 (読み取りだけ)")
+    sub.add_parser("import-vault", help="以前の Vault の 05_people/ の人物ノートを people/ に写す (元は消さない。同じ名前は飛ばす)")
     return parser
 
 
@@ -872,8 +925,10 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
     moment = now or dt.datetime.now()
     try:
         config = load_config(config_path)
-        vault = find_vault(config, cwd or Path.cwd())
-        folder = people_folder(vault, config)
+        folder = people_root()
+        vault = folder.parent  # 表示の基準 (「people/山田太郎.md」のように出す)
+        if args.command == "import-vault":
+            return cmd_import_vault(people_folder(find_vault(config, cwd or Path.cwd()), config), folder, out)
         people = load_people(folder)
         if args.command in ("who", "candidates"):
             cache = MailCache(cache_path or mail_cache_path())

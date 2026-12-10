@@ -1,4 +1,5 @@
 {
   "vault": "C:\\Users\\<user>\\Documents\\Vault",
-  "people_dir": "05_people"
+  "people_dir": "05_people",
+  "_note": "import-vault で、以前の Vault の人物ノートを写すときだけ使う。人物ノートの置き場所はコンフィグの people/ (OPENCODE_PEOPLE_DIR で変えられる)"
 }

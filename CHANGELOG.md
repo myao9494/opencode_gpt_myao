@@ -6,7 +6,7 @@ myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。この�
 
 ## 1.13.0 (2026-12-11)
 
-**知識ノート (`99_knowledge/`) を LLM wiki にまとめた。** 利用者「知識を貯めるスキルが 4 つあるなら、知識ノートは LLM wiki にマージできないか」。
+**知識ノート (`99_knowledge/`) を LLM wiki にまとめ、人物ノートも Vault からコンフィグへ移した。** 利用者「知識ノートは LLM wiki にマージできないか」「people の方も合わせて全体の方に移動させてほしい」。
 
 ### 変えたこと
 
@@ -16,18 +16,25 @@ myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。この�
 - wiki が人物ノートと同じ名前のページを作らない検査は残し、知識ノートとの重なりの検査は外した。
 - **`.gitignore` に `/wiki/`**(会社の資料の要点と教わったことが貯まる。コンフィグのフォルダがこのリポジトリのとき、個人の GitHub に入れない)。整合性テストを足した。
 - 移す前の `99_knowledge/` のノートは無いので、移す道具は作っていない。スクリプトは、`99_knowledge/` があれば前と同じく人の知識として扱う。
+- **人物ノートの置き場所:** Vault の `05_people/` から、コンフィグの `people/`(`~/.config/opencode/people/`。環境変数 `OPENCODE_PEOPLE_DIR`)へ。どのフォルダの作業でも同じ人物ノートを使い、Vault が無くても動く。`who` などの表示は `people/山田太郎.md`。
+- **`people import-vault`:** 以前の Vault の `05_people/` のノートを写す(元は消さない・変えない。同じ名前は飛ばす。写しを読み直して「検査: OK / NG」)。
+- **wiki と人物ノートの場所は、OpenCode と同じく `XDG_CONFIG_HOME` に従う**(無ければ `~/.config`)。無料モデルの試験で、OpenCode の設定が `XDG_CONFIG_HOME` にあるとき、スクリプトが `~/.config/opencode/` を見て、自分の人物ノートを見つけられず、新しいノートを別の場所に書いた(Windows の通常の使い方では同じ場所なので、影響は無かった)。
+- 人物ノートを作ったときの案内を「Obsidian で確かめる」から「`people/` のノートを開いて確かめる」に。
+- wiki が人物ノートと同じ名前のページを作らない検査も、コンフィグの `people/` を見る(Vault の外の作業でも効く)。`.gitignore` に `/people/`。Vault のテンプレートの `AGENTS.md` から `05_people/` の行を外した。
 
 ### 確かめたこと・確かめていないこと
 
-- Mac: `llm-wiki` の単体テスト 32 件(新しく 6 件)、整合性テスト。
+- Mac: `llm-wiki` の単体テスト 32 件(新しく 6 件)、`people` の単体テスト 28 件(置き場所と `import-vault` の試験を書き直した)、整合性テスト。
 - 無料モデル(mimo-v2.6-flash・deepseek-v4.1-flash、隔離した設定): 「経費精算の締め日はいつ?」→ 資料に無いので聞き返す →「毎月 25 日だよ」で、2 つとも了承を求めずに `教わったこと` のページを作り報告した(`99_knowledge/` には書かない)。新しい会話で同じことを聞くと、2 つとも wiki のページを読み、根拠に「wiki の [[経費精算の締め日]](利用者に教わった)」と書いた。
+- 無料モデル(同じ 2 つ)で、Vault ではないフォルダから「工程打合せメモを要約して」: 2 つとも `who` で自分の人物ノート(コンフィグの `people/`)を見つけて「佐藤 太郎(自分)」と補い、未登録の鈴木さんの登録を聞いた。答えると `new` でコンフィグの `people/` に作り「検査: OK」(Vault には書かない)。
 - **未確認:** 会社の GPT-5.4 mini。
-- **変わること:** 教わったことは Obsidian の Vault からは見えない(見るなら `%USERPROFILE%\.config\opencode\wiki\` を開く)。
+- **変わること:** 教わったことと人物ノートは Obsidian の Vault からは見えない(見るなら `%USERPROFILE%\.config\opencode\wiki\`・`people\` を開く)。Vault のノートの `[[人物]]` のリンクは、元の `05_people\` のノートを指したまま。
 
 ### 会社で手で行うこと
 
 - 共通 `AGENTS.md` と、Vault の `AGENTS.md`(テンプレート `templates/obsidian/AGENTS.md`)を最新にする。
-- コンフィグのフォルダが Git のリポジトリなら、`git status` で `wiki/` が出ないことを確かめる。
+- **Vault の中で `skills\people\run.bat import-vault`**(人物ノートを写す。元は残る。消すかは人が決める)。
+- コンフィグのフォルダが Git のリポジトリなら、`git status` で `wiki/`・`people/` が出ないことを確かめる。
 - [docs/company-checklist.md](docs/company-checklist.md) の 24 の新しい 2 行。
 
 ## 1.12.1 (2026-12-11)

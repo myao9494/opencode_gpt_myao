@@ -44,7 +44,6 @@ LLM wiki(質問の前に目次を見る・答えた後に入れるかを聞く)�
 | `01_data/` | ノート本体(`01_data/年/月/日/`) | 依頼されたノートだけ変更可 |
 | `01_data/000_適宜移す/` | 仮置き場(`00_inbox`、`90_資料` 等) | 頼まれたら `obsidian-cli` で整理可 |
 | `02_MOC/`、`03_Dataview/` | 目次ノート、点検用ノート | 依頼されたときだけ変更可 |
-| `05_people/` | 人物ノート(1 人 1 ノート) | スキル `people` でだけ作る・足す(ファイルを直接編集しない) |
 | `10_summary/` | AI 要約(`元のノート名_summary.md`) | 新規要約の保存先。根拠にはしない |
 | `scratch/`、`temp/`、`.handoff/` | 一時作業・子エージェント受け渡し | 使い捨て(ノート扱いしない) |
 | **触らないフォルダ** | `00_templates/`、`01_data/common_image/`、`04_pptx/`、`11_common_prompt/`、`70_gantt_csv/`、`80_script/`、`90_batch/`、`Excalidraw/`、`Analysis/`、`Parts/`、`Media/`、`.obsidian/` 等の隠しフォルダ | **触らない** |
