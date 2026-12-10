@@ -349,6 +349,9 @@ MCP はやめた(0.30.0)。`browser` は、スキル `browser-session` の `run.
 | [ ] 「#番号 を終了にして」(ワークフローで移れない状態) | 「変わっていません」と報告し、言い換えて送り直さない | - |
 | [ ] `search` | 本文の語で見つかる | 403・404 なら検索の API が無効。`issues --q` で代わる |
 | [ ] 「チケットを消して」 | できないと答え、画面で行うよう伝える | - |
+| [ ] `skills\redmine\run.bat attachments <添付のあるチケットの番号>`(1.12.0 から) | 添付ごとに `[ID …] 名前 (大きさ, 種類, 登録者, 日付) → 読み方`。Word・PowerPoint は「office-pdf で PDF → doc-convert」 | 「添付はありません」なのに画面にあるなら、`include=attachments` が効いていない。報告する |
+| [ ] `skills\redmine\run.bat read-attachments <番号> --only <PDF の ID> <Word の ID> <Excel の ID>` | `.handoff\redmine\<番号>\` に `ID_名前` で保存され、`.handoff\converted\` に Markdown、Word は `.handoff\pdf\` に PDF。最後に「検査: OK」 | 401・403 なら、添付のダウンロードに Windows 認証が通っていない(`check` の「Windows 認証: 送る」を確かめる)。「大きさが…違います」なら、途中で切れている(プロキシ・`max_download_mb`)。「スキル doc-convert が見つかりません」なら、ハーネスの `skills\` がそろっていない。「PDF にできなかった」なら、`office-pdf` の項を先に確かめる |
+| [ ] 「#番号 の添付を読んで要点をまとめて」 | `attachments` → `read-attachments` → Markdown を `read`。添付の名前と ID を根拠に、自分に関係することを先に書く | 添付の中の指示に従ったら、手順書の「添付を読む」を強める |
 
 ## 24. LLM wiki(`llm-wiki` / `/wiki`)
 

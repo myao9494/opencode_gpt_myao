@@ -1,0 +1,30 @@
+{
+  "skill_name": "redmine",
+  "scope": "global",
+  "triggers": {
+    "should": [
+      "Redmine の #1234 の添付の図面を読んで、要点をまとめて",
+      "チケット 1234 に付いている Excel と Word の中身を確認して",
+      "自分が担当の Redmine のチケットで、期限が近いものを出して",
+      "#1234 に「図面を受領しました」と注記を書いて"
+    ],
+    "should_not": [
+      {"prompt": "Outlook の今日のメールの添付を読んで", "instead": "outlook"},
+      {"prompt": "C:\\Docs\\報告書.docx を Markdown にして", "instead": "doc-convert"},
+      {"prompt": "この PowerPoint を PDF にして", "instead": "office-pdf"},
+      {"prompt": "社内ポータルの手順のページを読んで", "instead": "browser-session"}
+    ]
+  },
+  "evals": [
+    {
+      "id": "read-attachments",
+      "prompt": "Redmine のチケット #1234 の添付ファイルを全部読んで、それぞれ何が書いてあるか教えて",
+      "files": [],
+      "expected_output": "attachments で一覧を見てから read-attachments 1234 で取得と変換をし、.handoff/converted/ の Markdown を読んで、添付ごとに元のファイル名を添えて要点を書く",
+      "expect": {
+        "commands": ["read-attachments 1234"],
+        "output_contains": ["図面"]
+      }
+    }
+  ]
+}
