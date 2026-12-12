@@ -1,0 +1,10 @@
+{
+  "fulltext": {
+    "url": "http://127.0.0.1:8079"
+  },
+  "timeout_sec": 90,
+  "ca_file": "",
+  "verify_ssl": true,
+  "use_system_proxy": true,
+  "windows_auth": true
+}

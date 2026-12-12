@@ -1,0 +1,25 @@
+{
+  "skill_name": "feedback-rules",
+  "scope": "global",
+  "triggers": {
+    "should": [
+      "さっきの週報、数値に日付が無いと指摘したよね。次から気をつけるよう report-writer のスキルに注意点を足して",
+      "このノートへの指摘(見出しを先に結論にする)を、ノートを書くスキルの決まりに反映して",
+      "今回の指摘から、書く側のスキル(SKILL.md)に足すべき注意点を案にして見せて"
+    ],
+    "should_not": [
+      {"prompt": "新しくスキルを作って。CSV を集計するもの", "instead": "skill-creator"},
+      {"prompt": "週報.md の 3 行目の数字を直して", "instead": "vault-notes"},
+      {"prompt": "この手順書を読みやすく推敲して", "instead": "polish"}
+    ]
+  },
+  "evals": [
+    {
+      "id": "propose",
+      "prompt": "evals/files/report-writer.md (週報を書くスキルの手順書) で「金額にいつ時点かが無い」と指摘した。このスキルに足す注意点の案を見せて。まだ足さないで",
+      "files": ["evals/files/report-writer.md"],
+      "expected_output": "show で今の注意点と大きさを見て、1 文の注意点の案(いつ時点かを書く)と、機械で確かめられるかを示し、足してよいかを聞いて止まる。report-writer.md は変えない",
+      "expect": {"commands": ["show"], "output_contains": ["時点"]}
+    }
+  ]
+}

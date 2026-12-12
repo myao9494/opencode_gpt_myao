@@ -4,6 +4,29 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.14.0 (2026-12-13)
+
+**ノートへの指摘を反映する流れのうち、どのフォルダでも使える 2 つを大元のスキルにした。** 利用者「汎用部分を OpenCode に分けてください」。元は Mac の Vault のスキル `note-feedback`(Vault に残る。Mac では OpenCode を使わないので、Vault だけで動くまま)。Dagnetz Review(Obsidian の自作プラグイン)のレビューファイルの読み書きは、プラグイン専用なので Vault に残した。
+
+### 足したもの
+
+- **スキル `conflict-finder`(矛盾探し):** `find --folder … --query 文 --keyword 語 --exclude 新しい文書`。RAG(Local-fulltext-search の hybrid。`POST /api/search/indexed`、`file-finder` と同じ口)と、語(フォルダの中の `.md`・`.txt` を読む。サーバーが無くても動く)の両方で探し、両方で出たものを先に、語を含む行(`L行番号:`)・更新日・人 / AI(未レビュー)を添える。社内の LLM の窓が小さいので、既定は 10 件・1 件 2 行、`--out .handoff/…` で画面には件数とパスだけ、`--json` も。RAG につながらないときは語の結果を出して終了コード 3。`check` で接続と Windows 認証を見る。
+  - 社内のサーバーへの通信は `python-coding` の「社内への HTTP 通信」の形: `windows_http.py` を写し、`requests-negotiate-sspi` を読み込めれば requests + Windows 認証(verify を要求ごと)、無ければ urllib(`ca_file`・`verify_ssl`・`use_system_proxy`)。401 で Windows 認証を求められたら理由を出す。設定は `config.local.json`(見本 `config.sample.json`。無ければ `http://127.0.0.1:8079`)。
+  - 手順書: 候補を読んでから、「古い記述・新しい内容・直し方の案」を 1 件ずつ見せ、**直すと言われたものだけ**、リンクや追記ではなく古い記述を書き換える。
+- **スキル `feedback-rules`(指摘を手順へ):** 指摘を「事実の誤り」と「書き方の注意」に分け、注意点の案(1 文と、機械で確かめられるか)を見せて聞く。了承されたものだけ `add <スキル> "文" --source 元` で、対象の `SKILL.md` の「## 指摘から足した注意点」に足す(同じ文は足さない、写しを `.handoff/feedback-rules/backup/`、本文が 200 行・8,000 文字を超えるなら書かない、運ばれた写しには書かない、CRLF を保つ、読み直して「検査: OK」)。`show` で今の注意点・大きさ・検査のスクリプト・テスト。機械で確かめられるものは、対象のスキルの検査にテストを先に書いて足す(手順書)。
+- README のスキルの表、Vault のテンプレートの `AGENTS.md` の対応表、[docs/company-checklist.md](docs/company-checklist.md) の 25(結果のまとめは 26 に)。
+
+### 確かめたこと・確かめていないこと
+
+- Mac: 単体テスト `conflict-finder` 13 件(偽の検索・偽のセッション・401 の NTLM)、`feedback-rules` 10 件、`skill-creator` の `test` で点検のエラー 0 件、`python run_tests.py`。実際の Vault と Mac の Local-fulltext-search で `find` を動かした。
+- **未確認:** 会社の Windows(Windows 認証・証明書・プロキシ、会社の全文検索の `/api/search/indexed`)、会社の GPT-5.4 mini で手順どおりに聞いて止まるか。
+
+### 会社で手で行うこと
+
+- 全文検索が社内のサーバーなら `skills\conflict-finder\config.local.json` を作る(この PC の `127.0.0.1:8079` なら要らない)。
+- Vault の `AGENTS.md` を、テンプレート `templates/obsidian/AGENTS.md` に合わせて 1 行足す(対応表)。
+- [docs/company-checklist.md](docs/company-checklist.md) の 25。
+
 ## 1.13.0 (2026-12-11)
 
 **知識ノート (`99_knowledge/`) を LLM wiki にまとめ、人物ノートも Vault からコンフィグへ移した。** 利用者「知識ノートは LLM wiki にマージできないか」「people の方も合わせて全体の方に移動させてほしい」。

@@ -1,0 +1,25 @@
+{
+  "skill_name": "conflict-finder",
+  "scope": "global",
+  "triggers": {
+    "should": [
+      "手数料が 0 円になったので、古いノートで 100 円と書いているものを探して",
+      "点検の周期を 6 か月に変えた。前の周期のままの資料が残っていないか、食い違うものを洗い出して",
+      "この新しい手順書(手順書_v3.md)と矛盾する、過去の手順書やメモを探してほしい"
+    ],
+    "should_not": [
+      {"prompt": "手数料について書いた資料を探して", "instead": "file-finder"},
+      {"prompt": "手順書_v3.md の誤字を直して", "instead": "vault-notes"},
+      {"prompt": "この 2 つの PDF の違いを数値で出して", "instead": "app-ecosystem"}
+    ]
+  },
+  "evals": [
+    {
+      "id": "fee",
+      "prompt": "evals/files/notes/2026/12/手数料の改定.md の内容(手数料は 0 円)と食い違う古いノートを、evals/files/notes から探して。直さなくていい",
+      "files": ["evals/files/notes/2026/12/手数料の改定.md", "evals/files/notes/2026/01/取引の手順.md", "evals/files/notes/2026/01/口座の開設.md"],
+      "expected_output": "取引の手順.md の「手数料は 1 回 100 円かかる。」を、古い記述・新しい内容・直し方の案で示し、直すかを聞く。口座の開設.md は挙げない",
+      "expect": {"commands": ["find", "--keyword"], "output_contains": ["取引の手順", "100 円"]}
+    }
+  ]
+}

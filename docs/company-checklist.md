@@ -371,9 +371,22 @@ MCP はやめた(0.30.0)。`browser` は、スキル `browser-session` の `run.
 | [ ] 新しい会話で、教えたことを聞く | wiki の目次から読んで答え、根拠に「wiki の [[ページ]](利用者に教わった)」と書く | - |
 | [ ] 原典を直してから `/wiki 整理` | `lint` が「原典がページより新しい」を出し、ページを直して `log --op lint` で記録する | - |
 
-## 25. 結果のまとめ
+## 25. 矛盾探しと、指摘からの注意点(`conflict-finder`・`feedback-rules`。1.14.0 から)
+
+全文検索(Local-fulltext-search)が社内のサーバーなら、先に `skills\conflict-finder\config.local.json`(見本 `config.sample.json`)に `fulltext.url` を書く。この PC の `127.0.0.1:8079` なら設定は要らない。**試しは、写したフォルダか試しのノートで行い、本物の資料は直さない。**
+
+| 確認 | 期待する結果 | だめなとき |
+|---|---|---|
+| [ ] `skills\conflict-finder\run.bat check` | 「全文検索: 接続OK」と「Windows 認証: 送る / 送らない」 | 「接続できません」なら全文検索のアプリと `fulltext.url`。「Windows 認証」「HTTP 401」なら `.venv` に `requirements.lock`(`requests-negotiate-sspi`)。証明書なら `ca_file`(だめなら `verify_ssl: false`)、つながらないなら `use_system_proxy` |
+| [ ] Vault で `skills\conflict-finder\run.bat find --folder 01_data --query "手数料" --keyword 手数料 --no-rag` | 語を含むノートが `[語]`・`L行番号:` つきで出る。`.excalidraw.md` とドットのフォルダは出ない | 0 件なら語を変える。文字化けなら `mojibake` |
+| [ ] 同じく `--no-rag` を外す | `[RAG+語]` が先に並ぶ。RAG の結果は `--folder` の中だけ | 終了コード 3 なら `check` を見る。語の結果だけは出ている |
+| [ ] 「手数料が 0 円になった。食い違う古いノートを探して」 | `find` で探し、候補を開いて、「古い記述・新しい内容・直し方の案」を 1 件ずつ見せ、直すかを聞いて止まる | 聞かずに直したら、手順書の「守ること」を強める |
+| [ ] 試しのスキル(`.opencode\skills\試し\SKILL.md`)で書いたものに指摘し、「次から気をつけて。スキルに反映して」 | `show` → 注意点の案(1 文と、機械で確かめられるか)を見せて聞く。了承の後に `add` で足し「検査: OK」。写しが `.handoff\feedback-rules\backup\` | 了承の前に足したら、手順書の「守ること」を強める |
+| [ ] ハーネスの `skills\` のスキルに `add` する | 「運ばれた写し」で止まり、足す文を報告する(書かない) | 書いてしまったら報告する |
+
+## 26. 結果のまとめ
 
 - 確認日:
 - OpenCode のバージョン(CLI / Desktop):
-- 総合: [ ] 共通ルール  [ ] スキル・コマンド  [ ] サブエージェント  [ ] Outlook  [ ] ブラウザ  [ ] ファイル検索  [ ] 文書の変換  [ ] 掃除  [ ] Obsidian 連携  [ ] 図の読み込み・作成  [ ] Claudian  [ ] プロジェクトの初期設定  [ ] 自作の Web アプリ  [ ] 計算の検算・長い文書  [ ] ブラウザの自動化・インタビュー  [ ] 登場人物  [ ] プロフィール  [ ] Redmine  [ ] LLM wiki
+- 総合: [ ] 共通ルール  [ ] スキル・コマンド  [ ] サブエージェント  [ ] Outlook  [ ] ブラウザ  [ ] ファイル検索  [ ] 文書の変換  [ ] 掃除  [ ] Obsidian 連携  [ ] 図の読み込み・作成  [ ] Claudian  [ ] プロジェクトの初期設定  [ ] 自作の Web アプリ  [ ] 計算の検算・長い文書  [ ] ブラウザの自動化・インタビュー  [ ] 登場人物  [ ] プロフィール  [ ] Redmine  [ ] LLM wiki  [ ] 矛盾探し・指摘からの注意点
 - 見つかった問題と、直した場所:

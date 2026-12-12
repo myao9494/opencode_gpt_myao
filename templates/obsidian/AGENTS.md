@@ -26,6 +26,7 @@ LLM wiki(質問の前に目次を見る・答えた後に入れるかを聞く)�
 | ノート保存・修正・議事録 | `vault-notes` |
 | LLM wiki(資料の取り込み・整理、`/wiki`) | `llm-wiki` |
 | 既存ノートへのタグ付け | `vault-notes`(「既存のノートにタグを足す」) |
+| ノートへの指摘の後: 食い違う古いノートを探す / 書く側のスキルに注意点を足す | `conflict-finder` / `feedback-rules` |
 | ノートを開く・移動・改名(リンク自動更新)・リンク/タグ調査・プラグイン実行 | `obsidian-cli` |
 | Office・PDF・RTF・ノートの埋め込み・Vault にあるメールのファイル(`.msg` `.eml`)を読む | `doc-convert` |
 | 図の読み取り(Excalidraw・draw.io) | `diagram-reader` |
