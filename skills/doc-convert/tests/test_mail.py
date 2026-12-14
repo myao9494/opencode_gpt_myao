@@ -301,7 +301,7 @@ class CliTest(Workspace):
         abs_doc = self.write("外/e.docx", b"PK")
         note = self.write("01_data/2026/note.md", (
             "![[a.msg]] と [[b.xlsx|見積]] と [資料](sub/c.pdf) と ![[d.png|200]] と ![[図.excalidraw]]\n"
-            f"[[古い.xls]] と [[ノート]] と [x](file://{abs_doc.as_posix().replace(' ', '%20')}) と [[無い.msg]] と [w](https://x/y.pdf)\n"))
+            f"[[古い.xls]] と [[ノート]] と [x](file:///{abs_doc.as_posix().lstrip('/').replace(' ', '%20')}) と [[無い.msg]] と [w](https://x/y.pdf)\n"))
         code, out, err = self.run_cli("links", str(note))
         self.assertEqual(code, 0, err)
         self.assertIn("文書 (doc-convert の convert で読む):", out)
@@ -387,7 +387,7 @@ class CliTest(Workspace):
         self.addCleanup(other.cleanup)
         outside = Path(os.path.realpath(other.name)) / "x.msg"
         outside.write_bytes(b"x")
-        note = self.write("note.md", f"[x](file://{outside.as_posix()})\n")
+        note = self.write("note.md", f"[x](file:///{outside.as_posix().lstrip('/')})\n")
         code, out, _ = self.run_cli("links", str(note))
         self.assertEqual(code, 0)
         self.assertIn("(読んでよい場所の外。読めない)", out)
@@ -396,6 +396,8 @@ class CliTest(Workspace):
         self.assertEqual(cli.file_url_path("file:///C:/Docs/a.xlsx"), "C:/Docs/a.xlsx")
         self.assertEqual(cli.file_url_path("file:///Users/a/b.pdf"), "/Users/a/b.pdf")
         self.assertEqual(cli.file_url_path("file://server/share/a.msg"), "//server/share/a.msg")
+        # Windows で as_posix() に file:// を付けただけの形 (スラッシュが 2 つ)。C: はサーバー名ではなくドライブ
+        self.assertEqual(cli.file_url_path("file://C:/Docs/a.xlsx"), "C:/Docs/a.xlsx")
         self.assertEqual(cli.file_url_path("file:////server/share/a.msg"), "//server/share/a.msg")
 
 

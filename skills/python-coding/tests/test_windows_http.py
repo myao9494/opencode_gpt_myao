@@ -100,10 +100,10 @@ class WindowsHttpTests(unittest.TestCase):
             self.open(ca_file=str(self.tmp / "none.pem"))
 
     def test_パッケージが無ければ付けず_401では入れ方と理由を出す(self) -> None:
-        http = self.open(auth_factory=None)
-        self.assertIsNone(self.session.auth)
+        # パッケージが無い状態は、_HttpNegotiateAuth を None にして作る (Windows の .venv には入っているので、外さずに見ると付いてしまう)
         with mock.patch.object(wh, "_HttpNegotiateAuth", None):
             http = self.open(auth_factory=None)
+        self.assertIsNone(self.session.auth)
         self.session.reply = FakeResponse(401, "NTLM")
         with mock.patch.object(wh, "ON_WINDOWS", True), mock.patch.object(wh, "SSPI_IMPORT_ERROR", "ImportError: DLL load failed"):
             with self.assertRaises(wh.WindowsAuthError) as ctx:

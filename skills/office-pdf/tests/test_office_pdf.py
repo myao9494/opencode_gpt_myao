@@ -21,7 +21,27 @@ sys.path.insert(0, str(SKILL_DIR / "scripts"))
 
 import office_pdf as op  # noqa: E402
 
-PDF_BYTES = b"%PDF-1.7\n%fake\n"
+def make_pdf(text: str = "Report page with enough text") -> bytes:
+    """1 ページで文字の取れる、最小の正しい PDF。pypdf が入った環境 (会社の Windows の .venv) でも検査が OK になるように、
+    「%PDF-」だけの偽物ではなく、相互参照表 (xref) まで揃えて作る。"""
+    objects = [b"<< /Type /Catalog /Pages 2 0 R >>",
+               b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+               b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"]
+    content = f"BT /F1 12 Tf 20 100 Td ({text}) Tj ET".encode("ascii")
+    objects.append(f"<< /Length {len(content)} >>\nstream\n".encode("ascii") + content + b"\nendstream")
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    out = bytearray(b"%PDF-1.7\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode("ascii") + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode("ascii")
+    out += b"".join(f"{offset:010d} 00000 n \n".encode("ascii") for offset in offsets)
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode("ascii")
+    return bytes(out)
+
+PDF_BYTES = make_pdf()
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
 

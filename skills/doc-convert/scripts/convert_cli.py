@@ -369,7 +369,7 @@ def find_vault(start: Path) -> Path | None:
 
 
 def file_url_path(url: str) -> str:
-    """file: の URL → パス。file:///C:/a → C:/a、file:///Users/a → /Users/a、file://server/share → //server/share。"""
+    """file: の URL → パス。file:///C:/a → C:/a、file://C:/a → C:/a、file:///Users/a → /Users/a、file://server/share → //server/share。"""
     rest = url[len("file:"):]
     if rest.startswith("////"):
         return "//" + rest.lstrip("/")
@@ -377,6 +377,8 @@ def file_url_path(url: str) -> str:
         path = rest[3:]
         return path if re.match(r"[A-Za-z]:", path) else "/" + path
     if rest.startswith("//"):
+        if re.match(r"//[A-Za-z]:[/\\]", rest):  # file://C:/a (スラッシュが 2 つ)。C: はサーバー名ではなくドライブ
+            return rest[2:]
         return rest
     return rest
 

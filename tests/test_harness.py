@@ -835,10 +835,10 @@ class MacLauncherTests(unittest.TestCase):
             os.symlink(ROOT, link)  # ~/.config/opencode をリンクで置く使い方
             for name in sh_skills():
                 for launcher in (ROOT / "skills" / name / "run.sh", link / "skills" / name / "run.sh"):
-                    done = subprocess.run(["sh", str(launcher), "--help"], capture_output=True, text=True, timeout=60)
+                    done = subprocess.run(["sh", str(launcher), "--help"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
                     self.assertEqual(done.returncode, 0, f"{launcher}: {done.stderr}")
                     self.assertIn("usage", done.stdout.lower(), str(launcher))
-            bad = subprocess.run(["sh", str(link / "skills" / "project-init" / "run.sh"), "check", str(Path(tmp) / "none")], capture_output=True, text=True, timeout=60)
+            bad = subprocess.run(["sh", str(link / "skills" / "project-init" / "run.sh"), "check", str(Path(tmp) / "none")], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             self.assertEqual(bad.returncode, 2, "スクリプトの終了コードが引き継がれていません")
 
     def test_gitattributesでshはLF(self) -> None:

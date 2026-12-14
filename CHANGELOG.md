@@ -4,6 +4,30 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.14.1 (2026-12-15)
+
+**Windows で `python run_tests.py` が 906 件中 10 件失敗していたうち、8 件の原因を Mac で再現して直した。** 利用者「OpenCode の大元(Windows の .config)も合わせて Mac で直し、Windows で再確認」。どれも、テストが Mac の環境(pypdf・requests-negotiate-sspi が無い、パスが `/` で始まる)を前提にしていたもので、`doc-convert` の 1 か所を除いて、スキルの動きは変えていない。
+
+### 直したもの
+
+- **`doc-convert`(3 件):**
+  - テストが `file://` と `as_posix()` でリンクを作っていたので、Windows では `file://C:/…` になり、`C:` をサーバー名として読んでいた。テストは正しい `file:///C:/…` の形にした(2 件)。
+  - **動きの変更:** `file_url_path` が `file://C:/a`(スラッシュが 2 つ。手で書いたリンクやほかのアプリが作るリンクにある)を `C:/a` として読む。これまでは UNC の `//C:/a` と読み違えていた。
+  - `images` に PDF 以外を渡したときのエラー文のテストが、1.10.0(Office の画像も取り出す)より前の文のままだった(1 件。pypdf がある環境でだけ動くので、Mac の `python3` では飛ばされていた)。
+- **`office-pdf`(4 件):** テストの偽の PDF が `%PDF-1.7` の 1 行だけで、pypdf がある環境(会社の `.venv`)では検査が「EOF marker not found」で NG になっていた。相互参照表まで揃った 1 ページの PDF をテストの中で作るようにした。
+- **`python-coding`(1 件):** 「パッケージが無いとき」のテストの最初の確かめが、パッケージを外す前に行われていた。Windows の `.venv` には requests-negotiate-sspi が入っているので、Windows 認証が付いて失敗していた。外した後に確かめる。
+- 整合性テスト: `run.sh` の出力を読む 2 か所に `encoding="utf-8"` を足した(Mac・Linux だけで動く試験)。
+
+### 確かめたこと・確かめていないこと
+
+- Mac で、`python3`(pypdf なし)、ハーネスの `.venv`(pypdf あり)、会社と同じ版の pypdf・requests と偽の requests-negotiate-sspi を入れた環境の 3 つで `python run_tests.py` が全部通る。直す前は、後の 2 つで上の 8 件が失敗することを確かめた(`file://C:/` は Mac では作れないので、`file_url_path` の単体テストで確かめた)。
+- 文字化けとパス: 全ファイルが UTF-8 で、化けた文字は無い。Mac の絶対パス・`/tmp`・`python3` は、テストのデータ、判定の例、Mac 用の `run.sh`、自宅の手順の中だけで、会社で動くものには無い。
+- **未確認:** 残りの 2 件(`redmine` 1 件、`file-finder` 1 件)は、Mac では再現できず、原因が分かっていない。Windows で `python run_tests.py` の失敗の内容を見て直す。
+
+### 会社で手で行うこと
+
+- 無し(パッチを当てて `python run_tests.py` を流す)。
+
 ## 1.14.0 (2026-12-13)
 
 **ノートへの指摘を反映する流れのうち、どのフォルダでも使える 2 つを大元のスキルにした。** 利用者「汎用部分を OpenCode に分けてください」。元は Mac の Vault のスキル `note-feedback`(Vault に残る。Mac では OpenCode を使わないので、Vault だけで動くまま)。Dagnetz Review(Obsidian の自作プラグイン)のレビューファイルの読み書きは、プラグイン専用なので Vault に残した。

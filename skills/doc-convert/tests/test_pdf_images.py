@@ -233,7 +233,7 @@ class PdfImageTests(unittest.TestCase):
         (self.tmp / "a.png").write_bytes(b"x")
         code, _, err = self.run_cli("images", "a.png")
         self.assertEqual(code, 2)
-        self.assertIn("images は PDF だけ", err)
+        self.assertIn("images は PDF と Word・PowerPoint・Excel だけ", err)  # 1.10.0 から Office の画像も取り出す
         outside = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, outside)
         (outside / "b.pdf").write_bytes(make_pdf([[]]))
