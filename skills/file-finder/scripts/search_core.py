@@ -515,6 +515,8 @@ def read_text(config: Config, raw_path: str, max_chars: int = 12000, from_line: 
     real = norm_path(os.path.realpath(path))
     if not under_any(real, [norm_path(os.path.realpath(root)) for root in config.roots]):
         raise ConfigError(f"'{raw_path}' は、リンクの先が roots の外なので読めません")
+    if os.path.isdir(real):  # Windows では、フォルダを開くと IsADirectoryError ではなく PermissionError になるので、先に見る
+        raise ConfigError(f"'{raw_path}' はフォルダです。ファイルを指定してください")
     try:
         with open(real, "rb") as handle:
             data = handle.read(READ_MAX_BYTES + 1)

@@ -737,6 +737,11 @@ class WindowsAuthTests(RedmineTestCase):
     def test_Windows認証とAPIキーをいっしょに送る_読む書く添付(self) -> None:
         session = self.use_sspi()
         self.fake.windows_auth = True
+        # Windows では、証明書ストアを足した pem のパスが verify に入る (設計どおり。下の証明書のテストで見る)。
+        # ここは認証とキーを見るテストなので、足すものが無いとき (Mac と同じ) に固定する
+        patch = mock.patch.object(core, "windows_store_bundle", lambda *a, **k: None)
+        patch.start()
+        self.addCleanup(patch.stop)
         code, out, _ = self.run_cli("check")
         self.assertEqual(code, 0, out)
         self.assertIn("Windows 認証: 送る", out)

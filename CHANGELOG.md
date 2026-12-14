@@ -4,6 +4,24 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.14.2 (2026-12-15)
+
+**1.14.1 で原因の分からなかった、Windows だけで失敗する残りの 2 件を直した。** 会社の Windows で、906 件のうち 904 件が通った後の確認から。利用者「残りも Mac で直して」。
+
+### 直したもの
+
+- **`file-finder` の `read`(動きの変更):** Windows では、フォルダを開くと `IsADirectoryError` ではなく `PermissionError`(errno 13)になるので、「フォルダです」ではなく「読めません (Permission denied)」と出ていた。開く前にフォルダかを確かめる。Windows の開き方を再現するテストを足した。
+- **`redmine` のテスト:** `Windows 認証と API キーをいっしょに送る` のテストが `verify` を `True` と決めつけていた。Windows では、証明書ストアを足した pem のパスが入る(設計どおり。別のテストで確かめている)。このテストでは、足すものが無いとき(Mac と同じ)に固定した。
+
+### 確かめたこと・確かめていないこと
+
+- Mac で、`python3`、ハーネスの `.venv`、会社と同じ版の pypdf・requests と偽の requests-negotiate-sspi を入れた環境の 3 つで `python run_tests.py` が全部通る。直す前は、Windows の動き(フォルダの `PermissionError`、ストアの束のパス)を再現した状態で、2 件とも失敗することを確かめた。
+- **未確認:** 会社の Windows で全件が通るか。
+
+### 会社で手で行うこと
+
+- 無し(パッチを当てて `python run_tests.py` を流す)。
+
 ## 1.14.1 (2026-12-15)
 
 **Windows で `python run_tests.py` が 906 件中 10 件失敗していたうち、8 件の原因を Mac で再現して直した。** 利用者「OpenCode の大元(Windows の .config)も合わせて Mac で直し、Windows で再確認」。どれも、テストが Mac の環境(pypdf・requests-negotiate-sspi が無い、パスが `/` で始まる)を前提にしていたもので、`doc-convert` の 1 か所を除いて、スキルの動きは変えていない。

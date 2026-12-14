@@ -623,6 +623,22 @@ class ReadTests(FinderTestCase):
             self.assertIn(word, out)
             self.assertNotIn("TOKEN", out)
 
+    def test_フォルダはWindowsの開き方でもフォルダと伝える(self) -> None:
+        # Windows では、フォルダを open(path, "rb") すると IsADirectoryError ではなく PermissionError (errno 13) になる
+        import builtins
+        real_open = builtins.open
+
+        def windows_open(file, *args, **kwargs):
+            if isinstance(file, (str, os.PathLike)) and os.path.isdir(file):
+                raise PermissionError(13, "Permission denied", str(file))
+            return real_open(file, *args, **kwargs)
+
+        with patch.object(builtins, "open", windows_open):
+            code, out, _ = self.run_cli(["read", str(self.root / "案件A")])
+        self.assertEqual(code, 2)
+        self.assertIn("フォルダです", out)
+        self.assertNotIn("Permission denied", out)
+
     def test_メールとRTFは_doc_convertへ回す(self) -> None:
         for name in ("連絡.msg", "連絡.eml", "仕様.rtf"):
             (self.root / name).write_bytes(b"{\\rtf1 x}" if name.endswith(".rtf") else b"Subject: x\n\nbody")
