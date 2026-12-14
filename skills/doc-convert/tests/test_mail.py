@@ -330,7 +330,9 @@ class CliTest(Workspace):
             "[相対](../b/v1.2%20メモ.md) と [切れた相対](../b/無い.md) と [見出し](#打合せ) と [Web](https://x/y)\n"
             "```\n[[コードの中.md]]\n```\n`[[インライン.md]]`\n"
             "[共有](file:///Volumes/共有/消えた.xlsx)\n"))
-        code, out, err = self.run_cli("links", str(note))
+        # この PC の app-ecosystem/config.local.json（files のポートを変えていることがある）を読まず、既定の URL で確かめる
+        with unittest.mock.patch.object(cli, "SKILL_DIR", self.root / "skills" / "doc-convert"):
+            code, out, err = self.run_cli("links", str(note))
         self.assertEqual(code, 0, err)
         broken = out.split("リンク切れ 4 個", 1)[1]
         for line in ("  2 行目: [[消えたノート]]", "  3 行目: [[古い図面.dwg]]", "  4 行目: ../b/無い.md", "  9 行目: /Volumes/共有/消えた.xlsx"):
