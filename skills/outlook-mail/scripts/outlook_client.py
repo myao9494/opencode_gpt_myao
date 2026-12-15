@@ -412,10 +412,14 @@ def _count(collection: Any) -> int:
 
 
 def _attachment_names(item: Any) -> list[str]:
-    """添付ファイル名を集める。読めないときは、読めた分 (無ければ空) を返す。"""
+    """添付ファイル名を集める。読めないときは、読めた分 (無ければ空) を返す。
+    件数が 0 なら一覧をたどらない (COM の Attachments を 1 通ずつたどると遅く、取り込みの 100 秒を食う)。"""
     names: list[str] = []
     try:
-        for attachment in item.Attachments:
+        attachments = item.Attachments
+        if _count(attachments) == 0:
+            return names
+        for attachment in attachments:
             name = str(getattr(attachment, "FileName", "") or "")
             if name:
                 names.append(name)
@@ -576,7 +580,7 @@ class OutlookClient:
             "to": str(getattr(item, "To", "") or ""),
             "cc": str(getattr(item, "CC", "") or ""),
             "time": fmt_time(naive(getattr(item, "ReceivedTime", None) or getattr(item, "SentOn", None))),
-            "attachments": _attachment_names(item),
+            "attachment_names": _attachment_names(item),
             "body": body,
         }
 
@@ -699,7 +703,7 @@ class OutlookClient:
             "subject": str(getattr(item, "Subject", "") or ""),
             "sender": str(getattr(item, "SenderName", "") or ""),
             "time": fmt_time(naive(getattr(item, "ReceivedTime", None) or getattr(item, "SentOn", None))),
-            "attachments": names,
+            "attachment_names": names,
             "unread_changed": unread_before is not None and getattr(item, "UnRead", None) != unread_before,
         }
 

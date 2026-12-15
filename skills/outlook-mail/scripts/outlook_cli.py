@@ -117,7 +117,7 @@ def cmd_mail_save(args: argparse.Namespace, client: oc.OutlookClient, stdout: Te
     shown = os.path.relpath(target, os.path.realpath(work)).replace(os.sep, "/")  # target は .handoff の中 (check_out_path で確かめた)
     stdout.write(
         f"保存しました: {shown}\n件名: {saved['subject']}\n差出人: {saved['sender']}\n日時: {saved['time']}\n"
-        f"添付: {', '.join(saved['attachments']) if saved['attachments'] else 'なし'}\n"
+        f"添付: {', '.join(saved['attachment_names']) if saved['attachment_names'] else 'なし'}\n"
         "メールそのものは変えていません (移動・削除・送信はしていない)。\n"
     )
     problems = []
@@ -176,8 +176,8 @@ def format_mail(mail: dict[str, Any], max_chars: int) -> str:
     if mail["cc"]:
         lines.append(f"Cc: {mail['cc']}")
     lines.append(f"日時: {mail['time']}")
-    if mail["attachments"]:
-        lines.append("添付: " + ", ".join(mail["attachments"]))
+    if mail["attachment_names"]:
+        lines.append("添付: " + ", ".join(mail["attachment_names"]))
     lines.append(f"--- 本文 ({len(shown)} / 全 {total} 文字) ---")
     lines.append(shown)
     if total > max_chars:
