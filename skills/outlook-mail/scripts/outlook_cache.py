@@ -3,12 +3,13 @@
 Outlook を毎回読み直すと遅いので、メールの見出しと本文を、ローカルの SQLite に取っておく。
   - 取り込み (sync): 新しい順にたどり、キャッシュに無いメールだけを読む。2 回目以降は、前回より新しい分だけ
   - 検索 (search) と表示 (get): キャッシュだけを読む。Outlook には接続しない
-添付ファイルは取り込まない (件数だけ)。Outlook を書き換える操作は、ここには無い。
+添付ファイルの中身は取り込まない (件数とファイル名だけ。ファイル名は検索にも使う)。Outlook を書き換える操作は、ここには無い。
 標準ライブラリだけで動く。
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sqlite3
 import time
@@ -32,7 +33,8 @@ CREATE TABLE IF NOT EXISTS mails (
     entry_id TEXT PRIMARY KEY, alias TEXT NOT NULL, kind TEXT NOT NULL, folder_id TEXT NOT NULL, folder TEXT NOT NULL,
     time TEXT NOT NULL, sender TEXT NOT NULL, sender_addr TEXT NOT NULL, recipients TEXT NOT NULL, cc TEXT NOT NULL,
     subject TEXT NOT NULL, thread TEXT NOT NULL, attachments INTEGER NOT NULL, body TEXT NOT NULL, truncated INTEGER NOT NULL,
-    fingerprint TEXT NOT NULL, n_sender TEXT NOT NULL, n_recipients TEXT NOT NULL, n_subject TEXT NOT NULL, n_all TEXT NOT NULL
+    fingerprint TEXT NOT NULL, n_sender TEXT NOT NULL, n_recipients TEXT NOT NULL, n_subject TEXT NOT NULL, n_all TEXT NOT NULL,
+    attachment_names TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS mails_time ON mails (time);
 CREATE INDEX IF NOT EXISTS mails_alias ON mails (alias);
@@ -70,6 +72,27 @@ def _stamp(value: datetime) -> str:
     return value.strftime(TIME_FORMAT)
 
 
+_MAIL_COLUMNS = (
+    "entry_id", "alias", "kind", "folder_id", "folder", "time", "sender", "sender_addr", "recipients", "cc",
+    "subject", "thread", "attachments", "attachment_names", "body", "truncated", "fingerprint",
+    "n_sender", "n_recipients", "n_subject", "n_all",
+)
+
+
+def attachment_names_list(value: object) -> list[str]:
+    """キャッシュの attachment_names (JSON の配列) を、ファイル名のリストに戻す。壊れていたら改行で分ける。"""
+    if isinstance(value, list):
+        return [str(item) for item in value if str(item)]
+    if isinstance(value, str) and value:
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return [part for part in value.splitlines() if part]
+        if isinstance(parsed, list):
+            return [str(item) for item in parsed if str(item)]
+    return []
+
+
 class CacheStore:
     """SQLite のファイル 1 つ。開くときに、表が無ければ作る。"""
 
@@ -80,9 +103,16 @@ class CacheStore:
         try:
             self.db.row_factory = sqlite3.Row
             self.db.executescript(_SCHEMA)
+            self._migrate_schema()
         except BaseException:
             self.db.close()  # 開けなかったときも、ファイルを開いたままにしない (Windows で消せなくなる)
             raise
+
+    def _migrate_schema(self) -> None:
+        """古いキャッシュ (添付ファイル名の列が無い) に列を足す。足す前に取り込んだメールの名前は空のまま。"""
+        cols = {str(row[1]) for row in self.db.execute("PRAGMA table_info(mails)")}
+        if "attachment_names" not in cols:
+            self.db.execute("ALTER TABLE mails ADD COLUMN attachment_names TEXT NOT NULL DEFAULT '[]'")
 
     def close(self) -> None:
         try:
@@ -151,18 +181,20 @@ class CacheStore:
         truncated = len(body) > BODY_MAX_CHARS
         if truncated:
             body = body[:BODY_MAX_CHARS]
+        attachment_names = [str(name) for name in record.get("attachment_names", []) if str(name)]
         stamp = _stamp(record["time"])
         fingerprint = hashlib.sha1("\x1f".join([kind, stamp, record["sender"], record["subject"], body[:2000]]).encode("utf-8")).hexdigest()
         # 同じメールが別の ID で残っていたら (別のフォルダへ移した後など)、古い方を消す
         self.db.execute("DELETE FROM mails WHERE fingerprint = ? AND entry_id <> ?", (fingerprint, record["entry_id"]))
         self.db.execute(
-            "INSERT OR REPLACE INTO mails VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            # 列の並びは、古いキャッシュに列を足した後で変わるので、名前で指定する
+            f"INSERT OR REPLACE INTO mails ({', '.join(_MAIL_COLUMNS)}) VALUES ({', '.join('?' * len(_MAIL_COLUMNS))})",
             (
                 record["entry_id"], oc.make_alias("m", record["entry_id"]), kind, folder_id, folder, stamp,
                 record["sender"], record["sender_addr"], record["to"], record["cc"], record["subject"], thread_key(record["subject"]),
-                int(record["attachments"]), body, int(truncated), fingerprint,
+                int(record["attachments"]), json.dumps(attachment_names, ensure_ascii=False), body, int(truncated), fingerprint,
                 norm(f"{record['sender']} {record['sender_addr']}"), norm(f"{record['to']} {record['cc']}"), norm(record["subject"]),
-                norm("\n".join([record["subject"], record["sender"], record["sender_addr"], record["to"], record["cc"], body])),
+                norm("\n".join([record["subject"], record["sender"], record["sender_addr"], record["to"], record["cc"], *attachment_names, body])),
             ),
         )
 

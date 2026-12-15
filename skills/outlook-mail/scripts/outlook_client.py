@@ -411,6 +411,19 @@ def _count(collection: Any) -> int:
         return 0
 
 
+def _attachment_names(item: Any) -> list[str]:
+    """添付ファイル名を集める。読めないときは、読めた分 (無ければ空) を返す。"""
+    names: list[str] = []
+    try:
+        for attachment in item.Attachments:
+            name = str(getattr(attachment, "FileName", "") or "")
+            if name:
+                names.append(name)
+    except Exception:  # noqa: BLE001
+        pass
+    return names
+
+
 def _flat(text: str) -> str:
     """比べるために、空白と改行をそろえる。"""
     return re.sub(r"\s+", " ", text or "").strip()
@@ -525,6 +538,7 @@ class OutlookClient:
                     "subject": subject_text,
                     "unread": unread,
                     "attachments": _count(getattr(item, "Attachments", None)),
+                    "attachment_names": _attachment_names(item),
                     "preview": preview,
                 }
             )
@@ -555,12 +569,6 @@ class OutlookClient:
             body = html_to_text(str(getattr(item, "HTMLBody", "") or ""))
         if strip_quotes:
             body = strip_quoted(body)
-        names: list[str] = []
-        try:
-            for attachment in item.Attachments:
-                names.append(str(getattr(attachment, "FileName", "") or ""))
-        except Exception:  # noqa: BLE001
-            pass
         return {
             "id": make_alias("m", entry_id),
             "subject": str(getattr(item, "Subject", "") or ""),
@@ -568,7 +576,7 @@ class OutlookClient:
             "to": str(getattr(item, "To", "") or ""),
             "cc": str(getattr(item, "CC", "") or ""),
             "time": fmt_time(naive(getattr(item, "ReceivedTime", None) or getattr(item, "SentOn", None))),
-            "attachments": names,
+            "attachments": _attachment_names(item),
             "body": body,
         }
 
@@ -659,7 +667,7 @@ class OutlookClient:
 
     @staticmethod
     def mail_record(item: Any, when: datetime) -> dict[str, Any]:
-        """1 通を、キャッシュに入れる形で読む。添付ファイルは、件数だけ (中身も名前も読まない)。"""
+        """1 通を、キャッシュに入れる形で読む。添付ファイルは、件数と名前だけ (中身は読まない)。"""
         body = str(getattr(item, "Body", "") or "")
         if not body.strip():
             body = html_to_text(str(getattr(item, "HTMLBody", "") or ""))
@@ -672,6 +680,7 @@ class OutlookClient:
             "cc": str(getattr(item, "CC", "") or ""),
             "subject": str(getattr(item, "Subject", "") or ""),
             "attachments": _count(getattr(item, "Attachments", None)),
+            "attachment_names": _attachment_names(item),
             "body": body,
         }
 
@@ -683,12 +692,7 @@ class OutlookClient:
         if item_class != OL_CLASS_MAIL:
             raise ValueError(f"'{ref}' はメールではありません (Outlook のアイテムの種類 {item_class})。メールの ID を指定してください")
         unread_before = getattr(item, "UnRead", None)
-        names: list[str] = []
-        try:
-            for attachment in item.Attachments:
-                names.append(str(getattr(attachment, "FileName", "") or ""))
-        except Exception:  # noqa: BLE001
-            pass
+        names = _attachment_names(item)
         item.SaveAs(str(target), OL_SAVE_MSG_UNICODE)
         return {
             "id": make_alias("m", entry_id),

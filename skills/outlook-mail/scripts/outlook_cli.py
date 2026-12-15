@@ -306,7 +306,8 @@ def format_cached_mail(row: Any, max_chars: int, strip_quotes: bool) -> str:
     lines.append(f"日時: {row['time'][:16]}")
     lines.append(f"フォルダ: {cache.KIND_LABELS[row['kind']]} {row['folder']}")
     if row["attachments"]:
-        lines.append(f"添付: {row['attachments']} 件 (キャッシュには入れていない)")
+        names = cache.attachment_names_list(row["attachment_names"])
+        lines.append(f"添付: {row['attachments']} 件" + (f" ({', '.join(names)})" if names else "") + " (中身はキャッシュに無い)")
     lines.append(f"--- 本文 ({len(shown)} / 全 {total} 文字) ---")
     lines.append(shown)
     if total > max_chars:

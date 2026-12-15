@@ -1190,6 +1190,55 @@ class CacheTests(OutlookTestCase):
         code, _, err = self.offline(["cache-show", *["m000000"] * (cli.SHOW_LIMIT + 1)])
         self.assertEqual(code, 2)
 
+    def test_添付ファイル名をキャッシュに保存し_cache_showと検索で使える(self) -> None:
+        self.run_cli(["cache-sync"], self.app)
+        db = sqlite3.connect(str(self.tmp / "cache" / "mail.sqlite3"))
+        try:
+            row = db.execute(
+                "SELECT alias, attachment_names FROM mails WHERE subject = '見積のご連絡' AND attachments > 0"
+            ).fetchone()
+        finally:
+            db.close()
+        self.assertIsNotNone(row)
+        self.assertIn("見積.xlsx", row[1])
+
+        code, out, _ = self.offline(["cache-show", row[0]])
+        self.assertEqual(code, 0)
+        self.assertIn("添付: 1 件 (見積.xlsx)", out)
+
+        _, listing, _ = self.offline(["cache-search", "見積.xlsx", "--no-sync"])
+        self.assertIn("見積のご連絡", listing)
+
+    def test_添付ファイル名の列が無い古いキャッシュでも_列を足して取り込める(self) -> None:
+        # 添付ファイル名の列ができる前の表を、先に作っておく
+        path = self.tmp / "cache" / "mail.sqlite3"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(str(path))
+        try:
+            db.execute(
+                "CREATE TABLE mails (entry_id TEXT PRIMARY KEY, alias TEXT NOT NULL, kind TEXT NOT NULL, folder_id TEXT NOT NULL, "
+                "folder TEXT NOT NULL, time TEXT NOT NULL, sender TEXT NOT NULL, sender_addr TEXT NOT NULL, recipients TEXT NOT NULL, "
+                "cc TEXT NOT NULL, subject TEXT NOT NULL, thread TEXT NOT NULL, attachments INTEGER NOT NULL, body TEXT NOT NULL, "
+                "truncated INTEGER NOT NULL, fingerprint TEXT NOT NULL, n_sender TEXT NOT NULL, n_recipients TEXT NOT NULL, "
+                "n_subject TEXT NOT NULL, n_all TEXT NOT NULL)"
+            )
+            db.commit()
+        finally:
+            db.close()
+
+        code, _, _ = self.run_cli(["cache-sync"], self.app)
+        self.assertEqual(code, 0)
+        _, listing, _ = self.offline(["cache-search", "見積.xlsx", "--no-sync"])
+        alias = re.search(r"\] (m[0-9a-f]{6}) ", listing).group(1)
+        _, out, _ = self.offline(["cache-show", alias])
+        self.assertIn("添付: 1 件 (見積.xlsx)", out)
+
+    def test_添付ファイル名が無い行は_件数だけを出す(self) -> None:
+        self.assertEqual(cache.attachment_names_list('["a.pdf", "b.xlsx"]'), ["a.pdf", "b.xlsx"])
+        self.assertEqual(cache.attachment_names_list("[]"), [])
+        self.assertEqual(cache.attachment_names_list(""), [])
+        self.assertEqual(cache.attachment_names_list("a.pdf\nb.xlsx"), ["a.pdf", "b.xlsx"])
+
     def test_検索で出たIDで_返信の下書きを作れる(self) -> None:
         _, listing, _ = self.run_cli(["cache-search", "金額"], self.app)
         alias = re.search(r"\] (m[0-9a-f]{6}) ", listing).group(1)
