@@ -1239,6 +1239,21 @@ class CacheTests(OutlookTestCase):
         self.assertEqual(cache.attachment_names_list(""), [])
         self.assertEqual(cache.attachment_names_list("a.pdf\nb.xlsx"), ["a.pdf", "b.xlsx"])
 
+    def test_添付が無いメールでは_添付の一覧をたどらない(self) -> None:
+        # COM の Attachments をたどるのは 1 通ずつ遅い。件数が 0 なら、たどらずに空にする (取り込みは 100 秒まで)
+        walked: list[int] = []
+
+        class Counted(FakeCollection):
+            def __iter__(self):
+                walked.append(1)  # 例外は _attachment_names が飲み込むので、回数で確かめる
+                return super().__iter__()
+
+        item = type("Item", (), {"Attachments": Counted([])})()
+        self.assertEqual(oc._attachment_names(item), [])
+        self.assertEqual(walked, [], "添付が 0 件なのに一覧をたどった")
+        item.Attachments = FakeCollection([FakeAttachment("a.pdf"), FakeAttachment(""), FakeAttachment("b.xlsx")])
+        self.assertEqual(oc._attachment_names(item), ["a.pdf", "b.xlsx"])
+
     def test_検索で出たIDで_返信の下書きを作れる(self) -> None:
         _, listing, _ = self.run_cli(["cache-search", "金額"], self.app)
         alias = re.search(r"\] (m[0-9a-f]{6}) ", listing).group(1)
