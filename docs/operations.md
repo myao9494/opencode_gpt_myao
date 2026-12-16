@@ -47,7 +47,7 @@
 
 部品を足すときの方針:
 
-- **補助スクリプトは、Python の標準ライブラリだけで書く。** スキル専用のものは、そのスキルのフォルダの `scripts/` に置き、`run.bat` を入口にして、スキルの手順から呼び出す(例: `skills/outlook-mail/`、`skills/file-finder/`、`skills/doc-convert/`、`skills/handoff-clean/`)。依存パッケージが要るものは、リポジトリ直下の `requirements.in` と、ハッシュ付きの `requirements.lock`(myao-patch-bridge と同じ方式)で管理し、**ハーネスのフォルダ直下の `.venv`** に入れる(下の「pip の扱い」)。テストは偽の相手(偽の Outlook、偽のサーバー)で書き、自宅で通してから運ぶ。
+- **補助スクリプトは、Python で書く。ライブラリは必要に応じて pip で入れる(入れる前にユーザーに確認する)。** スキル専用のものは、そのスキルのフォルダの `scripts/` に置き、`run.bat` を入口にして、スキルの手順から呼び出す(例: `skills/outlook-mail/`、`skills/file-finder/`、`skills/doc-convert/`、`skills/handoff-clean/`)。依存パッケージが要るものは、リポジトリ直下の `requirements.in` と、ハッシュ付きの `requirements.lock`(myao-patch-bridge と同じ方式)で管理し、**ハーネスのフォルダ直下の `.venv`** に入れる(下の「pip の扱い」)。テストは偽の相手(偽の Outlook、偽のサーバー)で書き、自宅で通してから運ぶ。
 - **MCP は使わない。** 会社でうまく動かなかったので、Playwright MCP をやめた(0.30.0)。スキルとスクリプトの方が軽い(使わないときは名前と説明だけで済み、常駐する処理もない)。ブラウザの操作は、スキル `browser-session`(`run.bat`)。接続や状態を保ったまま何度も呼ぶ必要が出たときだけ、MCP を検討し直す(第三者のサーバーは、中身を確認し、版を固定する。あなたの権限で動くプロセスになる)。
 - **OpenCode のカスタムツール(`tools/`)とプラグイン(`plugins/`)は、会社では使わない前提にする。** これらは OpenCode 用のパッケージを取得する必要がある可能性があるが、公式ドキュメントで確認していない。必要になったら、会社で小さく試してから決める。
 - **ビルドが要るもの(フロントエンドなど)は、自宅でビルドして、成果物を Git で運ぶ。** myao-patch-bridge など、会社へ運ぶ既存のアプリで、すでにこの方式(`dist/` を Git 管理)を取っている。
