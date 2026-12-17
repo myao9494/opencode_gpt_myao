@@ -58,6 +58,7 @@ class Notebook:
         self.result: dict | None = None
         self.received_known: dict[str, str] = {}
         self.received_full = False
+        self.links: dict[str, str] = {}
 
     def put(self, page_id: str, notebook: str, section: str, title: str, modified: str, xml: str) -> None:
         self.pages[page_id] = (notebook, section, title, modified, xml)
@@ -106,7 +107,7 @@ class Notebook:
                 continue
             name = f"{n:05d}.xml"
             (out_dir / "pages" / name).write_text(xml, encoding="utf-8")
-            rows.append(f"{pid}\tpages/{name}\tok\t")
+            rows.append(f"{pid}\tpages/{name}\tok\t\t{self.links.get(pid, '')}")
             exported += 1
         (out_dir / "exported.tsv").write_text("\n".join(rows) + "\n", encoding="utf-8")
         (out_dir / "result.json").write_text(json.dumps({"ok": True, "pages_total": len(self.pages), "exported": exported, "failed": failed, "bits": 32}), encoding="utf-8")
@@ -167,6 +168,10 @@ class PlaceTests(OneNoteTestCase):
         with mock.patch.dict(os.environ, {"WINDIR": r"C:\Windows"}):
             os.environ.pop("OPENCODE_ONENOTE_POWERSHELL", None)
             self.assertEqual(str(cli.powershell32()).lower(), r"c:\windows\syswow64\windowspowershell\v1.0\powershell.exe")
+
+    def test_書き出しのスクリプトはページのリンクも書く(self) -> None:
+        script = (SKILL / "scripts" / "onenote_export.ps1").read_text(encoding="ascii")
+        self.assertIn("GetHyperlinkToObject", script)
 
     def test_書き出しのスクリプトはASCIIだけ(self) -> None:
         # Windows PowerShell 5.1 は BOM の無い UTF-8 を、日本語の文字コードとして読むので、日本語を書かない
@@ -394,6 +399,42 @@ class ShowTests(OneNoteTestCase):
         code, _, err = self.run_cli("show", "p000000")
         self.assertEqual(code, 2)
         self.assertIn("見つかりません", err)
+
+
+class SearchDocumentsTests(OneNoteTestCase):
+    """検索アプリ (Local-fulltext-search) が読む決まった形の窓口 search_documents。"""
+
+    def test_窓口の列と中身(self) -> None:
+        self.run_cli("sync")
+        con = self.db()
+        con.row_factory = None
+        cols = [r[1] for r in con.execute("PRAGMA table_info(search_documents)")]
+        self.assertEqual(cols, ["doc_id", "kind", "alias", "title", "place", "updated_at", "detail", "body", "link", "content_kind", "search_text"])
+        rows = {r[0]: dict(zip(cols, r)) for r in con.execute("SELECT * FROM search_documents")}
+        first = rows["p-1"]
+        self.assertEqual((first["kind"], first["place"], first["updated_at"], first["content_kind"]), ("onenote", "業務 / 設計/会議", "2026-12-01T01:00:00.000Z", "text"))
+        self.assertIn("配管の & 見直し", first["body"])
+        self.assertIn("工程表", rows["p-2"]["search_text"])  # 画像の文字 (OCR) でも当たる
+        self.assertEqual(rows["p-2"]["content_kind"], "image_only")
+        self.assertIn("定例会議 12月", first["detail"] + first["title"])
+
+    def test_ページのリンクを取り込み_窓口とshowに出す(self) -> None:
+        self.nb.links["p-1"] = "onenote:https://example/業務/会議.one#定例&page-id={P1}"
+        self.run_cli("sync")
+        con = self.db()
+        self.assertEqual(con.execute("SELECT link FROM search_documents WHERE doc_id = 'p-1'").fetchone()[0], self.nb.links["p-1"])
+        _, out, _ = self.run_cli("show", self.alias("p-1"))
+        self.assertIn("OneNote で開く: onenote:https://example/", out)
+
+    def test_リンクの無い以前のDBにも列を足す(self) -> None:
+        path = cli.db_path()
+        path.parent.mkdir(parents=True)
+        old = sqlite3.connect(str(path))
+        old.executescript(cli._SCHEMA.replace("    link TEXT NOT NULL DEFAULT '',\n", ""))
+        old.close()
+        code, out, _ = self.run_cli("sync")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM search_documents").fetchone()[0], 4)
 
 
 class StatusAndChangesTests(OneNoteTestCase):

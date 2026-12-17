@@ -1447,6 +1447,28 @@ class CacheTests(OutlookTestCase):
         self.assertIn(f"10 / 全 {cache.BODY_MAX_CHARS} 文字", out)
         self.assertIn(f"mail-get {alias}", out)
 
+    def test_検索アプリ向けの窓口_search_documentsで読める(self) -> None:
+        # 1.17.0: Local-fulltext-search が読む決まった形 (列は docs/outlook.md)。中の表を変えても、この形は変えない
+        self.run_cli(["cache-sync"], self.app)
+        with cache.CacheStore() as store:
+            store.db.row_factory = None
+            cols = [r[1] for r in store.db.execute("PRAGMA table_info(search_documents)")]
+            row = store.db.execute("SELECT * FROM search_documents WHERE title = '見積のご連絡'").fetchone()
+        self.assertEqual(cols, ["doc_id", "kind", "alias", "title", "place", "updated_at", "detail", "body", "link", "content_kind", "search_text"])
+        rec = dict(zip(cols, row))
+        self.assertEqual((rec["doc_id"], rec["kind"], rec["place"], rec["updated_at"]), (long_id("a"), "mail", "受信 受信トレイ", "2026-11-06 09:00:00"))
+        self.assertIn("差出人: 山田", rec["detail"])
+        self.assertIn("120 万円", rec["body"])
+        self.assertIn("見積.xlsx", rec["search_text"])
+        self.assertEqual(rec["search_text"], cache.norm(rec["search_text"]))
+
+    def test_状態に_件数と容量を出す(self) -> None:
+        # 1.17.0: 期間より古いメールも消さないので、増えすぎたときに AI と相談して消すための目安
+        self.run_cli(["cache-sync"], self.app)
+        _, out, _ = self.offline(["cache-status"])
+        self.assertIn("キャッシュ: 4 通", out)
+        self.assertRegex(out, r"容量: [0-9.]+ MB")
+
     def test_キャッシュの場所は_利用者のフォルダのAI_DB(self) -> None:
         # 1.16.0: DB は全部 %USERPROFILE%\AI_DB に置く (利用者の依頼)
         with patch.dict(os.environ, {"USERPROFILE": str(self.tmp / "home"), "LOCALAPPDATA": str(self.tmp / "local")}):
