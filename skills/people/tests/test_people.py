@@ -339,9 +339,18 @@ class PlaceTests(Base):
         self.assertIn("Vault", err)
 
     def test_キャッシュの場所はoutlook_mailと同じ(self) -> None:
-        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.tmp)}, clear=False):
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.tmp), "USERPROFILE": str(self.tmp / "home")}, clear=False):
             os.environ.pop("OPENCODE_OUTLOOK_MAILCACHE", None)
             self.assertEqual(cli.mail_cache_path(), outlook_cache.cache_db_path())
+            self.assertEqual(cli.mail_cache_path(), self.tmp / "home" / "AI_DB" / "outlook-mail-cache.sqlite3")
+
+    def test_outlook_mailがまだ移していなければ_以前の場所のキャッシュを読む(self) -> None:
+        legacy = self.tmp / "opencode-harness" / "outlook-mail-cache.sqlite3"
+        legacy.parent.mkdir(parents=True)
+        legacy.write_bytes(b"db")
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.tmp), "USERPROFILE": str(self.tmp / "home")}, clear=False):
+            os.environ.pop("OPENCODE_OUTLOOK_MAILCACHE", None)
+            self.assertEqual(cli.mail_cache_path(), legacy)
 
 
 if __name__ == "__main__":

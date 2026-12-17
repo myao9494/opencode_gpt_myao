@@ -450,6 +450,23 @@ class ConfigTests(unittest.TestCase):
                 for ref in re.findall(pattern, text):
                     self.assertIn(ref, found, f"{path.relative_to(ROOT)}: 参照先 {ref} がありません ({pattern[:20]}…)")
 
+    def test_Webは必ずブラウザのスキルで_外部はGoogle検索から人に頼む(self) -> None:
+        # 1.16.0: 会社では requests などの直接の取得は認証で通らない。外部サイトは Zscaler で中身が取れない (利用者の試験)
+        text = read(ROOT / "AGENTS.md")
+        self.assertRegex(text, r"社内.{0,30}必ず.{0,20}`browser-session`")
+        self.assertIn("requests", text)
+        self.assertIn("Google 検索", text)
+        self.assertRegex(text, r"コピペ.{0,10}スクリーンショット")
+        self.assertNotIn("インターネット検索は使えない", text)
+        skill = read(ROOT / "skills" / "browser-session" / "SKILL.md")
+        self.assertIn("Google 検索", skill)
+        self.assertIn("requests", skill)
+        self.assertIn("Google 検索", read(ROOT / "agents" / "browser.md"))
+
+    def test_作業フォルダの外のファイルは_local_copyで写して読む(self) -> None:
+        # 1.16.0: 会社の設定で作業フォルダの外が読めない。設定は変えず、写してから読む (利用者の依頼)
+        self.assertRegex(read(ROOT / "AGENTS.md"), r"`local-copy`")
+
     def test_AGENTS_mdはCLAUDE_mdを最初に読むと書いている(self) -> None:
         # 以前 Claude Code で開発したリポジトリ用。OpenCode は AGENTS.md があると CLAUDE.md を読み込まないことがある
         text = read(ROOT / "AGENTS.md")
@@ -577,7 +594,7 @@ class PermissionBehaviorTests(unittest.TestCase):
             ("rm -rf build", "ask"), ("del /q a.txt", "ask"), ("rd /s /q build", "ask"), ("Remove-Item -Recurse build", "ask"),
             ("git push origin main", "ask"), ("git reset --hard HEAD~1", "ask"), ("git clean -fd", "ask"), ("git checkout -- src/a.py", "ask"),
             ("git checkout .", "ask"), ("git restore src/a.py", "ask"), ("git stash drop", "ask"), ("git branch -D topic", "ask"),
-            (r".venv\Scripts\python -m pip install pypdf==7.0.0", "allow"), ("pip uninstall pypdf", "allow"),
+            (r".venv\Scripts\python -m pip install pypdf==7.0.0", "ask"), ("pip install requests", "ask"), ("python -m pip install -r requirements.lock", "ask"), ("pip uninstall pypdf", "allow"),
             (rf"{w}\browser-session\run.bat run a.py --allow-submit", "allow"),
             ("git checkout main", "allow"), ("git branch topic", "allow"), ("git stash", "allow"),
             # GPT-5.4 mini 版の 1.0.0: 拒否は無い。強制 push とディスクの操作は確認、外への通信と npm は許可
@@ -586,13 +603,14 @@ class PermissionBehaviorTests(unittest.TestCase):
         ])
 
     def test_外への通信とパッケージの導入は_確認なしで動く(self) -> None:
+        # 1.16.0: pip install だけは確認にする (利用者「pip インストールは設定でも確認させる。ちょっと怖いので」)
         # 2026-12-06: 社内で使えない webfetch・websearch は deny (誤ったツール呼び出しを防ぐ)。curl・パッケージの導入等は引き続き許可
         self.check(None, [("https://example.com/a", "deny")], action="webfetch")
         self.check(None, [("opencode azure", "deny")], action="websearch")
         self.check(None, [
             ("curl http://example.com", "allow"), ("wget http://example.com/a.zip", "allow"), ("Invoke-WebRequest http://example.com", "allow"),
             ("npm install left-pad", "allow"), ("npx some-tool", "allow"), ("pnpm add left-pad", "allow"), ("bunx some-tool", "allow"), ("brew install jq", "allow"),
-            ("pip install requests", "allow"), ("uv add requests", "allow"), ("ssh host", "allow"), ("git clone https://example.com/a.git", "allow"), ("git pull", "allow"),
+            ("pip install requests", "ask"), ("uv add requests", "allow"), ("ssh host", "allow"), ("git clone https://example.com/a.git", "allow"), ("git pull", "allow"),
             ("gh pr view 1", "allow"), ("docker compose up -d", "allow"), ("make test", "allow"),
         ])
         # 確認が残るもの: 取り返しのつかない操作
@@ -761,7 +779,7 @@ class PermissionBehaviorTests(unittest.TestCase):
 
 
 VENDORED_SKILLS = {"yomiyasu"}  # 手を加えずに同梱したスキル。ハーネスの案内は、SKILL.md でなく VENDOR.md に書く
-WINDOWS_ONLY_SKILLS = {"outlook-mail", "office-pdf"}  # COM (Outlook・Word・PowerPoint) は Windows 専用なので、run.sh を作らない (file-finder は、Mac でも全文検索だけは動く)
+WINDOWS_ONLY_SKILLS = {"outlook-mail", "office-pdf", "onenote-cache"}  # COM (Outlook・Word・PowerPoint) は Windows 専用なので、run.sh を作らない (file-finder は、Mac でも全文検索だけは動く)
 
 
 def sh_skills() -> list[str]:

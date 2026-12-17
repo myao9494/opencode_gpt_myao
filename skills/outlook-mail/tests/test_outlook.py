@@ -1447,11 +1447,35 @@ class CacheTests(OutlookTestCase):
         self.assertIn(f"10 / 全 {cache.BODY_MAX_CHARS} 文字", out)
         self.assertIn(f"mail-get {alias}", out)
 
-    def test_キャッシュの場所は_作業フォルダの外(self) -> None:
-        with patch.dict(os.environ, {"LOCALAPPDATA": r"C:\Users\u\AppData\Local"}):
+    def test_キャッシュの場所は_利用者のフォルダのAI_DB(self) -> None:
+        # 1.16.0: DB は全部 %USERPROFILE%\AI_DB に置く (利用者の依頼)
+        with patch.dict(os.environ, {"USERPROFILE": str(self.tmp / "home"), "LOCALAPPDATA": str(self.tmp / "local")}):
             os.environ.pop("OPENCODE_OUTLOOK_MAILCACHE")
-            self.assertEqual(cache.cache_db_path().name, "outlook-mail-cache.sqlite3")
-            self.assertIn("opencode-harness", str(cache.cache_db_path()))
+            self.assertEqual(cache.cache_db_path(), self.tmp / "home" / "AI_DB" / "outlook-mail-cache.sqlite3")
+
+    def test_以前の場所のキャッシュは_初回に自動でAI_DBへ移す(self) -> None:
+        legacy = self.tmp / "local" / "opencode-harness"
+        legacy.mkdir(parents=True)
+        (legacy / "outlook-mail-cache.sqlite3").write_bytes(b"db")
+        (legacy / "outlook-mail-cache.sqlite3-wal").write_bytes(b"wal")
+        with patch.dict(os.environ, {"USERPROFILE": str(self.tmp / "home"), "LOCALAPPDATA": str(self.tmp / "local")}):
+            os.environ.pop("OPENCODE_OUTLOOK_MAILCACHE")
+            path = cache.cache_db_path()
+        self.assertEqual(path.read_bytes(), b"db")
+        self.assertEqual((path.parent / "outlook-mail-cache.sqlite3-wal").read_bytes(), b"wal")
+        self.assertFalse((legacy / "outlook-mail-cache.sqlite3").exists(), "移したら、古い場所には残さない (二重に育たないように)")
+
+    def test_新しい場所にあれば_以前の場所のものは動かさない(self) -> None:
+        legacy = self.tmp / "local" / "opencode-harness"
+        legacy.mkdir(parents=True)
+        (legacy / "outlook-mail-cache.sqlite3").write_bytes(b"old")
+        new = self.tmp / "home" / "AI_DB"
+        new.mkdir(parents=True)
+        (new / "outlook-mail-cache.sqlite3").write_bytes(b"new")
+        with patch.dict(os.environ, {"USERPROFILE": str(self.tmp / "home"), "LOCALAPPDATA": str(self.tmp / "local")}):
+            os.environ.pop("OPENCODE_OUTLOOK_MAILCACHE")
+            self.assertEqual(cache.cache_db_path().read_bytes(), b"new")
+        self.assertEqual((legacy / "outlook-mail-cache.sqlite3").read_bytes(), b"old")
 
 
 # ---------------------------------------------------------------------------
