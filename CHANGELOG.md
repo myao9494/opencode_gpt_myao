@@ -4,6 +4,21 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.17.0 (2026-12-18)
+
+**Outlook・OneNote のキャッシュを、ローカルの検索アプリ(Local-fulltext-search)から探せるようにした(各 DB に窓口のビュー `search_documents` を足した)。Outlook のキャッシュは基本消さず、容量を `cache-status` に出す。**
+
+### 変えたもの
+
+- **`outlook-mail`:** DB にビュー `search_documents`(検索アプリ向けの窓口。列は docs/outlook.md)を足した。`cache-status` に容量(MB)を出す。期間より古いメールは、前から消さずに残している(利用者「基本消さない。多くなりすぎたら AI と共同して消す」)。
+- **`onenote-cache`:** ページに OneNote で開くリンク(列 `link`)を入れ、`show` で「OneNote で開く」を出す。DB にビュー `search_documents` を足した。古い DB は開いたときに列とビューを足す(同期のやり直しは要らない。リンクは次に書き出したページから入る)。
+- 検索アプリ側(別のリポジトリ)は、Outlook・OneNote・Everything をチェックボックスで選んで、検索のたびに問い合わせる。PC ごとの設定は検索アプリの `backend/data/search_sources.json`(検索アプリの `docs/search_sources_spec.md`)。
+
+### 会社で手で行うこと
+
+1. `outlook-mail` と `onenote-cache` を一度使う(`run.bat cache-status`・`run.bat status`)。DB に窓口が足される。
+2. 検索アプリ側の手順は、検索アプリの `docs/search_sources_spec.md`(会社の PC は `"web": {"visible": false}`)。
+
 ## 1.16.0 (2026-12-17)
 
 **OneNote のキャッシュ(スキル `onenote-cache`)と、作業フォルダの外のファイルを写して読むスキル `local-copy` を足した。ハーネスの DB を `%USERPROFILE%\AI_DB\` にまとめた。Web は社内サイトも含め、必ずブラウザのスキルで開くことにした。`pip install` は雛形で確認を出す。**

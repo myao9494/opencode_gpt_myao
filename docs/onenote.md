@@ -66,6 +66,11 @@ search / show / status / changes(OneNote は動かさない)
 | `pages` | ページ ID・短い ID(`p` + 6 桁)・ノートブック・セクション(グループは `/` で区切る)・ページ名・作成日時・更新日時(UTC)・本文・画像の文字・本文の種類・画像/手書き/添付の数・添付の名前・検索用にそろえた文字(全角半角・大文字小文字)・古い印 |
 | `sync_runs` | 同期ごとの日時・方式(差分・全部・取り込みだけ)・件数 |
 | `changes` | 同期ごとに変わったページ |
+| `meta` | 窓口の版など |
+
+`pages` には、OneNote でそのページを開くリンク(列 `link`。書き出しの `GetHyperlinkToObject`)も入る(1.17.0。古い DB は開いたときに列を足す。取れなければ空で、前のリンクを残す)。`show` は「OneNote で開く: リンク」を出す。
+
+**検索アプリ向けの窓口:** ビュー `search_documents`(1.17.0)。ローカルの検索アプリ(Local-fulltext-search)が読み取り専用で読む。列は Outlook と同じ `doc_id, kind, alias, title, place, updated_at, detail, body, link, content_kind, search_text`(`place` は「ノートブック / セクション」、`detail` は本文なしの印、`body` は本文と画像の文字(OCR)、`updated_at` は UTC)。表の列を変えるときは、このビューも合わせる(版は meta `search_view`)。
 
 ## ハーネスの DB の置き場所(AI_DB)
 
@@ -81,4 +86,4 @@ Outlook の移動の記録(`outlook-moves.jsonl`)は DB ではないので、`%L
 ## 確かめたこと・確かめていないこと
 
 - **確かめた(Windows 11、2026-12-17):** 書き出しの結果の見本(テストの中で作る)で、同期(初回・差分・追加・削除・移動・失敗・開いていないノートブック・`--full`・取り込みだけ)、検索、本文の出力、状態、差分の一覧(38 件のテスト)。本物の 32bit PowerShell で書き出しのスクリプトを動かし、OneNote の無い PC では `no_onenote`(32bit)で止まること。
-- **確かめていない:** OneNote のある PC での書き出し(`GetHierarchy`・`GetPageContent` の呼び出しと、実物の XML の形)。この PC にデスクトップ版の OneNote が無いため。会社の PC で `sync` → `status` → `search` を試す。
+- **確かめていない:** OneNote のある PC での書き出し(`GetHierarchy`・`GetPageContent`・`GetHyperlinkToObject` の呼び出しと、実物の XML の形)。この PC にデスクトップ版の OneNote が無いため。会社の PC で `sync` → `status` → `search` を試す。

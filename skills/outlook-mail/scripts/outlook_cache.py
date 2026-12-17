@@ -46,6 +46,22 @@ CREATE TABLE IF NOT EXISTS folders (
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
+# 検索アプリ (Local-fulltext-search) が読む、決まった形の窓口 (1.17.0)。列の名前と意味は変えない (docs/outlook.md)。
+# 形を変えるときは SEARCH_VIEW_VERSION を上げる (開いたときに作り直す)。updated_at は PC の時刻 (時刻帯なし)。
+SEARCH_VIEW_VERSION = "1"
+_SEARCH_VIEW = """
+CREATE VIEW search_documents AS SELECT
+    entry_id AS doc_id, 'mail' AS kind, alias, subject AS title,
+    (CASE kind WHEN 'sent' THEN '送信 ' ELSE '受信 ' END) || folder AS place,
+    time AS updated_at,
+    '差出人: ' || sender || CASE WHEN sender_addr <> '' THEN ' <' || sender_addr || '>' ELSE '' END
+        || char(10) || '宛先: ' || recipients
+        || CASE WHEN cc <> '' THEN char(10) || 'Cc: ' || cc ELSE '' END
+        || CASE WHEN attachments > 0 THEN char(10) || '添付: ' || attachments || ' 件' ELSE '' END AS detail,
+    body, '' AS link, 'text' AS content_kind, n_all AS search_text
+FROM mails
+"""
+
 _REPLY_PREFIX = re.compile(r"^\s*((re|fw|fwd|返信|転送)\s*[:：]\s*|\[[^\]]{1,20}\]\s*)+", re.IGNORECASE)
 
 
@@ -113,6 +129,11 @@ class CacheStore:
         cols = {str(row[1]) for row in self.db.execute("PRAGMA table_info(mails)")}
         if "attachment_names" not in cols:
             self.db.execute("ALTER TABLE mails ADD COLUMN attachment_names TEXT NOT NULL DEFAULT '[]'")
+        if self.get_meta("search_view") != SEARCH_VIEW_VERSION:
+            self.db.execute("DROP VIEW IF EXISTS search_documents")
+            self.db.execute(_SEARCH_VIEW)
+            self.set_meta("search_view", SEARCH_VIEW_VERSION)
+            self.db.commit()
 
     def close(self) -> None:
         try:
@@ -158,6 +179,7 @@ class CacheStore:
             "inbox": kinds.get("inbox", 0), "sent": kinds.get("sent", 0), "days": self.days(),
             "last_sync": self.get_meta("last_sync") or "", "last_full": self.get_meta("last_full") or "",
             "folders": folders["n"], "partial_folders": len(partial), "partial_paths": partial,
+            "size_bytes": sum(p.stat().st_size for p in (self.path, self.path.with_name(self.path.name + "-wal")) if p.exists()),
         }
 
     # --- 書き込み (キャッシュのファイルだけ) -------------------------------

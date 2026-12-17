@@ -267,6 +267,7 @@ def format_cache_status(status: dict[str, Any]) -> str:
         f"範囲: {status['oldest'][:16] or '-'} 〜 {status['newest'][:16] or '-'}",
         f"最終の取り込み: {status['last_sync'][:16] or 'なし'} / 全体の取り直し: {status['last_full'][:16] or 'なし'}",
         f"場所: {status['path']}",
+        f"容量: {status.get('size_bytes', 0) / 1_000_000:.1f} MB(期間より古いメールも消さずに残る。増えすぎたら相談して消す)",
     ]
     if status["partial_folders"]:
         names = ", ".join(status.get("partial_paths", [])[:10])

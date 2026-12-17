@@ -61,12 +61,14 @@ CREATE TABLE IF NOT EXISTS pages (
     ink_count INTEGER NOT NULL DEFAULT 0,
     attachment_count INTEGER NOT NULL DEFAULT 0,
     attachment_names TEXT NOT NULL DEFAULT '[]',
+    link TEXT NOT NULL DEFAULT '',
     norm_title TEXT NOT NULL DEFAULT '',
     norm_body TEXT NOT NULL DEFAULT '',
     norm_ocr TEXT NOT NULL DEFAULT '',
     stale INTEGER NOT NULL DEFAULT 0,
     synced_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS pages_alias ON pages(alias);
 CREATE INDEX IF NOT EXISTS pages_modified ON pages(last_modified);
 CREATE TABLE IF NOT EXISTS sync_runs (
@@ -87,6 +89,23 @@ CREATE TABLE IF NOT EXISTS changes (
     title TEXT NOT NULL,
     last_modified TEXT NOT NULL
 );
+"""
+
+
+# 検索アプリ (Local-fulltext-search) が読む、決まった形の窓口。列の名前と意味は変えない (docs/onenote.md)。
+# 形を変えるときは SEARCH_VIEW_VERSION を上げる (開いたときに作り直す)。updated_at は UTC (末尾 Z)。
+SEARCH_VIEW_VERSION = "1"
+_SEARCH_VIEW = """
+CREATE VIEW search_documents AS SELECT
+    page_id AS doc_id, 'onenote' AS kind, alias, title,
+    notebook || ' / ' || section AS place,
+    last_modified AS updated_at,
+    CASE content_kind WHEN 'image_only' THEN '本文なし(画像だけのページ。画像 ' || image_count || ' 枚)'
+        WHEN 'other_only' THEN '本文なし(手書き・添付だけのページ)' WHEN 'empty' THEN '本文なし(空のページ)' ELSE '' END AS detail,
+    body || CASE WHEN ocr_text <> '' THEN char(10) || char(10) || '[画像の文字(OCR)]' || char(10) || ocr_text ELSE '' END AS body,
+    link, content_kind,
+    norm_title || char(10) || norm_body || char(10) || norm_ocr AS search_text
+FROM pages
 """
 
 
@@ -307,6 +326,15 @@ def open_db(create: bool = True) -> sqlite3.Connection | None:
     con.row_factory = sqlite3.Row
     try:
         con.executescript(_SCHEMA)
+        cols = {str(row[1]) for row in con.execute("PRAGMA table_info(pages)")}
+        if "link" not in cols:
+            con.execute("ALTER TABLE pages ADD COLUMN link TEXT NOT NULL DEFAULT ''")
+        version = con.execute("SELECT value FROM meta WHERE key = 'search_view'").fetchone()
+        if version is None or version[0] != SEARCH_VIEW_VERSION:
+            con.execute("DROP VIEW IF EXISTS search_documents")
+            con.execute(_SEARCH_VIEW)
+            con.execute("INSERT INTO meta (key, value) VALUES ('search_view', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (SEARCH_VIEW_VERSION,))
+        con.commit()
     except sqlite3.Error:
         con.close()
         raise
@@ -368,9 +396,11 @@ def prepare_export_dir(folder: Path) -> None:
     (folder / EXPORT_MARKER).write_text("onenote-cache の書き出しの作業フォルダ。同期のたびに作り直す\n", encoding="utf-8")
 
 
-def read_exported(out_dir: Path) -> tuple[dict[str, Path], dict[str, str]]:
+def read_exported(out_dir: Path) -> tuple[dict[str, Path], dict[str, str], dict[str, str]]:
+    """exported.tsv (ページ ID・ファイル・ok|error・理由・リンク) を読む。リンクは 5 列目 (無ければ空)。"""
     ok: dict[str, Path] = {}
     failed: dict[str, str] = {}
+    links: dict[str, str] = {}
     listing = out_dir / "exported.tsv"
     if not listing.is_file():
         return ok, failed
@@ -380,9 +410,11 @@ def read_exported(out_dir: Path) -> tuple[dict[str, Path], dict[str, str]]:
             continue
         if parts[2] == "ok" and parts[1]:
             ok[parts[0]] = out_dir / parts[1]
+            if len(parts) > 4 and parts[4].strip():
+                links[parts[0]] = parts[4].strip()
         else:
             failed[parts[0]] = parts[3] if len(parts) > 3 else ""
-    return ok, failed
+    return ok, failed, links
 
 
 # ---------------------------------------------------------------------------
@@ -394,7 +426,7 @@ def import_export(con: sqlite3.Connection, out_dir: Path, mode: str, started: st
     if not hierarchy.is_file():
         raise ExportError(f"ノートブックの一覧 (hierarchy.xml) がありません: {out_dir}")
     notebooks, pages = parse_hierarchy(hierarchy.read_text(encoding="utf-8-sig"))
-    exported, failed_ids = read_exported(out_dir)
+    exported, failed_ids, links = read_exported(out_dir)
     old = {r["page_id"]: r for r in con.execute("SELECT * FROM pages")}
     counts = {"added": 0, "updated": 0, "moved": 0, "deleted": 0, "unchanged": 0, "failed": 0}
     log: list[tuple[str, str, str, str, str, str]] = []
@@ -414,15 +446,15 @@ def import_export(con: sqlite3.Connection, out_dir: Path, mode: str, started: st
                 same = before is not None and before["body"] == content["body"] and before["ocr_text"] == content["ocr_text"] and before["title"] == title
                 con.execute(
                     "INSERT INTO pages (page_id, alias, notebook, section, title, created, last_modified, body, ocr_text, content_kind, image_count, ink_count,"
-                    " attachment_count, attachment_names, norm_title, norm_body, norm_ocr, stale, synced_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)"
+                    " attachment_count, attachment_names, link, norm_title, norm_body, norm_ocr, stale, synced_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)"
                     " ON CONFLICT(page_id) DO UPDATE SET notebook=excluded.notebook, section=excluded.section, title=excluded.title, created=excluded.created,"
                     " last_modified=excluded.last_modified, body=excluded.body, ocr_text=excluded.ocr_text, content_kind=excluded.content_kind,"
                     " image_count=excluded.image_count, ink_count=excluded.ink_count, attachment_count=excluded.attachment_count,"
-                    " attachment_names=excluded.attachment_names, norm_title=excluded.norm_title, norm_body=excluded.norm_body,"
+                    " attachment_names=excluded.attachment_names, link=CASE WHEN excluded.link <> '' THEN excluded.link ELSE pages.link END, norm_title=excluded.norm_title, norm_body=excluded.norm_body,"
                     " norm_ocr=excluded.norm_ocr, stale=0, synced_at=excluded.synced_at",
                     (pid, page_alias(pid), meta["notebook"], meta["section"], title, meta["created"], meta["last_modified"], content["body"],
                      content["ocr_text"], content["content_kind"], content["image_count"], content["ink_count"], content["attachment_count"],
-                     json.dumps(content["attachment_names"], ensure_ascii=False), norm(title), norm(content["body"]), norm(content["ocr_text"]), stamp))
+                     json.dumps(content["attachment_names"], ensure_ascii=False), links.get(pid, ""), norm(title), norm(content["body"]), norm(content["ocr_text"]), stamp))
                 if before is None:
                     change = "added"
                 elif same and (before["notebook"], before["section"]) == (meta["notebook"], meta["section"]):
@@ -594,6 +626,8 @@ def page_text(row: sqlite3.Row, start: int, max_chars: int) -> tuple[str, bool]:
     head = [f"# {row['title']}", f"場所: {row['notebook']} / {row['section']}", f"更新: {local_time(row['last_modified'])}　ID: {row['alias']}"]
     if row["stale"]:
         head.append("注意: 前回の書き出しに失敗したため、古い内容です(次の sync で直る)")
+    if row["link"]:
+        head.append(f"OneNote で開く: {row['link']}")
     names = json.loads(row["attachment_names"] or "[]")
     if names:
         head.append(f"添付: {', '.join(names)}")

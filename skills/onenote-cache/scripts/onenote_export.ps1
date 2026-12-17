@@ -5,7 +5,7 @@
 # - Writes into -OutDir:
 #     hierarchy.xml   GetHierarchy("", hsPages): notebooks, section groups, sections, pages (id, name, lastModifiedTime)
 #     pages\NNNNN.xml GetPageContent(id, piBasic) for new or changed pages only (differential export)
-#     exported.tsv    page_id <TAB> relative file <TAB> ok|error <TAB> message
+#     exported.tsv    page_id <TAB> relative file <TAB> ok|error <TAB> message <TAB> link (GetHyperlinkToObject, empty if unavailable)
 #     result.json     {"ok": true|false, "error_code": "...", "message": "...", "pages_total": n, "exported": n, "failed": n, "bits": 32}
 # - -KnownFile: UTF-8 lines "page_id <TAB> lastModifiedTime" that the SQLite cache already has. A page whose
 #   lastModifiedTime equals the known value is skipped. -Full exports every page.
@@ -78,7 +78,10 @@ foreach ($page in $doc.SelectNodes("//one:Page", $ns)) {
         $content = ""
         $one.GetPageContent($id, [ref]$content, 0)  # 0 = piBasic (no binary data)
         [System.IO.File]::WriteAllText((Join-Path $OutDir $name), $content, $utf8)
-        $rows.Add("$id`t$name`tok`t")
+        $link = ""
+        try { $one.GetHyperlinkToObject($id, "", [ref]$link) } catch { $link = "" }
+        $link = ($link -replace "[`t`r`n]", " ")
+        $rows.Add("$id`t$name`tok`t`t$link")
         $exported++
     } catch {
         $message = ($_.Exception.Message -replace "[`t`r`n]", " ")
