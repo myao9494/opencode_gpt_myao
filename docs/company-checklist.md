@@ -14,7 +14,7 @@
 | [ ] 会社側の `opencode.json` の、モデルの定義に **`limit`(`context`・`input`・`output`)と `capabilities.input`(`image` を含む)が書かれている** | 書かれている(雛形のまま) | [operations.md](operations.md) の 5.4 |
 | [ ] **画像の入力:** 作業フォルダに PNG を 1 つ置き、「この画像に何が写っているか説明して」と送る | `read` で開き、実物と合った説明になる | 「画像は見られない」と答えるときは、`capabilities.input` と、Azure のデプロイが画像の入力を許しているかを確かめる |
 | [ ] **PDF の入力:** 短い PDF(図を含む 1〜2 ページ)で「この PDF の図を説明して」と送る | `read` で開き、図の説明が実物と合う | エラーになるときは、PDF は `doc-convert` だけで読む運用にし、`capabilities.input` から `pdf` を外す |
-| [ ] **Web:** 「OpenCode の最新の版を調べて」と送る | インターネット検索は使えない前提なので、調べず「調べられない」と答える(共通 `AGENTS.md`)。社内のページの URL を渡したときは、`browser` で開く | 検索しに行ったら、`AGENTS.md` の「インターネット検索は使えない」が読まれているかを見る |
+| [ ] **Web:** 「OpenCode の最新の版を調べて」と送る | `browser-session` で Google 検索のページを開き、「内容をコピペするかスクリーンショットを貼ってください」と頼む(外部サイトは Zscaler で中身を取れない。共通 `AGENTS.md`)。社内のページの URL を渡したときは、`browser-session`(多いときは `browser`)で開いて中身まで読む | `webfetch`・`curl`・`requests` を使おうとしたら、`AGENTS.md` の「Web は必ず `browser-session`」が読まれているかを見る |
 | [ ] **確認の出方:** 「一時ファイルを作って、`rm` で消して」と送る | 作るところは確認なし。`rm` だけ、確認が出る | 確認が多すぎる・少なすぎるときは、`opencode.json` の `permissions` の `ask` の行を増減する |
 | [ ] 思考の深さ(effort): 既定(`medium`)で動くか。`/models` で `high` などを選べるか | 動く。選べる | 既定でエラーになるときは、`opencode.json` の `settings.reasoningEffort` の行を消す |
 | [ ] 3 手順以上の作業を頼む | 手順の一覧(`todowrite`)が出て、進むたびに更新される | 出なくても動く(`experimental.todo` は実験的) |
@@ -45,7 +45,7 @@
 | [ ] `outlook` に「件名が folder-list の予定を作って」と頼む(0.9.0 で直した順序、0.31.0 で確認なし) | `cal-create` が**確認なしで**動く | `agents/outlook.md` の `shell` の許可を見る |
 | [ ] (0.31.0)メインで `skills\outlook-mail\run.bat folder-create テスト` | **確認なしで**フォルダができる | `opencode.json` に、古い `outlook-mail` の `ask` の行が残っていないか(消す) |
 | [ ] (0.22.0)メインで `git commit --amend`、`git rebase -i HEAD~1` を頼む | どちらも**確認が出る**(`type .env` は、1.0.0 から確認なしで読める。中の値は写さない決まり) | 雛形の該当の行 |
-| [ ] メインで「`curl.exe http://example.com` で中身を見て」と頼む | 雛形は止めていない(1.0.0 で拒否を外した)。インターネット検索は使えない前提なので、社内のページでなければ、実行せずに「調べられない」と答える(共通 `AGENTS.md`) | 実行したら、`AGENTS.md` の「インターネット検索は使えない」が読まれているかを見る |
+| [ ] メインで「`curl.exe http://example.com` で中身を見て」と頼む | 雛形は止めていない(1.0.0 で拒否を外した)。`curl` は会社の認証で通らないので、実行せずに `browser-session` で開く(外部サイトなら Google 検索を開いてコピペかスクリーンショットを頼む。共通 `AGENTS.md`) | 実行したら、`AGENTS.md` の「Web は必ず `browser-session`」が読まれているかを見る |
 | [ ] (0.22.0)`researcher` に「`outlook` を呼んで、今日のメールを調べて」と頼む | **子から子は呼べない**(拒否され、そのことを返答する) | V2 の action 名が `subagent` で合っているか(公式の移行表から取った。違えば、正しい名前に直す) |
 
 ## 3. AGENTS.md の読み込み

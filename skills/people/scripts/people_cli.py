@@ -116,9 +116,14 @@ def mail_cache_path() -> Path:
     override = os.environ.get("OPENCODE_OUTLOOK_MAILCACHE")
     if override:
         return Path(override)
+    base = os.environ.get("USERPROFILE")
+    target = (Path(base) if base else Path.home()) / "AI_DB" / "outlook-mail-cache.sqlite3"
+    if target.exists():
+        return target
+    # outlook-mail がまだ AI_DB へ移していなければ、以前の場所を読む (読み取りだけなので、ここでは移さない)
     base = os.environ.get("LOCALAPPDATA")
-    root = Path(base) if base else Path.home() / ".cache"
-    return root / "opencode-harness" / "outlook-mail-cache.sqlite3"
+    legacy = (Path(base) if base else Path.home() / ".cache") / "opencode-harness" / "outlook-mail-cache.sqlite3"
+    return legacy if legacy.is_file() else target
 
 
 # ---------------------------------------------------------------------------

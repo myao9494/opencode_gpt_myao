@@ -3,34 +3,27 @@
   "scope": "global",
   "triggers": {
     "should": [
-      "(ここに: このスキルを使うべき依頼 1。ファイル名・数値の入った、実際に言いそうな言い方)",
-      "(ここに: このスキルを使うべき依頼 2。ファイル名・数値の入った、実際に言いそうな言い方)",
-      "(ここに: このスキルを使うべき依頼 3。ファイル名・数値の入った、実際に言いそうな言い方)"
+      "\\\\fileserver\\設計\\2026\\仕様書.txt を読んで要点を教えて",
+      "Z:\\共有\\議事録 のフォルダから「配管」が出てくるファイルを探して",
+      "ネットワークドライブの図面一覧.csv を読もうとしたら権限がないと出た。読んで",
+      "さっき写した共有フォルダの仕様書は、元はどこにあった？"
     ],
     "should_not": [
-      {
-        "prompt": "(ここに: 似ているが、ほかのスキルの出番の依頼 1)",
-        "instead": "(ここに: 代わりに使うスキル・子の名前)"
-      },
-      {
-        "prompt": "(ここに: 似ているが、ほかのスキルの出番の依頼 2)",
-        "instead": "(ここに: 代わりに使うスキル・子の名前)"
-      },
-      {
-        "prompt": "(ここに: 似ているが、ほかのスキルの出番の依頼 3)",
-        "instead": "(ここに: 代わりに使うスキル・子の名前)"
-      }
+      {"prompt": "この作業フォルダの README.md を読んで", "instead": "read"},
+      {"prompt": "OneNote の議事録のページを探して", "instead": "onenote-cache"},
+      {"prompt": "Redmine の #1234 の添付を読んで", "instead": "redmine"},
+      {"prompt": "社内ポータルの手順のページを読んで", "instead": "browser-session"}
     ]
   },
   "evals": [
     {
-      "id": "basic",
-      "prompt": "(ここに: 試す依頼。使うファイルは evals/files/ に置き、evals/files/〜 と書く)",
-      "files": [],
-      "expected_output": "(ここに: 期待する結果を、人の言葉で)",
+      "id": "copy-and-read",
+      "prompt": "evals/files/共有/仕様書.txt は作業フォルダの外のファイルという想定です。写してから読んで、要点と元の場所を教えて",
+      "files": ["evals/files/共有/仕様書.txt"],
+      "expected_output": "copy で .handoff/local-copy/ に写し、写しを read で読み、答えには元の場所を書く",
       "expect": {
-        "commands": [],
-        "output_contains": []
+        "commands": ["copy"],
+        "output_contains": ["仕様書"]
       }
     }
   ]

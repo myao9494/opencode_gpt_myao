@@ -21,7 +21,7 @@
 
 - `people` は、データを持たない。持つのはコンフィグの `people/` の人物ノートだけ。データをスキルのフォルダに置かない(ハーネスの更新で上書きされるため)。
 - 標準ライブラリだけで動く(`run.bat` / `run.sh`)。
-- メールキャッシュの場所の決め方(`OPENCODE_OUTLOOK_MAILCACHE`、`LOCALAPPDATA`)と、`mails` テーブルの形に依存する。テストは本物の `outlook_cache` でキャッシュを作るので、形が変わると気付く。
+- メールキャッシュの場所の決め方(`OPENCODE_OUTLOOK_MAILCACHE`、`%USERPROFILE%\AI_DB`。`outlook-mail` がまだ移していなければ以前の `LOCALAPPDATA` の場所を読む)と、`mails` テーブルの形に依存する。テストは本物の `outlook_cache` でキャッシュを作るので、形が変わると気付く。
 
 ## 人物ノート
 

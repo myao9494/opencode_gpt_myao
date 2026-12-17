@@ -41,6 +41,7 @@
     {"action": "websearch", "resource": "*", "effect": "deny"},
     {"action": "external_directory", "resource": "*", "effect": "allow"},
     {"action": "shell", "resource": "*", "effect": "allow"},
+    {"action": "shell", "resource": "*pip install*", "effect": "ask"},
     {"action": "shell", "resource": "rm *", "effect": "ask"},
     {"action": "shell", "resource": "del *", "effect": "ask"},
     {"action": "shell", "resource": "erase *", "effect": "ask"},

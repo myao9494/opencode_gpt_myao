@@ -3,34 +3,27 @@
   "scope": "global",
   "triggers": {
     "should": [
-      "(ここに: このスキルを使うべき依頼 1。ファイル名・数値の入った、実際に言いそうな言い方)",
-      "(ここに: このスキルを使うべき依頼 2。ファイル名・数値の入った、実際に言いそうな言い方)",
-      "(ここに: このスキルを使うべき依頼 3。ファイル名・数値の入った、実際に言いそうな言い方)"
+      "OneNote で「配管の見直し」について書いたメモを探して",
+      "OneNote の定例会議 12月のページを読んで、決定事項をまとめて",
+      "OneNote を同期して、今週更新されたページを教えて",
+      "OneNote の業務ノートブックで、画像だけのページを一覧して"
     ],
     "should_not": [
-      {
-        "prompt": "(ここに: 似ているが、ほかのスキルの出番の依頼 1)",
-        "instead": "(ここに: 代わりに使うスキル・子の名前)"
-      },
-      {
-        "prompt": "(ここに: 似ているが、ほかのスキルの出番の依頼 2)",
-        "instead": "(ここに: 代わりに使うスキル・子の名前)"
-      },
-      {
-        "prompt": "(ここに: 似ているが、ほかのスキルの出番の依頼 3)",
-        "instead": "(ここに: 代わりに使うスキル・子の名前)"
-      }
+      {"prompt": "Outlook の今日のメールで、配管の見直しの話を探して", "instead": "outlook"},
+      {"prompt": "Vault のノートで配管の見直しを探して", "instead": "file-finder"},
+      {"prompt": "\\\\server\\共有\\議事録.docx を読んで", "instead": "local-copy"},
+      {"prompt": "Redmine のチケットで配管の見直しを探して", "instead": "redmine"}
     ]
   },
   "evals": [
     {
-      "id": "basic",
-      "prompt": "(ここに: 試す依頼。使うファイルは evals/files/ に置き、evals/files/〜 と書く)",
+      "id": "search-and-show",
+      "prompt": "OneNote で配管の見直しについて書いたページを探して、内容を教えて",
       "files": [],
-      "expected_output": "(ここに: 期待する結果を、人の言葉で)",
+      "expected_output": "status で同期の状態を見て、search 配管 で探し、当たったページを show <ID> で読み、ノートブック / セクション / ページ名(更新日時)を添えて要点を書く",
       "expect": {
-        "commands": [],
-        "output_contains": []
+        "commands": ["search", "show"],
+        "output_contains": ["配管"]
       }
     }
   ]

@@ -43,7 +43,7 @@
 | `pip install` | 使える。接続先は PyPI(ミラーではない。ミラーにすることを推奨されている) | 標準ライブラリで足りるなら使わない。入れるときは、`requirements.in` などに記録する。下の「pip の扱い」も参照 |
 | Node.js | 最新版が入っている | 自分で書くスクリプトは、標準モジュールだけ。Node.js の依存は同梱しない(0.30.0 で、Playwright MCP の `node_modules` を外した) |
 | `npm install` / `npx` | パッケージを取得できない | `sample_opencode.json` で `deny`。`npx` で起動するものは使えない |
-| インターネット | 直接は接続できない | 外部の API に頼る部品は入れない |
+| インターネット | 直接は接続できない。Edge は Zscaler を通るが、外部サイトの中身(HTML・表)は取れない(2026-12-17 に利用者が試した) | 外部の API に頼る部品は入れない。Web は社内も含め `browser-session` で開く。外部は Google 検索を開き、利用者にコピペかスクリーンショットを頼む(1.16.0) |
 
 部品を足すときの方針:
 
@@ -57,7 +57,7 @@
 PyPI へ直接つなぐ間は、悪意のあるパッケージや、似た名前のパッケージを入れてしまう危険がある。LLM が実在しない名前を思いついて、そのまま入れてしまうことにも注意する。
 
 - **プロジェクトごとに `.venv/` を使う。** ハーネス自身のスクリプト(Outlook、ファイル検索、文書の変換)が使う `.venv` は、ハーネスのフォルダ(`C:\Users\<ユーザー>\.config\opencode\`)の直下に 1 つだけ作る(`run.bat` がここを探す)。本体の Python にはパッケージを入れない。`python -m venv .venv` で作り、`.venv\Scripts\python`(Windows)のように、venv の Python を直接指定して実行する(有効化の操作は不要)。`.venv/` は Git に入れない。myao-patch-bridge の `install_company.bat` も、`.venv` を作れる環境ではこの方式。
-- 雛形(`sample_opencode.json`)は、`pip install` を確認なしで許可している(1.0.0。使い勝手を優先)。入れてよいパッケージは、指示(共通 `AGENTS.md` とスキル `python-coding`)で絞る。
+- 雛形(`sample_opencode.json`)は、`pip install` で確認を出す(1.16.0。利用者「pip インストールは設定でも確認させる。ちょっと怖いので」。1.0.0〜1.15 は確認なし)。入れてよいパッケージは、指示(共通 `AGENTS.md` とスキル `python-coding`)でも絞る。
 - 入れるパッケージは、人間が決める。LLM には、`requirements` にあるものか、指定された名前のものだけを入れさせる(`AGENTS.md` に書いてある)。
 - バージョンは固定する。可能なら、ハッシュ付きの `requirements.lock` を作り、`pip install --require-hashes -r requirements.lock` で入れる。myao-patch-bridge の `install_company.bat` と同じ方式。
 - **リポジトリには、接続先の URL を書かない。** 接続先は、会社の PC の `pip.ini`(`%APPDATA%\pip\pip.ini`)か、環境変数 `PIP_INDEX_URL` で決める。ミラーに切り替わったときは、この設定だけを変えればよく、リポジトリは変更しなくて済む。

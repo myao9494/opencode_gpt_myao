@@ -4,6 +4,28 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.16.0 (2026-12-17)
+
+**OneNote のキャッシュ(スキル `onenote-cache`)と、作業フォルダの外のファイルを写して読むスキル `local-copy` を足した。ハーネスの DB を `%USERPROFILE%\AI_DB\` にまとめた。Web は社内サイトも含め、必ずブラウザのスキルで開くことにした。`pip install` は雛形で確認を出す。**
+
+### 足したもの
+
+- **スキル `onenote-cache`(Windows 専用):** OneNote を直接操作せず、32bit の PowerShell(`scripts/onenote_export.ps1`)で書き出した結果を SQLite(`AI_DB\onenote-cache.sqlite3`)に同期し、それを正本にして `search`(ページ名・本文・画像の文字・更新日・ノートブック・セクション・本文の種類)・`show`(本文。`--out` で `.handoff/`)・`status`・`changes` を行う。**差分更新が基本**(知っているページと更新日時を書き出しに渡し、変わったページだけを書き出す。消えたページは消し、開いていないノートブックのページは残し、書き出しに失敗したページは前の内容を残して古い印を付ける)。本文なしのページ(画像だけ・手書きや添付だけ・空)も、ページ名と更新日時で探せる。詳しくは [docs/onenote.md](docs/onenote.md)。
+- **スキル `local-copy`:** 会社の OpenCode の設定では作業フォルダの外(ネットワークドライブなど)を読めない。設定は変えず、`.handoff/local-copy/<名前>/` に写してから読む・探す。元は変えず、元の場所を `_sources.json` に控え、答えでは元の場所を書く(`where`)。認証情報らしい名前・`~$*`・`.git` は写さない。件数・大きさの上限(既定 500 個・300 MB)を超えると何も写さずに止まる。割り当てたドライブ(`Z:` など)は、そのままの表記で控える。共通 `AGENTS.md` に、呼び出す 1 行を足した。
+
+### 変えたもの
+
+- **DB の置き場所:** ハーネスの DB を全部 `%USERPROFILE%\AI_DB\` に置く。Outlook のメールのキャッシュは、以前の場所(`%LOCALAPPDATA%\opencode-harness\outlook-mail-cache.sqlite3`)にあって `AI_DB` に無ければ、`outlook-mail` が初回に自動で移す(`-wal` などの付属のファイルも)。移せないとき(ほかの処理が開いている)は前の場所を使い、次の機会に移す。`people` は、まだ移っていなければ前の場所を読む。移動の記録(`outlook-moves.jsonl`)は DB ではないので、そのまま。
+- **Web の扱い(共通 `AGENTS.md`・`browser-session`・子 `browser`):** 「インターネット検索は使えない」を書き直した。Web は社内サイトも含め、必ず `browser-session` で、ログイン済みのセッションを使って開く(`requests`・`curl`・`webfetch` は会社の認証で通らない。API があるサイトは API で可)。外部サイトは Zscaler のため中身(HTML・表)を取れないので、ブラウザで Google 検索を開き、利用者に内容のコピペかスクリーンショットを頼む(利用者が会社で試した結果)。`webfetch`・`websearch` は、前から雛形で拒否している。
+- **`sample_opencode.json`:** `*pip install*` を確認(`ask`)にした(利用者「pip インストールは設定でも確認させる。ちょっと怖いので」)。
+- 共通 `AGENTS.md` の上限を 2,750 → 2,950 文字、説明文の合計の上限を 3,010 → 3,040 文字にした。
+
+### 会社で手で行うこと
+
+1. 会社側の `opencode.json` の `permissions` で、`{"action": "shell", "resource": "*", "effect": "allow"}` の**後ろ**に `{"action": "shell", "resource": "*pip install*", "effect": "ask"}` を足す(後ろのルールが勝つ)。
+2. `outlook-mail` を一度使う(`run.bat cache-status` など)と、メールのキャッシュが `%USERPROFILE%\AI_DB\` に移る。移ったことを `cache-status` の場所で確かめる。
+3. OneNote: `skills\onenote-cache\run.bat sync` → `status` → `search 語`。**OneNote のある PC での書き出しは、まだ確かめていない**(自宅の PC にデスクトップ版の OneNote が無い)。「OneNote を開けません」と出たら、デスクトップ版の OneNote が入っているかを確かめる。
+
 ## 1.15.2 (2026-12-17)
 
 **スキルの `scripts/` で、必要なら pip でライブラリを入れてよいことにした(入れる前にユーザーに確認する)。`redmine` に、フォーラムも見る一文を足した。**

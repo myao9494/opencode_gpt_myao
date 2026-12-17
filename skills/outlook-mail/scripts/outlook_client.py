@@ -176,14 +176,45 @@ def known_alias(ref: str) -> str | None:
     return _load_aliases().get(ref.strip())
 
 
+MAILCACHE_NAME = "outlook-mail-cache.sqlite3"
+_SQLITE_SIDE_FILES = ("", "-wal", "-shm", "-journal")  # SQLite の本体と、書きかけの記録
+
+
+def ai_db_dir() -> Path:
+    """ハーネスの DB を全部置くフォルダ (1.16.0。%USERPROFILE%\\AI_DB)。"""
+    base = os.environ.get("USERPROFILE")
+    return (Path(base) if base else Path.home()) / "AI_DB"
+
+
+def legacy_mailcache_path() -> Path:
+    """1.15 までのキャッシュの場所 (%LOCALAPPDATA%\\opencode-harness)。"""
+    base = os.environ.get("LOCALAPPDATA")
+    root = Path(base) if base else Path.home() / ".cache"
+    return root / "opencode-harness" / MAILCACHE_NAME
+
+
 def mailcache_path() -> Path:
-    """メールのキャッシュ (SQLite) の場所。メールの本文が入るので、リポジトリや作業フォルダの外 (利用者のフォルダ) に置く。"""
+    """メールのキャッシュ (SQLite) の場所。メールの本文が入るので、リポジトリや作業フォルダの外 (利用者のフォルダ) に置く。
+
+    新しい場所 (AI_DB) に無く、以前の場所にあれば、初回に移す (同期をやり直さなくて済むように)。
+    移せなかったとき (ほかの処理が開いているなど) は、以前の場所をそのまま使い、次の機会に移す。
+    """
     override = os.environ.get("OPENCODE_OUTLOOK_MAILCACHE")
     if override:
         return Path(override)
-    base = os.environ.get("LOCALAPPDATA")
-    root = Path(base) if base else Path.home() / ".cache"
-    return root / "opencode-harness" / "outlook-mail-cache.sqlite3"
+    target = ai_db_dir() / MAILCACHE_NAME
+    legacy = legacy_mailcache_path()
+    if target.exists() or not legacy.is_file():
+        return target
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        for suffix in _SQLITE_SIDE_FILES:
+            src = legacy.with_name(legacy.name + suffix)
+            if src.exists():
+                shutil.move(str(src), str(target.with_name(target.name + suffix)))
+    except OSError:
+        return legacy
+    return target
 
 
 def _lookup_mailcache_alias(ref: str) -> str | None:

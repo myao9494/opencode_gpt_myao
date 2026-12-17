@@ -63,6 +63,8 @@ skills/file-finder/
 
 `roots` と二重管理になるので、変えるときは両方を直す。
 
+3. **スキル `local-copy` で写してから読む(1.16.0。設定は要らない)。** `roots` にも `external_directory` にも無い場所(ネットワークドライブなど)のファイル・フォルダを、作業フォルダの `.handoff/local-copy/<名前>/` に写し、写しを `read`・`grep` で読む。元は変えず、元の場所を `_sources.json` に控え、答えでは元の場所を書く(`where`)。会社の設定(作業フォルダの外を読めない)を変えたくないときに使う。
+
 ## 会社での設定
 
 1. `skills\file-finder\config.sample.json` を、同じフォルダに `config.local.json` という名前でコピーする。
