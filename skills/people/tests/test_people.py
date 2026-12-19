@@ -260,6 +260,15 @@ class WhoTests(Base):
         self.assertIn("見積は部長決裁", out)
         self.assertIn("メールのキャッシュがありません", out)
 
+    def test_取り込まないアカウントのメールは数えない(self) -> None:
+        # outlook-mail の excluded_accounts (1.18.0)。設定の前に取り込んだ分はキャッシュに残るが、集計には使わない
+        with outlook_cache.CacheStore(self.cache) as store:
+            store.add_mail(mail("K1", "inbox", "2026-11-09 09:00:00", "田中 次郎", "jiro@xyz.co.jp", "課用 共有", "", "課の連絡"), "inbox", "F9", "課用 共有/受信トレイ")
+            store.set_excluded_folders({"F9": "課用 共有"})
+        _, out, _ = self.run_cli("who", "田中")
+        self.assertIn("受信 3・送信 0", out)
+        self.assertNotIn("課の連絡", out)
+
     def test_社内の表示名の言い換えで照合する(self) -> None:
         self.assertTrue(cli.name_variants("山田 太郎/設計部/ABC") & cli.name_variants("山田太郎"))
         self.assertTrue(cli.name_variants("'山田 太郎 (設計部)'") & {cli.norm_key("山田 太郎")})

@@ -287,7 +287,8 @@ class OutlookTestCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         env = patch.dict(os.environ, {"OPENCODE_OUTLOOK_CACHE": str(self.tmp / "ids.json"), "OPENCODE_OUTLOOK_MOVELOG": str(self.tmp / "moves.jsonl"),
-                                           "OPENCODE_OUTLOOK_MAILCACHE": str(self.tmp / "cache" / "mail.sqlite3")})
+                                           "OPENCODE_OUTLOOK_MAILCACHE": str(self.tmp / "cache" / "mail.sqlite3"),
+                                           "OPENCODE_OUTLOOK_CONFIG": str(self.tmp / "config.local.json")})  # 本物の設定を読まない
         env.start()
         self.addCleanup(env.stop)
         self._connections: list[sqlite3.Connection] = []
@@ -1498,6 +1499,176 @@ class CacheTests(OutlookTestCase):
             os.environ.pop("OPENCODE_OUTLOOK_MAILCACHE")
             self.assertEqual(cache.cache_db_path().read_bytes(), b"new")
         self.assertEqual((legacy / "outlook-mail-cache.sqlite3").read_bytes(), b"old")
+
+
+# ---------------------------------------------------------------------------
+# 取り込まないアカウント (config.local.json の excluded_accounts。1.18.0)
+# ---------------------------------------------------------------------------
+
+class FakeAccount:
+    def __init__(self, smtp: str, name: str, store: "FakeStore") -> None:
+        self.SmtpAddress = smtp
+        self.DisplayName = name
+        self.UserName = name
+        self.DeliveryStore = store
+
+
+class ExcludedAccountTests(OutlookTestCase):
+    """課用の共有アカウントなど、決めたアカウントのメールを、キャッシュ (AI_DB) に入れない。
+
+    メールボックスには CacheTests と同じ 4 通 (期間の中)。ほかに、自分の PST に 1 通、課用の PST に 1 通。
+    """
+
+    add = staticmethod(CacheTests.add)
+    offline = CacheTests.offline
+
+    def setUp(self) -> None:
+        super().setUp()
+        clock = patch.object(cli, "now", lambda: NOW)
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.app = FakeApp([
+            CountingMail(long_id("a"), "見積のご連絡", "山田", datetime(2026, 11, 6, 9, 0), body="見積を送ります。"),
+            CountingMail(long_id("b"), "会議の日程", "佐藤", datetime(2026, 11, 5, 15, 30), body="来週の会議です。"),
+        ])
+        project = self.app.inbox.Folders.Add("案件A")
+        self.add(project, CountingMail(long_id("d"), "RE: 見積のご連絡", "山田", datetime(2026, 11, 8, 10, 0), body="承知しました。"))
+        self.add(self.app.sent, CountingMail(long_id("e"), "RE: 見積のご連絡", "テスト 太郎", datetime(2026, 11, 7, 11, 0), body="検討します。"))
+        registry = self.app.namespace.registry
+        # 課用のアカウント (PST に届く形。PST はふだん取り込む)
+        self.ka_root = FakeFolder("課用 共有", registry=registry)
+        ka_inbox = FakeFolder("受信トレイ", parent=self.ka_root, registry=registry)
+        self.add(ka_inbox, CountingMail(long_id("k"), "課の連絡", "課長", datetime(2026, 11, 8, 9, 0), body="課のメールです。"))
+        self.ka_store = FakeStore(self.ka_root, "C:/mail/ka.pst")
+        self.ka_store.StoreID = "STORE-KA"
+        # 自分の PST (取り込む)
+        own_root = FakeFolder("個人用フォルダー", registry=registry)
+        own_folder = FakeFolder("保管", parent=own_root, registry=registry)
+        self.add(own_folder, CountingMail(long_id("s"), "保管した連絡", "伊藤", datetime(2026, 11, 3, 9, 0), body="自分の PST"))
+        own_store = FakeStore(own_root, "C:/mail/archive.pst")
+        own_store.StoreID = "STORE-OWN"
+        main_store = FakeStore(self.app.root, "C:/ost/main.ost")
+        main_store.StoreID = "STORE-MAIN"
+        self.app.namespace.Stores = [main_store, own_store, self.ka_store]
+        self.app.namespace.DefaultStore = main_store
+        self.app.namespace.Accounts = [
+            FakeAccount("taro@example.co.jp", "taro@example.co.jp", main_store),
+            FakeAccount("Ka-Group@Example.co.jp", "課用 共有", self.ka_store),
+        ]
+
+    def configure(self, accounts: list[str]) -> None:
+        import json
+        (self.tmp / "config.local.json").write_text(json.dumps({"excluded_accounts": accounts}, ensure_ascii=False), encoding="utf-8")
+
+    def test_設定が無ければ_今まで通りPSTも取り込む(self) -> None:
+        _, out, _ = self.run_cli(["cache-sync"], self.app)
+        self.assertIn("新規 6 通", out)
+        self.assertNotIn("除外", out)
+
+    def test_メールアドレスで指定したアカウントは取り込まない(self) -> None:
+        self.configure(["ka-group@example.co.jp"])  # 大文字・小文字は区別しない
+        code, out, _ = self.run_cli(["cache-sync"], self.app)
+        self.assertEqual(code, 0)
+        self.assertIn("新規 5 通", out)
+        self.assertIn("取り込まないアカウント: 課用 共有", out)
+        _, listing, _ = self.offline(["cache-search", "--no-sync", "--limit", "50"])
+        self.assertNotIn("課の連絡", listing)
+        self.assertIn("保管した連絡", listing)  # ほかの PST は取り込む
+        _, status, _ = self.offline(["cache-status"])
+        self.assertIn("取り込まないアカウント (設定): ka-group@example.co.jp", status)
+
+    def test_ストアの表示名でも指定できる(self) -> None:
+        self.configure(["課用 共有"])
+        _, out, _ = self.run_cli(["cache-sync"], self.app)
+        self.assertIn("新規 5 通", out)
+        _, listing, _ = self.offline(["cache-search", "課", "--no-sync"])
+        self.assertNotIn("課の連絡", listing)
+
+    def test_既定のメールボックスも指定できる(self) -> None:
+        self.configure(["taro@example.co.jp"])
+        _, out, _ = self.run_cli(["cache-sync"], self.app)
+        self.assertIn("新規 2 通", out)  # 自分の PST と課用の PST だけ
+        _, listing, _ = self.offline(["cache-search", "--no-sync", "--limit", "50"])
+        self.assertNotIn("見積のご連絡", listing)
+
+    def test_メールボックスとPST以外のアカウントは_設定が無くても取り込まない(self) -> None:
+        # プロファイルに足した 2 つ目の Exchange のアカウント (.ost)。以前から取り込みの対象の外
+        registry = self.app.namespace.registry
+        other_root = FakeFolder("other@example.co.jp", registry=registry)
+        other_inbox = FakeFolder("受信トレイ", parent=other_root, registry=registry)
+        self.add(other_inbox, CountingMail(long_id("o"), "別のアカウント", "誰か", datetime(2026, 11, 8, 9, 0)))
+        other_store = FakeStore(other_root, "C:/ost/other.ost")
+        other_store.StoreID = "STORE-OTHER"
+        self.app.namespace.Stores.append(other_store)
+        self.run_cli(["cache-sync"], self.app)
+        _, listing, _ = self.offline(["cache-search", "--no-sync", "--limit", "50"])
+        self.assertNotIn("別のアカウント", listing)
+
+    def test_前に取り込んだ分は_自動では消さずに隠し_明示して消す(self) -> None:
+        self.run_cli(["cache-sync"], self.app)  # 設定の前に、課のメールを取り込んでいた
+        _, listing, _ = self.offline(["cache-search", "課", "--no-sync"])
+        self.assertIn("課の連絡", listing)
+        alias = oc.make_alias("m", long_id("k"))
+        self.configure(["ka-group@example.co.jp"])
+        _, out, _ = self.run_cli(["cache-sync"], self.app)
+        self.assertIn("新規 0 通", out)
+        _, status, _ = self.offline(["cache-status"])
+        self.assertIn("キャッシュ: 6 通", status)  # 消していない
+        self.assertIn("取り込まないアカウントのメール: 1 通", status)
+        self.assertIn("cache-purge-excluded --yes", status)
+        # 検索・本文・検索アプリの窓口・people には出さない
+        _, listing, _ = self.offline(["cache-search", "課", "--no-sync"])
+        self.assertNotIn("課の連絡", listing)
+        code, shown, _ = self.offline(["cache-show", alias])
+        self.assertEqual(code, 1)
+        self.assertIn("キャッシュにありません", shown)
+        with cache.CacheStore() as store:
+            titles = [r["title"] for r in store.db.execute("SELECT title FROM search_documents")]
+            self.assertNotIn("課の連絡", titles)
+            self.assertEqual(len(titles), 5)
+        # 確かめるだけ (--yes が無ければ消さない)
+        code, out, _ = self.offline(["cache-purge-excluded"])
+        self.assertEqual(code, 0)
+        self.assertIn("消すのは 1 通", out)
+        self.assertIn("--yes", out)
+        _, status, _ = self.offline(["cache-status"])
+        self.assertIn("キャッシュ: 6 通", status)
+        # 消す
+        _, out, _ = self.offline(["cache-purge-excluded", "--yes"])
+        self.assertIn("1 通を、キャッシュから除きました", out)
+        _, status, _ = self.offline(["cache-status"])
+        self.assertIn("キャッシュ: 5 通", status)
+        self.assertNotIn("取り込まないアカウントのメール", status)
+
+    def test_全体の取り直しでも_取り込まないアカウントの分を除く(self) -> None:
+        self.run_cli(["cache-sync"], self.app)
+        self.configure(["課用 共有"])
+        _, out, _ = self.run_cli(["cache-sync", "--full"], self.app)
+        self.assertIn("取り込まないアカウントの 1 通を、キャッシュから除きました", out)
+        self.assertIn("キャッシュ: 5 通", out)
+
+    def test_設定を外すと_隠していた分がまた出る(self) -> None:
+        self.run_cli(["cache-sync"], self.app)
+        self.configure(["課用 共有"])
+        self.run_cli(["cache-sync"], self.app)
+        self.configure([])
+        self.run_cli(["cache-sync"], self.app)
+        _, listing, _ = self.offline(["cache-search", "課", "--no-sync"])
+        self.assertIn("課の連絡", listing)
+
+    def test_設定ファイルが壊れていれば_取り込まずに理由を出す(self) -> None:
+        (self.tmp / "config.local.json").write_text("{ excluded_accounts: [", encoding="utf-8")
+        code, _, err = self.run_cli(["cache-sync"], self.app)
+        self.assertEqual(code, 2)
+        self.assertIn("config.local.json", err)
+        (self.tmp / "config.local.json").write_text('{"excluded_accounts": "ka@example.co.jp"}', encoding="utf-8")
+        code, _, err = self.run_cli(["cache-sync"], self.app)
+        self.assertEqual(code, 2)
+        self.assertIn("excluded_accounts", err)
+
+    def test_見本の設定ファイルは読める(self) -> None:
+        settings = oc.load_settings(SKILL_DIR / "config.sample.json")
+        self.assertIsInstance(settings["excluded_accounts"], list)
 
 
 # ---------------------------------------------------------------------------
