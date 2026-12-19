@@ -1666,6 +1666,19 @@ class ExcludedAccountTests(OutlookTestCase):
         self.assertEqual(code, 2)
         self.assertIn("excluded_accounts", err)
 
+    def test_どのアカウントにも当たらない設定は_注意を出す(self) -> None:
+        # 2 つ目の Exchange のアカウント (.ost) は、前から取り込まない。当たれば注意は出ない
+        registry = self.app.namespace.registry
+        other_root = FakeFolder("other@example.co.jp", registry=registry)
+        other_store = FakeStore(other_root, "C:/ost/other.ost")
+        other_store.StoreID = "STORE-OTHER"
+        self.app.namespace.Stores.append(other_store)
+        self.configure(["other@example.co.jp", "typo@example.co.jp"])
+        _, out, _ = self.run_cli(["cache-sync"], self.app)
+        self.assertIn("新規 6 通", out)
+        self.assertIn("注意: 設定の excluded_accounts の typo@example.co.jp は、この Outlook のどのアカウントにも当たりません", out)
+        self.assertNotIn("other@example.co.jp は", out)
+
     def test_見本の設定ファイルは読める(self) -> None:
         settings = oc.load_settings(SKILL_DIR / "config.sample.json")
         self.assertIsInstance(settings["excluded_accounts"], list)
