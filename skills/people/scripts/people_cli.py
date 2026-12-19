@@ -467,7 +467,10 @@ class MailCache:
         try:
             db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
             try:
-                rows = db.execute("SELECT alias, entry_id, kind, time, sender, sender_addr, recipients, cc, subject, thread FROM mails").fetchall()
+                # outlook-mail の取り込まないアカウント (1.18.0 の excluded_folders) の分は数えない。表が無い古いキャッシュは全部
+                hidden = db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'excluded_folders'").fetchone()
+                where = " WHERE folder_id NOT IN (SELECT folder_id FROM excluded_folders)" if hidden else ""
+                rows = db.execute("SELECT alias, entry_id, kind, time, sender, sender_addr, recipients, cc, subject, thread FROM mails" + where).fetchall()
             finally:
                 db.close()
         except sqlite3.Error as exc:

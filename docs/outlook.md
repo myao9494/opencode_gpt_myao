@@ -30,7 +30,8 @@ requirements.in / requirements.lock  pywin32(ハッシュ付き。Windows 用)
 | `cache-search` | **キャッシュ**からメールを探す(メールのフォルダの全部。受信と送信。語、期間、差出人、宛先、件名、フォルダ、同じ件のやり取り)。先に、新しい分だけを Outlook から取り込む | キャッシュのファイルが増える |
 | `cache-show` | **キャッシュ**から本文を読む(10 通まで、まとめて)。Outlook に接続しない | なし |
 | `cache-sync` | Outlook からキャッシュへ取り込む(`--full` で全体の取り直し、`--days` で期間の変更) | キャッシュのファイルが変わる |
-| `cache-status` | キャッシュの通数、範囲、最終の取り込み、場所 | なし |
+| `cache-status` | キャッシュの通数、範囲、最終の取り込み、場所、取り込まないアカウント(設定)と、その隠している通数 | なし |
+| `cache-purge-excluded` | 取り込まないアカウントの、設定の前に取り込んだ分をキャッシュから消す。`--yes` が無ければ通数を見せるだけ。Outlook に接続しない(1.18.0) | キャッシュの行だけが消える(Outlook のメールは変わらない) |
 | `mail-list` | Outlook を直接読む一覧(新しい順。`--folder` に、人が作ったフォルダのパスも指定できる)。未読・下書き・キャッシュより古いメール用 | なし |
 | `mail-get` | Outlook を直接読む 1 通の本文。長さの上限、引用の除去 | なし |
 | `reply-draft` | 返信の下書きを**保存**する(全員に返信も可) | 下書きフォルダに 1 通できる |
@@ -60,8 +61,9 @@ requirements.in / requirements.lock  pywin32(ハッシュ付き。Windows 用)
 | 読めないメール | 日時や ID を読むとエラーになるメール(保護されたメールなど)や、開けないフォルダは飛ばして、残りを取り込む。通数と最初のエラー、フォルダの名前を表示する(1.4.1 より前は、そこで取り込みが止まり、何度実行しても先へ進まなかった) |
 | 移動・削除との整合 | `mail-move`・`mail-undo` は、キャッシュの ID と場所も書き換える。人が Outlook で移動・削除した分は、`cache-sync --full` で合わせる(期間の全部を見直し、無くなったメールを除く)。移動で ID が変わっても、同じメール(日時・差出人・件名・本文の冒頭が同じ)は 1 通にまとめる |
 | 検索 | 語は、件名・差出人・宛先・添付ファイル名・本文の部分一致(AND)。全角と半角、大文字と小文字を区別しない。`--thread ID` は、件名から `RE:`・`FW:` などを除いて一致するメールを、受信も送信も、古い順に出す |
+| 取り込まないアカウント | 設定ファイル `skills\outlook-mail\config.local.json`(Git に入れない。見本は `config.sample.json`)の `excluded_accounts` に、メールアドレス(SMTP)か、Outlook のフォルダ一覧に出る表示名を書く(大文字・小文字は区別しない。1.18.0)。当たるストア(既定のメールボックスでも PST でも)は取り込まない。照合に使うのは、ストアの表示名、一番上のフォルダの名前、そのストアに届くアカウント(`Namespace.Accounts` の `DeliveryStore`)のアドレス・表示名・ユーザー名、既定のメールボックスなら自分のアドレス。**設定の前に取り込んだ分は自動では消さず**、`cache-search`・`cache-show`・窓口 `search_documents`・`people` から隠す(表 `excluded_folders` に、取り込みのたびにそのストアのフォルダの ID を書く)。`cache-status` に通数が出る。消すのは `cache-purge-excluded --yes` か `cache-sync --full` のときだけ。設定から外すと、次の取り込みからまた出る。設定ファイルが壊れていれば、取り込まずに理由を出す。設定の名前がこの Outlook のどのストアにも当たらなければ、`cache-sync` が注意を出す(書き間違いに気付けるように。取り込みの対象の外のストアも照合に使う)。プロファイルに足した 2 つ目の Exchange のアカウントや共有メールボックス(`.ost`)は、設定が無くても以前から取り込まない |
 | 作り直し | キャッシュのファイルを人が消すと、次の `cache-sync` で作り直される |
-| 検索アプリ向けの窓口 | ビュー `search_documents`(1.17.0)。ローカルの検索アプリ(Local-fulltext-search)が読み取り専用で読む。列は `doc_id, kind, alias, title, place, updated_at, detail, body, link, content_kind, search_text`(`place` は「受信/送信 フォルダ」、`detail` は差出人・宛先・Cc・添付、`updated_at` は PC の時刻、`search_text` は検索用にそろえた文字)。**表の列を変えるときは、このビューも合わせる**(版は meta `search_view`。変わると作り直す) |
+| 検索アプリ向けの窓口 | ビュー `search_documents`(1.17.0)。ローカルの検索アプリ(Local-fulltext-search)が読み取り専用で読む。列は `doc_id, kind, alias, title, place, updated_at, detail, body, link, content_kind, search_text`(`place` は「受信/送信 フォルダ」、`detail` は差出人・宛先・Cc・添付、`updated_at` は PC の時刻、`search_text` は検索用にそろえた文字)。**表の列を変えるときは、このビューも合わせる**(版は meta `search_view`。変わると作り直す。2 から、取り込まないアカウントの分を出さない) |
 
 **最初の取り込みは、人がターミナルで行うのがよい**(通数が多いと、100 秒で終わらず、数回かかる)。
 

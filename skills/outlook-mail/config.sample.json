@@ -1,0 +1,4 @@
+{
+  "_説明": "config.local.json にコピーして使う。excluded_accounts に書いたアカウントは、メールのキャッシュ (AI_DB) に取り込まない。メールアドレスか、Outlook のフォルダ一覧に出る表示名で書く。例: [\"ka-group@example.co.jp\"]",
+  "excluded_accounts": []
+}

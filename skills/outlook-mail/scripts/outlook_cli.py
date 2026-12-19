@@ -249,6 +249,13 @@ def format_sync(result: dict[str, Any]) -> str:
         f"取り込み ({kind}): 新規 {added['inbox'] + added['sent']} 通 (受信 {added['inbox']} / 送信 {added['sent']}) / "
         f"フォルダ {result['folders']} 個 / 直近 {result['days']} 日 / {result['seconds']:.1f} 秒"
     ]
+    if result.get("excluded_stores"):
+        lines.append("取り込まないアカウント: " + ", ".join(result["excluded_stores"]) + " (設定の excluded_accounts)")
+    for name in result.get("excluded_unmatched") or []:
+        lines.append(f"注意: 設定の excluded_accounts の {name} は、この Outlook のどのアカウントにも当たりません。"
+                     "Outlook の「ファイル」→「アカウント設定」に出るアドレスか、左のフォルダの一覧に出る名前で書く")
+    if result.get("excluded_removed"):
+        lines.append(f"取り込まないアカウントの {result['excluded_removed']} 通を、キャッシュから除きました")
     if result["removed"]:
         lines.append(f"Outlook に無くなった {result['removed']} 通を、キャッシュから除きました")
     if result["errors"]:
@@ -261,7 +268,7 @@ def format_sync(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def format_cache_status(status: dict[str, Any]) -> str:
+def format_cache_status(status: dict[str, Any], excluded_accounts: list[str] | None = None) -> str:
     lines = [
         f"キャッシュ: {status['count']} 通 (受信 {status['inbox']} / 送信 {status['sent']}) / フォルダ {status['folders']} 個 / 取り込む期間 直近 {status['days']} 日",
         f"範囲: {status['oldest'][:16] or '-'} 〜 {status['newest'][:16] or '-'}",
@@ -269,6 +276,11 @@ def format_cache_status(status: dict[str, Any]) -> str:
         f"場所: {status['path']}",
         f"容量: {status.get('size_bytes', 0) / 1_000_000:.1f} MB(期間より古いメールも消さずに残る。増えすぎたら相談して消す)",
     ]
+    if excluded_accounts:
+        lines.append("取り込まないアカウント (設定): " + ", ".join(excluded_accounts))
+    if status.get("excluded_count"):
+        lines.append(f"取り込まないアカウントのメール: {status['excluded_count']} 通 (設定の前に取り込んだ分。検索には出さない。"
+                     "消すときは cache-purge-excluded --yes)")
     if status["partial_folders"]:
         names = ", ".join(status.get("partial_paths", [])[:10])
         lines.append(f"注意: {status['partial_folders']} 個のフォルダは、取り込みが途中です ({names})。cache-sync で続きを取り込む")
@@ -508,8 +520,9 @@ def refresh_cache(store: cache.CacheStore, client_factory: Callable[[], Any], ma
     if last is not None and now() - last < timedelta(minutes=max_age_min):
         return []
     try:
+        excluded = oc.load_settings()["excluded_accounts"]
         with client_factory() as client:
-            return [format_sync(cache.sync(client, store, now=now()))]
+            return [format_sync(cache.sync(client, store, excluded_accounts=excluded, now=now()))]
     except Exception as exc:  # noqa: BLE001 - COM のエラーは型が多様
         return [f"注意: Outlook から最新を取り込めませんでした ({exc})。キャッシュだけで答えます (最終の取り込み: {(store.get_meta('last_sync') or 'なし')[:16]})"]
 
@@ -517,15 +530,38 @@ def refresh_cache(store: cache.CacheStore, client_factory: Callable[[], Any], ma
 def cmd_cache_sync(args: argparse.Namespace, client_factory: Callable[[], Any], stdout: TextIO) -> None:
     if args.days is not None and args.days < 1:
         raise ValueError("--days は 1 以上にしてください")
+    excluded = oc.load_settings()["excluded_accounts"]  # 設定が壊れていれば、取り込む前に止める
     with cache.CacheStore() as store:
         with client_factory() as client:
-            result = cache.sync(client, store, days=args.days, full=args.full, max_seconds=args.max_seconds, now=now())
-        stdout.write(format_sync(result) + "\n" + format_cache_status(store.status()) + "\n")
+            result = cache.sync(client, store, days=args.days, full=args.full, max_seconds=args.max_seconds,
+                                excluded_accounts=excluded, now=now())
+        stdout.write(format_sync(result) + "\n" + format_cache_status(store.status(), excluded) + "\n")
 
 
 def cmd_cache_status(args: argparse.Namespace, client_factory: Callable[[], Any], stdout: TextIO) -> None:
+    excluded = oc.load_settings()["excluded_accounts"]
     with cache.CacheStore() as store:
-        stdout.write(format_cache_status(store.status()) + "\n")
+        stdout.write(format_cache_status(store.status(), excluded) + "\n")
+
+
+def cmd_cache_purge_excluded(args: argparse.Namespace, client_factory: Callable[[], Any], stdout: TextIO) -> None:
+    """取り込まないアカウントの分 (設定の前に取り込んだもの) を、キャッシュから消す。--yes が無ければ数を見せるだけ。
+
+    Outlook には接続しない。消すのはキャッシュのファイルの行だけ (Outlook のメールは変えない)。
+    """
+    with cache.CacheStore() as store:
+        status = store.status()
+        count = status["excluded_count"]
+        names = ", ".join(status["excluded_stores"]) or "なし"
+        if not count:
+            stdout.write(f"取り込まないアカウントのメールは、キャッシュにありません (アカウント: {names})\n")
+        elif not args.yes:
+            stdout.write(f"消すのは {count} 通です (アカウント: {names})。消すときは cache-purge-excluded --yes"
+                         " (キャッシュの行だけを消す。Outlook のメールは変えない)\n")
+        else:
+            removed = store.purge_excluded()
+            store.db.commit()
+            stdout.write(f"取り込まないアカウント ({names}) の {removed} 通を、キャッシュから除きました\n")
 
 
 def cmd_cache_search(args: argparse.Namespace, client_factory: Callable[[], Any], stdout: TextIO) -> None:
@@ -650,6 +686,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("cache-status", help="キャッシュの通数、範囲、最終の取り込み、場所を見る (Outlook に接続しない)")
 
+    p = sub.add_parser("cache-purge-excluded", help="取り込まないアカウント (設定) の、前に取り込んだ分をキャッシュから消す (--yes が無ければ数だけ)")
+    p.add_argument("--yes", action="store_true", help="本当に消す (無ければ、消す通数を見せるだけ)")
+
     p = sub.add_parser("reply-draft", help="返信の下書きを保存する (送信はしない)")
     p.add_argument("id", help="返信する元のメールの ID")
     p.add_argument("--body-file", required=True, help="返信の本文を書いた UTF-8 のファイル")
@@ -713,6 +752,7 @@ def _use(client: Any) -> Iterator[Any]:
 
 CACHE_COMMANDS: dict[str, Callable[[argparse.Namespace, Callable[[], Any], TextIO], int | None]] = {
     "cache-sync": cmd_cache_sync, "cache-search": cmd_cache_search, "cache-show": cmd_cache_show, "cache-status": cmd_cache_status,
+    "cache-purge-excluded": cmd_cache_purge_excluded,
 }
 
 

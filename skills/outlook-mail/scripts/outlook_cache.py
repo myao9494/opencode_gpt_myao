@@ -4,6 +4,8 @@ Outlook を毎回読み直すと遅いので、メールの見出しと本文を
   - 取り込み (sync): 新しい順にたどり、キャッシュに無いメールだけを読む。2 回目以降は、前回より新しい分だけ
   - 検索 (search) と表示 (get): キャッシュだけを読む。Outlook には接続しない
 添付ファイルの中身は取り込まない (件数とファイル名だけ。ファイル名は検索にも使う)。Outlook を書き換える操作は、ここには無い。
+設定 (excluded_accounts) で決めたアカウントは取り込まない。前に取り込んだ分は自動では消さず、検索・本文・検索アプリの窓口から
+隠す (excluded_folders の表)。消すのは cache-purge-excluded --yes か、全体の取り直し (--full) のときだけ (1.18.0)。
 標準ライブラリだけで動く。
 """
 from __future__ import annotations
@@ -44,11 +46,15 @@ CREATE TABLE IF NOT EXISTS folders (
     folder_id TEXT PRIMARY KEY, kind TEXT NOT NULL, path TEXT NOT NULL, newest TEXT, covered_from TEXT, synced_at TEXT
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS excluded_folders (folder_id TEXT PRIMARY KEY, account TEXT NOT NULL);
 """
+
+# 取り込まないアカウントのフォルダのメールを除く条件 (検索・本文・窓口・people で同じものを使う)
+VISIBLE = "folder_id NOT IN (SELECT folder_id FROM excluded_folders)"
 
 # 検索アプリ (Local-fulltext-search) が読む、決まった形の窓口 (1.17.0)。列の名前と意味は変えない (docs/outlook.md)。
 # 形を変えるときは SEARCH_VIEW_VERSION を上げる (開いたときに作り直す)。updated_at は PC の時刻 (時刻帯なし)。
-SEARCH_VIEW_VERSION = "1"
+SEARCH_VIEW_VERSION = "2"  # 2: 取り込まないアカウントの分を出さない (1.18.0。列は 1 と同じ)
 _SEARCH_VIEW = """
 CREATE VIEW search_documents AS SELECT
     entry_id AS doc_id, 'mail' AS kind, alias, subject AS title,
@@ -59,7 +65,7 @@ CREATE VIEW search_documents AS SELECT
         || CASE WHEN cc <> '' THEN char(10) || 'Cc: ' || cc ELSE '' END
         || CASE WHEN attachments > 0 THEN char(10) || '添付: ' || attachments || ' 件' ELSE '' END AS detail,
     body, '' AS link, 'text' AS content_kind, n_all AS search_text
-FROM mails
+FROM mails WHERE folder_id NOT IN (SELECT folder_id FROM excluded_folders)
 """
 
 _REPLY_PREFIX = re.compile(r"^\s*((re|fw|fwd|返信|転送)\s*[:：]\s*|\[[^\]]{1,20}\]\s*)+", re.IGNORECASE)
@@ -173,12 +179,16 @@ class CacheStore:
         row = self.db.execute("SELECT COUNT(*) AS n, MIN(time) AS oldest, MAX(time) AS newest FROM mails").fetchone()
         kinds = {r["kind"]: r["n"] for r in self.db.execute("SELECT kind, COUNT(*) AS n FROM mails GROUP BY kind")}
         folders = self.db.execute("SELECT COUNT(*) AS n FROM folders").fetchone()
-        partial = [r["path"] for r in self.db.execute("SELECT path FROM folders WHERE covered_from IS NULL OR covered_from = '' ORDER BY path")]
+        partial = [r["path"] for r in self.db.execute(
+            f"SELECT path FROM folders WHERE (covered_from IS NULL OR covered_from = '') AND {VISIBLE} ORDER BY path")]
+        hidden = self.db.execute(f"SELECT COUNT(*) AS n FROM mails WHERE NOT ({VISIBLE})").fetchone()["n"]
+        accounts = [r["account"] for r in self.db.execute("SELECT DISTINCT account FROM excluded_folders ORDER BY account")]
         return {
             "path": str(self.path), "count": row["n"], "oldest": row["oldest"] or "", "newest": row["newest"] or "",
             "inbox": kinds.get("inbox", 0), "sent": kinds.get("sent", 0), "days": self.days(),
             "last_sync": self.get_meta("last_sync") or "", "last_full": self.get_meta("last_full") or "",
             "folders": folders["n"], "partial_folders": len(partial), "partial_paths": partial,
+            "excluded_count": hidden, "excluded_stores": accounts,
             "size_bytes": sum(p.stat().st_size for p in (self.path, self.path.with_name(self.path.name + "-wal")) if p.exists()),
         }
 
@@ -219,6 +229,17 @@ class CacheStore:
                 norm("\n".join([record["subject"], record["sender"], record["sender_addr"], record["to"], record["cc"], *attachment_names, body])),
             ),
         )
+
+    def set_excluded_folders(self, folders: dict[str, str]) -> None:
+        """取り込まないアカウントのフォルダ ({フォルダの ID: アカウントの表示名}) を、取り込みのたびに置き換える。"""
+        self.db.execute("DELETE FROM excluded_folders")
+        self.db.executemany("INSERT OR REPLACE INTO excluded_folders (folder_id, account) VALUES (?, ?)", list(folders.items()))
+
+    def purge_excluded(self) -> int:
+        """取り込まないアカウントの分を、キャッシュから除く (明示したときと、全体の取り直しのときだけ呼ぶ)。"""
+        removed = self.db.execute(f"DELETE FROM mails WHERE NOT ({VISIBLE})").rowcount
+        self.db.execute("DELETE FROM folders WHERE folder_id IN (SELECT folder_id FROM excluded_folders)")
+        return removed
 
     def prune_folder(self, folder_id: str, since: str, seen: set[str]) -> int:
         """全体の取り直しで、Outlook に無くなったメール (移動・削除されたもの) を、キャッシュから除く。"""
@@ -266,8 +287,8 @@ class CacheStore:
 
     def find(self, ref: str) -> sqlite3.Row | None:
         ref = ref.strip()
-        row = self.db.execute("SELECT * FROM mails WHERE alias = ? ORDER BY time DESC", (ref,)).fetchone()
-        return row or self.db.execute("SELECT * FROM mails WHERE entry_id = ?", (ref,)).fetchone()
+        row = self.db.execute(f"SELECT * FROM mails WHERE alias = ? AND {VISIBLE} ORDER BY time DESC", (ref,)).fetchone()
+        return row or self.db.execute(f"SELECT * FROM mails WHERE entry_id = ? AND {VISIBLE}", (ref,)).fetchone()
 
     def alias_count(self, alias: str) -> int:
         return int(self.db.execute("SELECT COUNT(*) FROM mails WHERE alias = ?", (alias,)).fetchone()[0])
@@ -285,7 +306,7 @@ class CacheStore:
         thread: str | None = None,
         limit: int = 20,
     ) -> dict[str, Any]:
-        where: list[str] = []
+        where: list[str] = [VISIBLE]
         params: list[Any] = []
         for word in words or []:
             if norm(word).strip():
@@ -310,7 +331,7 @@ class CacheStore:
         if thread is not None:
             where.append("thread = ?")
             params.append(thread)
-        clause = (" WHERE " + " AND ".join(where)) if where else ""
+        clause = " WHERE " + " AND ".join(where)
         total = self.db.execute(f"SELECT COUNT(*) AS n FROM mails{clause}", params).fetchone()["n"]
         order = "time ASC" if thread is not None else "time DESC"  # やり取りは古い順 (経緯を追う)、ほかは新しい順
         rows = self.db.execute(f"SELECT * FROM mails{clause} ORDER BY {order} LIMIT ?", [*params, limit]).fetchall()
@@ -340,6 +361,7 @@ def sync(
     days: int | None = None,
     full: bool = False,
     max_seconds: float = DEFAULT_MAX_SECONDS,
+    excluded_accounts: list[str] | tuple[str, ...] = (),
     now: datetime | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
@@ -349,6 +371,8 @@ def sync(
     前回に期間の端まで取り込んだフォルダは、前回の最新のあたりで止める (差分)。full=True は、期間の全部を見直し、
     Outlook に無くなったメールを、キャッシュから除く。max_seconds を超えたら止め、次回に続きを取り込む。
     読めない 1 通 (保護されたメールなど) や、開けないフォルダは飛ばして、ほかを取り込む (数と最初のエラーを返す)。
+    excluded_accounts (設定の excluded_accounts) のアカウントは取り込まない。前に取り込んだ分は隠すだけで、
+    消すのは full=True のときだけ。
     """
     now = now or datetime.now()
     if days is not None:
@@ -364,7 +388,10 @@ def sync(
     timed_out = False
     all_seen: set[str] = set()
     scanned_paths: set[str] = set()
-    folders = client.mail_folders()
+    folders = client.mail_folders(list(excluded_accounts)) if excluded_accounts else client.mail_folders()
+    excluded_stores = list(getattr(client, "excluded_stores", []) or [])
+    store.set_excluded_folders({fid: label for label, ids in excluded_stores for fid in ids})
+    excluded_removed = 0
     own = client.own_addresses() if hasattr(client, "own_addresses") else set()
 
     def note_error(exc: Exception) -> None:
@@ -434,6 +461,7 @@ def sync(
         if timed_out:
             break
     if full and not timed_out and not failed_folders:
+        excluded_removed = store.purge_excluded()
         removed += store.prune_missing_folders({str(getattr(f, "EntryID", "") or "") for _, f, _ in folders})
         removed += store.prune_unseen(since, all_seen, scanned_paths)
         store.set_meta("last_full", _stamp(now))
@@ -443,4 +471,6 @@ def sync(
     return {
         "added": added, "removed": removed, "errors": errors, "first_error": first_error, "failed_folders": failed_folders,
         "timed_out": timed_out, "full": full, "folders": len(folders), "seconds": clock() - started, "days": store.days(),
+        "excluded_stores": [label for label, _ in excluded_stores], "excluded_removed": excluded_removed,
+        "excluded_unmatched": list(getattr(client, "excluded_unmatched", []) or []),
     }

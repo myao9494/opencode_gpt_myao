@@ -11,6 +11,8 @@
 
 メールの送信と削除は、実装しない。移動の呼び出しは、move_mails と undo_moves の 2 か所だけ。
 tests/test_outlook.py が、ソースにこれ以外の呼び出しが無いことを検査する。
+キャッシュに取り込まないアカウント (課用の共有アカウントなど) は、スキルのフォルダの config.local.json の
+excluded_accounts に、メールアドレスかストアの表示名で書く (見本は config.sample.json。1.18.0)。
 標準ライブラリと pywin32 だけで動く。pywin32 は、使うときに初めて読み込む。
 """
 from __future__ import annotations
@@ -178,6 +180,42 @@ def known_alias(ref: str) -> str | None:
 
 MAILCACHE_NAME = "outlook-mail-cache.sqlite3"
 _SQLITE_SIDE_FILES = ("", "-wal", "-shm", "-journal")  # SQLite の本体と、書きかけの記録
+
+
+CONFIG_NAME = "config.local.json"
+
+
+def config_path() -> Path:
+    """この PC の設定ファイル (スキルのフォルダの config.local.json。Git に入れない)。"""
+    override = os.environ.get("OPENCODE_OUTLOOK_CONFIG")
+    return Path(override) if override else Path(__file__).resolve().parents[1] / CONFIG_NAME
+
+
+def load_settings(path: Path | None = None) -> dict[str, Any]:
+    """設定を読む。ファイルが無ければ既定 (取り込まないアカウントは無し)。壊れていれば ValueError (理由つき)。
+
+    excluded_accounts: キャッシュに取り込まないアカウント。メールアドレス (SMTP) か、ストアの表示名 (大文字・小文字は区別しない)。
+    """
+    path = path or config_path()
+    settings: dict[str, Any] = {"excluded_accounts": []}
+    if not path.is_file():
+        return settings
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"設定ファイル {path} を読めません ({exc})。JSON の書き方を確かめてください (見本は config.sample.json)") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"設定ファイル {path} は、{{ ... }} の形で書いてください (見本は config.sample.json)")
+    accounts = data.get("excluded_accounts", [])
+    if not isinstance(accounts, list) or not all(isinstance(a, str) for a in accounts):
+        raise ValueError(f"設定ファイル {path} の excluded_accounts は、文字列の一覧で書いてください (例: [\"ka@example.co.jp\"])")
+    settings["excluded_accounts"] = [a.strip() for a in accounts if a.strip()]
+    return settings
+
+
+def account_key(text: str) -> str:
+    """アカウントの照合に使う形 (前後の空白を除き、大文字・小文字をそろえる)。"""
+    return unicodedata.normalize("NFKC", text).strip().casefold()
 
 
 def ai_db_dir() -> Path:
@@ -617,13 +655,18 @@ class OutlookClient:
 
     # --- キャッシュ用の読み取り (outlook_cache.sync が使う) -----------------
 
-    def mail_folders(self) -> list[tuple[str, Any, str]]:
+    def mail_folders(self, excluded_accounts: list[str] | tuple[str, ...] = ()) -> list[tuple[str, Any, str]]:
         """キャッシュに取り込むフォルダ (種類, フォルダ, 表示のパス)。
 
         メールボックスのメールのフォルダの全部 (受信トレイとその下、送信済みとその下、直下に作ったフォルダ) と、
         PST (個人用フォルダ) のメールのフォルダ。削除済み・迷惑メール・下書き・送信トレイ・同期の問題と、
         予定表・連絡先などのメール以外のフォルダは除く。時間切れに備えて、受信トレイ → 送信済み → ほか の順に並べる。
+        excluded_accounts (メールアドレスかストアの表示名) に当たるストアは取り込まない。そのフォルダの ID は
+        self.excluded_stores に [(表示名, {フォルダの ID})] で残す (前に取り込んだ分を、検索から隠すのに使う)。
+        どのストアにも当たらなかった設定の名前は self.excluded_unmatched に残す (書き間違いに気付けるように)。
         """
+        wanted = {account_key(a) for a in excluded_accounts if account_key(a)}
+        self.excluded_stores: list[tuple[str, set[str]]] = []
         found: list[tuple[str, Any, str]] = []
         seen: set[str] = set()
 
@@ -646,22 +689,89 @@ class OutlookClient:
         excluded = self._default_ids(self.ns.GetDefaultFolder, CACHE_EXCLUDED_DEFAULTS)
         inbox = self.ns.GetDefaultFolder(FOLDERS["inbox"])
         sent = self.ns.GetDefaultFolder(FOLDERS["sent"])
-        visit("inbox", inbox, excluded, "", 0)
-        visit("sent", sent, excluded, "", 0)
         root = getattr(inbox, "Parent", None)
-        if root is not None and getattr(root, "Folders", None) is not None:
-            for child in list(root.Folders):
-                visit("other", child, excluded, "", 1)
+        default_store = getattr(self.ns, "DefaultStore", None)
+        default_keys = self._store_keys(default_store, root) | ({account_key(a) for a in self.own_addresses()} if wanted else set())
+        if wanted & default_keys:
+            self._note_excluded(default_store, root)
+        else:
+            visit("inbox", inbox, excluded, "", 0)
+            visit("sent", sent, excluded, "", 0)
+            if root is not None and getattr(root, "Folders", None) is not None:
+                for child in list(root.Folders):
+                    visit("other", child, excluded, "", 1)
         for store in self._pst_stores():
             try:
                 pst_root = store.GetRootFolder()
+                if wanted & self._store_keys(store, pst_root):
+                    self._note_excluded(store, pst_root)
+                    continue
                 pst_excluded = self._default_ids(store.GetDefaultFolder, CACHE_EXCLUDED_DEFAULTS)
                 prefix = f"{getattr(store, 'DisplayName', '') or getattr(pst_root, 'Name', 'PST')}/"
                 for child in list(pst_root.Folders):
                     visit("other", child, pst_excluded, prefix, 1)
             except Exception:  # noqa: BLE001 - 開けない PST (別の PC の場所など) は飛ばす
                 continue
+        if wanted:
+            known = set(default_keys)
+            try:
+                stores = list(self.ns.Stores)
+            except Exception:  # noqa: BLE001
+                stores = []
+            for store in stores:  # 取り込みの対象の外のストア (2 つ目の Exchange のアカウントなど) も、照合には使う
+                try:
+                    known |= self._store_keys(store, store.GetRootFolder())
+                except Exception:  # noqa: BLE001
+                    continue
+            self.excluded_unmatched = [a for a in excluded_accounts if account_key(a) and account_key(a) not in known]
+        else:
+            self.excluded_unmatched = []
         return found
+
+    def _store_keys(self, store: Any, root: Any = None) -> set[str]:
+        """ストアを指す名前 (照合の形): ストアの表示名、一番上のフォルダの名前、そこに届くアカウントのアドレスと名前。"""
+        keys: set[str] = set()
+        for owner, attr in ((store, "DisplayName"), (root, "Name")):
+            try:
+                keys.add(account_key(str(getattr(owner, attr, "") or "")))
+            except Exception:  # noqa: BLE001
+                pass
+        store_id = str(getattr(store, "StoreID", "") or "") if store is not None else ""
+        try:
+            accounts = list(getattr(self.ns, "Accounts", None) or [])
+        except Exception:  # noqa: BLE001 - アカウントの一覧を読めない環境もある
+            accounts = []
+        for account in accounts:
+            try:
+                delivery = getattr(account, "DeliveryStore", None)
+                if store_id and str(getattr(delivery, "StoreID", "") or "") == store_id:
+                    for attr in ("SmtpAddress", "DisplayName", "UserName"):
+                        keys.add(account_key(str(getattr(account, attr, "") or "")))
+            except Exception:  # noqa: BLE001
+                continue
+        keys.discard("")
+        return keys
+
+    def _note_excluded(self, store: Any, root: Any) -> None:
+        """取り込まないストアの、フォルダの ID の全部を覚える (読むのはフォルダの一覧だけ。メールは読まない)。"""
+        ids: set[str] = set()
+
+        def walk(folder: Any, level: int) -> None:
+            folder_id = str(getattr(folder, "EntryID", "") or "")
+            if not folder_id or folder_id in ids or level > 12:
+                return
+            ids.add(folder_id)
+            try:
+                children = list(folder.Folders)
+            except Exception:  # noqa: BLE001
+                return
+            for child in children:
+                walk(child, level + 1)
+
+        if root is not None:
+            walk(root, 0)
+        label = str(getattr(store, "DisplayName", "") or "") or str(getattr(root, "Name", "") or "")
+        self.excluded_stores.append((label, ids))
 
     def _pst_stores(self) -> list[Any]:
         """プロファイルに追加された PST (個人用フォルダ)。共有メールボックスやオンライン アーカイブは含めない。"""

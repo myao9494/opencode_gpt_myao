@@ -4,6 +4,23 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.18.0 (2026-12-19)
+
+**`outlook-mail`: 決めたアカウント(課用の共有アカウントなど)を、メールのキャッシュ(AI_DB)に取り込まない設定 `excluded_accounts` を足した。**
+
+### 変えたもの
+
+- **`outlook-mail`:** 設定ファイル `skills\outlook-mail\config.local.json`(見本 `config.sample.json`)の `excluded_accounts` に、メールアドレスか Outlook の表示名を書くと、そのアカウントのストアを取り込まない。設定の前に取り込んだ分は自動では消さず、`cache-search`・`cache-show`・窓口 `search_documents`(版 2)・`people` から隠し、`cache-status` に通数を出す。消すのは新しい `cache-purge-excluded --yes` か `cache-sync --full`。設定ファイルが壊れていれば、取り込まずに理由を出す。
+- 取り込みの対象は前と同じ(既定のメールボックスと PST)。2 つ目の Exchange のアカウントや共有メールボックスは、前から取り込まない。
+- **`people`:** 取り込まないアカウントの分を数えない。
+
+### 会社で手で行うこと
+
+1. Outlook の「ファイル」→「アカウント設定」で、課用のアカウントのメールアドレスを確かめる(左のフォルダの一覧に出る名前でもよい)。
+2. `skills\outlook-mail\config.sample.json` を `config.local.json` にコピーし、`"excluded_accounts": ["課用のアドレス"]` と書く。
+3. `skills\outlook-mail\run.bat cache-sync` を実行する。「取り込まないアカウント: …」と出れば、前は取り込んでいた(PST に届くか、既定のアカウントだった)ので、これで止まる。何も出なければ、前から取り込んでいない形のアカウント(設定は残してよい)。「どのアカウントにも当たりません」と出たら、書き方が違う。
+4. `run.bat cache-status` で「取り込まないアカウントのメール: N 通」と出たら、前に取り込んだ分がある(検索には出ない)。消すなら `run.bat cache-purge-excluded --yes`。
+
 ## 1.17.0 (2026-12-18)
 
 **Outlook・OneNote のキャッシュを、ローカルの検索アプリ(Local-fulltext-search)から探せるようにした(各 DB に窓口のビュー `search_documents` を足した)。Outlook のキャッシュは基本消さず、容量を `cache-status` に出す。**
