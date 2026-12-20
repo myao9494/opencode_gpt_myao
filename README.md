@@ -57,7 +57,7 @@
 |---|---|---|
 | `researcher` | 資料を探し、大量のファイルや文書を読んで、問いに根拠つきで答える(探す → 読む → 答えるを 1 回で)。節約効果が最も大きい。Word・Excel・PowerPoint・PDF・メールは変換して、図(Excalidraw・draw.io)は文章にして読む | `read`、`grep`、`glob`、スキル `doc-convert`、`diagram-reader`、`file-finder` |
 | `outlook` | Outlook のメール・予定・フォルダ。読み取り(受信と送信のキャッシュから)、返信の下書き、予定の作成、メールの整理(そのまま移動。`mail-undo` で戻せる) | スキル `outlook-mail` |
-| `browser` | ブラウザで社内の Web ページを読む | スキル `browser-session`(`run.bat` / `run.sh` の実行だけ。送信・削除等は見張りが止め、依頼に明示された操作だけ `--allow-submit`) |
+| `browser` | ブラウザで Web ページ(社内・外部、Google 検索)を読む | スキル `browser-session`(`run.bat` / `run.sh` の実行だけ。送信・削除等は見張りが止め、依頼に明示された操作だけ `--allow-submit`) |
 | `polish` | **AI が書いた日本語の文書を、意味を変えずに推敲する**(同梱の yomiyasu)。下書きのパスを受け取り、最終稿を `.handoff/polish_<名前>.md` に書き、変えたところと確かめたい点だけを返す。スクリプトの出力や資料を、子セッションの中で読む | スキル `yomiyasu` |
 
 どのサブエージェントも、書いてよいのは `.handoff/` の中だけで、返し方の約束(原本は `skills/create-subagent/handoff-block.md`)を本文に持っています。

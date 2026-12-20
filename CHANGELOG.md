@@ -4,6 +4,20 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.19.2 (2026-12-21)
+
+**詳しいレビュー(利用者「より詳細にみっちりとレビューしてください」)の、おすすめの順の 4 件を直した。ハーネスは小さな直しで、主な直しは Vault 側(Vault のコミット)。**
+
+### 変えたもの
+
+- **ブラウザの案内:** プロジェクトの雛形(`templates/obsidian/AGENTS.md`・`templates/project/document/AGENTS.md`)・README・`docs/operations.md` に残っていた「社内 Web 閲覧」を、「Web 閲覧(社内・外部、Google 検索)」にした。テストが雛形と手順書も見る。
+- **`llm-wiki`:** 記憶の分け方の表の「頼まれて保存するノート」に、Vault の中では `note-create`・`knowledge-capture` を足した。
+- **Vault 側(参考):** 日時は `now_jst.py`(Windows でも動く)、スキルの説明文を短く(1,813 → 551 文字)、「教わった知識は LLM wiki、ノートは頼まれたときだけ」。`docs/obsidian.md` の 12。
+
+### 会社で手で行うこと
+
+- Vault を更新したら、Vault のフォルダで `python .agents/scripts/now_jst.py` を実行し、今の日本時間が `YYYY-MM-DD HH:mm:ss` で出ることを確かめる。
+
 ## 1.19.1 (2026-12-20)
 
 **Vault の中では、Vault 側のスキル(`.agents/skills/`)を使う。OpenCode が Vault のスキルも読み、同じ用途のスキルが 2 つずつ並ぶため(利用者「両方進めて」。案A: 何も消さない)。**

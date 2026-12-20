@@ -158,6 +158,7 @@ Vault の `mail_note.py` は、ハーネスのスキルを `run.bat`(Mac は `ru
 
 - **Mac の OpenCode v2.2.6 では、作業フォルダから上へ、`.claude`・`.agents`・`.opencode` のフォルダを探してスキルを読むコードになっている**(本体の文字列で確かめた。2026-12-10)。Vault を作業フォルダにして起動すれば、`.agents/skills/` のスキルが一覧に出る見込み。ただし、スキルの一覧の API は、Mac では空を返し、一覧に出ることそのものは確かめられていない。
 - **Windows の自宅の PC の OpenCode v2.2.6 で、読むことを確かめた(2026-12-20)。** Vault を作業フォルダにして `opencode run` で「使えるスキルの名前を全部」と聞くと、Vault の `excalidraw-diagram`・`knowledge-capture`・`mail-to-note`・`note-create`・`note-feedback`・`obsidian-plugin-dev`・`tag-organizer` が、ハーネスのスキルと並んで出た(スキルの一覧の API `/api/skill` は、Windows でも空を返した)。そのため、Vault の中では、同じ用途のスキルが 2 つずつ並ぶ(`note-create` と `vault-notes`・`/save-note`、`note-feedback` と `feedback-rules`・`/fix-note`、`tag-organizer` と `vault-notes` のタグの決まり、`excalidraw-diagram` と `diagram-reader`)。1.19.1 で、何も消さずに「Vault の中では Vault 側のスキルを使う」と決めた(利用者「両方進めて」。案A)。`vault-notes`・`feedback-rules`・`diagram-reader`・`/save-note`・`/fix-note` に、Vault 側のスキルへの案内を書いた。
+- **Vault 側も、会社の Windows の OpenCode で使える形にした(2026-12-21。Vault のコミット)。** `note-create` の日時の取り方(`TZ=… date`。PowerShell で動かない)を `python .agents/scripts/now_jst.py` にし、7 つのスキルの説明文を 1,813 文字から 551 文字に縮めた(OpenCode は毎回すべて読むので、Vault の中ではハーネスの 3,031 文字に足される)。Vault の `AGENTS.md` に「OpenCode では、教わった知識は LLM wiki。ノートに残すのは頼まれたときだけ」を足した。Vault のテスト `test_skills_for_opencode.py` が、また入らないことを確かめる。
 - **会社の PC の版で、同じかは未確認。** 確かめ方: Vault のフォルダで OpenCode を起動し、「使えるスキルの名前を全部挙げて」と聞いて、`mail-to-note`・`note-create` が出るか。
 - **読めなかったときの置き方(案):**
   1. (おすすめ)ジャンクションで、ハーネスのスキルの場所から Vault のスキルを指す。管理者の権限は要らない。Vault のスキルを直せば、そのまま効く。

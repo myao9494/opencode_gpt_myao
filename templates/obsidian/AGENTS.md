@@ -36,7 +36,7 @@ LLM wiki(質問の前に目次を見る・答えた後に入れるかを聞く)�
 | ガント(タスク・ノート連携)・差分・自作アプリURL | `app-ecosystem` |
 | Redmine チケット・Wiki・作業時間 | `redmine` |
 | 登場人物の参照・登録 | `people` |
-| 社内 Web 閲覧 / Web 操作の自動化 | `browser` / `browser-session` |
+| Web 閲覧(社内・外部、Google 検索) / Web 操作の自動化 | `browser` / `browser-session` |
 
 ## Vault の構成
 

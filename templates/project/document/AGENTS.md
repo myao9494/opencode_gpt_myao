@@ -25,7 +25,7 @@
 | Redmine チケット・Wiki・作業時間 | `redmine` |
 | Outlook のメール・予定を見る・探す・下書き・整理(「メールを見て」はこれ。`file-finder` で探さない) | `outlook` |
 | 登場人物の参照・登録 | `people` |
-| 社内 Web 閲覧 / Web 操作の自動化 | `browser` / `browser-session` |
+| Web 閲覧(社内・外部、Google 検索) / Web 操作の自動化 | `browser` / `browser-session` |
 
 ## 読者と書き方
 
