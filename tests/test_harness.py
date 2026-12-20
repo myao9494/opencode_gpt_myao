@@ -976,6 +976,66 @@ class DocumentTests(unittest.TestCase):
         self.assertRegex(read(ROOT / "CHANGELOG.md"), r"(?m)^## \d+\.\d+\.\d+")
 
 
+class InstructionConsistencyTests(unittest.TestCase):
+    """1.19.0: 全体のレビュー (利用者「全体を俯瞰してレビューしてください。特に指示に矛盾がないかを見て」→「全部直して」) で見つかった
+    指示の食い違いが、また入らないことを確かめる。"""
+
+    def model_files(self) -> list[Path]:
+        paths = [ROOT / "AGENTS.md", *agent_files(), *command_files(), *[d / "SKILL.md" for d in skill_dirs()]]
+        return paths + sorted((ROOT / "templates").rglob("*.md"))
+
+    def description(self, path: Path) -> str:
+        front, _ = split_frontmatter(read(path))
+        return top_level_keys(front).get("description", "")
+
+    def test_インターネット検索は使えないと書かない(self) -> None:
+        # 1.16.0 で Web は browser-session で開く (Google 検索も可) にしたのに、毎回読まれるプロフィールの雛形と python-coding に古い文が残っていた
+        for path in self.model_files():
+            self.assertNotRegex(read(path), r"インターネット検索(は使え|なし)", f"{path.relative_to(ROOT)}: 共通 AGENTS.md の Web の決まりと食い違います")
+
+    def test_作業フォルダの外は_会社の設定を変えずlocal_copyで読む(self) -> None:
+        # 2026-12-17 の決定: 会社では作業フォルダの外を読めない。設定は変えず、local-copy で写して読む
+        self.assertIn("設定は変えない", read(ROOT / "skills" / "local-copy" / "SKILL.md"))
+        search = read(ROOT / "docs" / "search.md")
+        self.assertNotIn('"action": "external_directory"', search, "docs/search.md が、会社の設定に external_directory の許可を足す案を勧めています")
+        self.assertRegex(search, r"会社.{0,40}読めない.{0,80}`local-copy`")
+
+    def test_セキュリティ部門への確認は今の権限の形と同じ(self) -> None:
+        text = read(ROOT / "docs" / "company-checklist.md")
+        self.assertNotIn("外への通信を止めていない", text)
+        self.assertRegex(text, r"`webfetch`・`websearch` は拒否")
+
+    def test_聞く聞かないは共通AGENTS_mdの1か所にまとめ_スキルはそこを指す(self) -> None:
+        text = read(ROOT / "AGENTS.md")
+        self.assertIn("## 聞く・聞かない", text)
+        for key in ("wiki に入れます:", "未登録の人", "Redmine", "メール送信"):
+            self.assertIn(key, text.split("## 聞く・聞かない")[1].split("\n## ")[0], f"「聞く・聞かない」の節に {key!r} がありません")
+        for path in (ROOT / "skills" / "people" / "SKILL.md", ROOT / "skills" / "llm-wiki" / "SKILL.md", ROOT / "skills" / "feedback-rules" / "SKILL.md",
+                     ROOT / "skills" / "redmine" / "SKILL.md", ROOT / "agents" / "outlook.md"):
+            self.assertIn("「聞く・聞かない」", read(path), f"{path.relative_to(ROOT)} が、共通 AGENTS.md の「聞く・聞かない」を指していません")
+
+    def test_ノートの書き方はプロジェクト_Vault_のAGENTS_mdが優先(self) -> None:
+        self.assertRegex(read(ROOT / "AGENTS.md"), r"ノートの書き方.{0,40}プロジェクト側に従う")
+        self.assertIn("Vault の `AGENTS.md` を優先", read(ROOT / "skills" / "vault-notes" / "SKILL.md"))
+
+    def test_会話はです_ます_ノートの本文はプロジェクトの決まり(self) -> None:
+        self.assertRegex(read(ROOT / "AGENTS.md"), r"本文.{0,40}Vault はである調")
+
+    def test_ブラウザの説明は社内と外部のWebとGoogle検索(self) -> None:
+        # 共通 AGENTS.md は Web 全般 (Google 検索も) を browser-session にしているので、説明文が「社内」だけだと選ばれない
+        for path in (ROOT / "skills" / "browser-session" / "SKILL.md", ROOT / "agents" / "browser.md"):
+            desc = self.description(path)
+            self.assertIn("外部", desc, f"{path.relative_to(ROOT)}")
+            self.assertIn("Google検索", desc, f"{path.relative_to(ROOT)}")
+
+    def test_Vaultの中の移動はObsidian_CLIなら可(self) -> None:
+        # Vault の AGENTS.md「名前の変更・移動は Obsidian の中で行う。シェルで動かさない」と、obsidian-cli の move を両立させる
+        self.assertIn("Obsidian CLI は Obsidian の中で動かすので可", read(ROOT / "skills" / "obsidian-cli" / "SKILL.md"))
+
+    def test_履歴の節は当時のことと分かる(self) -> None:
+        self.assertNotIn("**拒否(`deny`)は 1 つも無い。**", read(ROOT / "README.md"), "README 6.38 の当時の形が、今の形に見えます")
+
+
 class AiWorkTemplateTests(unittest.TestCase):
     """templates/ai_work/ (ランチャーの AI_work 用のひな形)。人がコピーするので、名前が古くなると、置いた先で迷う。"""
 
