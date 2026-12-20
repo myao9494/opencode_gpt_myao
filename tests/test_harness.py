@@ -1045,6 +1045,21 @@ class InstructionConsistencyTests(unittest.TestCase):
         self.assertIn("`note-create`", read(ROOT / "commands" / "save-note.md"))
         self.assertIn("`note-feedback`", read(ROOT / "commands" / "fix-note.md"))
 
+    def test_ブラウザの案内は社内だけに限らない_雛形と手順書も(self) -> None:
+        # 1.19.2: 説明文だけ直して、プロジェクトの雛形(モデルが読む)・README・docs に「社内 Web 閲覧」が残っていた
+        paths = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")), *sorted((ROOT / "templates").rglob("AGENTS.md"))]
+        for path in paths:
+            text = read(path)
+            for phrase in ("社内 Web 閲覧", "社内の Web ページを読む"):
+                self.assertNotIn(phrase, text, f"{path.relative_to(ROOT)}: Web は社内・外部とも browser-session")
+
+    def test_ノートの置き場所の表はVaultの中のスキルも指す(self) -> None:
+        # 1.19.2: Vault の中では、頼まれて残すノートは Vault の note-create・knowledge-capture (1.19.1 の案A)
+        text = read(ROOT / "skills" / "llm-wiki" / "SKILL.md")
+        row = next(line for line in text.splitlines() if line.startswith("| 頼まれて保存するノート"))
+        self.assertIn("note-create", row)
+        self.assertIn("knowledge-capture", row)
+
     def test_履歴の節は当時のことと分かる(self) -> None:
         self.assertNotIn("**拒否(`deny`)は 1 つも無い。**", read(ROOT / "README.md"), "README 6.38 の当時の形が、今の形に見えます")
 
