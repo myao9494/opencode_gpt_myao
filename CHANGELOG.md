@@ -4,6 +4,20 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.19.5 (2026-12-21)
+
+**会社の Vault の `AGENTS.md` を、雛形から写さないことにした(利用者「会社の Vault は、自宅の Vault を myao-patch-bridge で運んだもの」)。**
+
+### 変えたもの
+
+- **手順書(クイックスタート、`docs/obsidian.md` の 6、`docs/operations.md`、`docs/company-checklist.md` の 12・14、README、雛形の先頭のコメント):** 会社の Vault の `AGENTS.md` は、自宅の Vault からパッチで届く。`templates/obsidian/AGENTS.md` から写すと、Vault の決まり(見出し・タグ・置き場所)が消える(手で書き換えても、次のパッチで上書きされる)。雛形は、新しい Vault を作るときだけ使う。
+- **前の版の手順を読み替える:** 1.7.1・1.8.0・1.9.0・1.13.0・1.14.0 の「本番の Vault の `AGENTS.md` を `templates/obsidian/AGENTS.md` から写し直す」「テンプレートに合わせて 1 行足す」は、もう行わない。Vault の `AGENTS.md` には、OpenCode で使うときの決まり(Outlook のメールは先に子 `outlook`、教わったことは LLM wiki、日時は `now_jst.py`)が入っている。メールは Outlook のこと、などの共通の決まりは、共通 `AGENTS.md` にある。
+- `docs/obsidian.md` の 4 の `new-note` の説明を、1.19.3 の形(同名は末尾に「 1」、`modified` つき)に直した。
+
+### 会社で手で行うこと
+
+- なし。会社の Vault の `AGENTS.md` を前に雛形から写していても、Vault のパッチを当てれば、自宅の Vault の `AGENTS.md` に戻る(myao-patch-bridge は、変わったファイルを上書きで置く)。
+
 ## 1.19.4 (2026-12-21)
 
 **会社で使う前の最終チェックで見つかった、議事録の食い違いを直した(利用者「会社で使用するので、今一度最終チェックを。できるだけ会社での修正は避けたい」)。**

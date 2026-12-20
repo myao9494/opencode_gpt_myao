@@ -42,7 +42,7 @@
 | `commands/` | スラッシュコマンド(下の表) | 読む |
 | `skills/<名前>/` | 手順つきスキル(下の表)。入口は `run.bat`(Windows)と `run.sh`(Mac・Linux) | 読む |
 | `templates/project/coding/AGENTS.md`、`templates/project/csharp/AGENTS.md`、`templates/project/document/AGENTS.md` | プロジェクト用のひな形(coding: Python のプログラム・設計計算・CAE、csharp: C# (.NET) のプログラム、document: 手順書・報告書などの一般資料。Git 前提)。`/init-project` が各プロジェクトのルートへ置く(手でコピーしてもよい) | 読まない(置いた先で読まれる) |
-| `templates/obsidian/AGENTS.md` | Obsidian 用のひな形。Vault のルートへコピーして書き換える | 読まない(コピー先で読まれる) |
+| `templates/obsidian/AGENTS.md` | Obsidian 用のひな形。新しい Vault のルートへコピーして書き換える(会社の Vault は、自宅の Vault からパッチで届く `AGENTS.md` を使う。写さない) | 読まない(コピー先で読まれる) |
 | `templates/ai_work/` | ランチャー(Local-fulltext-search)の作業フォルダ AI_work のひな形。`AGENTS.md`、自動化一覧、ランチャーのコマンドの例、自動化を作るスキル `automation-builder`、見本の `env-check`。人が AI_work へコピーする。手順はその中の `README.md` | 読まない(コピー先で読まれる) |
 | `templates/memory/profile.md` | 利用者のプロフィール(環境・立場・好み)のひな形。会社の PC の `memory\profile.md` へコピーして書く。`memory/` は Git に入れない | 読まない(コピー先が `instructions` で毎回読まれる) |
 | `requirements.in` / `requirements.lock` | スクリプトが使う Python パッケージ(pywin32、pypdf。ハッシュ付き)。ハーネスの `.venv` に入れる | 読まない |

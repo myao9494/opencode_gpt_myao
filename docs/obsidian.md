@@ -48,7 +48,7 @@
 | コマンド | 内容 |
 |---|---|
 | `today [--create]` | 今日の日付と時刻、今日のフォルダー(`01_data/年/月/日`、月日は 2 桁)を調べる。LLM が現在時刻を知らないことがあるため、日付と `created` はここから取る |
-| `new-note --title … --body-file … [--tags …] [--dir …] [--dry-run]` | frontmatter(`created`、`ai_generated`、`ai_reviewed`、タグ)を付けて、新しいノートを作る。**同名があれば `_2`、`_3`(上書きしない)**。本文は `.handoff/` に書いたファイルから |
+| `new-note --title … --body-file … [--tags …] [--dir …] [--dry-run]` | frontmatter(`created`、`ai_generated`、`ai_reviewed`、タグ)を付けて、新しいノートを作る。**同名があれば末尾に「 1」「 2」(上書きしない。【ID】はその後ろ。1.19.3)**。`modified` も `created` と同じ値で付く。本文は `.handoff/` に書いたファイルから |
 | `backup <ノート>` | 修正の前に、コピーを `.handoff/backup/` に残す |
 | `mark-edit <ノート>` / `unreviewed` | AI が直した印 / レビューが残っている AI のノートの一覧 |
 | `related 語… [--limit N]` | 関連する既存のノートを探す(読み取りだけ)。名前に含む 3 点、タグ 2 点、本文 1 点(語ごと)で点数順 |
@@ -77,7 +77,7 @@
 3. 設定 → Files and links の「Automatically update internal links」を有効にする。
 4. ターミナル(と OpenCode)を起動し直し、`obsidian version` と `obsidian vault="<Vault の名前>" files total` で確かめる。
 5. 以前の版で使っていた Local REST API のプラグインと、環境変数 `OBSIDIAN_API_KEY`、`skills\obsidian-run\` の中の自分のファイル(`config.local.json`、CA 証明書)は、要らなくなった。ほかで使っていなければ、人が片付ける。
-6. 会社の Vault の `AGENTS.md` を、`templates/obsidian/AGENTS.md` から更新する(整理・名前の変更・移動の節を変えた)。
+6. Vault の `AGENTS.md` は、手で書き換えない。会社の Vault は、自宅の Vault を myao-patch-bridge で運んだもの。Vault の `AGENTS.md` もパッチで届く(1.19.5)。`templates/obsidian/AGENTS.md` から写すと、Vault の決まり(見出し・タグ・置き場所)が消える。雛形は、新しい Vault を作るときだけ使う。
 
 ## 7. 安全の設計
 

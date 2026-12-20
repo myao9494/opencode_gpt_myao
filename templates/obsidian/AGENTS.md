@@ -1,5 +1,6 @@
 <!--
-  Obsidian 用テンプレート。Vault のルート(.obsidian がある場所)に AGENTS.md としてコピーして使う。
+  Obsidian 用テンプレート。新しい Vault のルート(.obsidian がある場所)に AGENTS.md としてコピーして使う。
+  会社の Vault (自宅の Vault を myao-patch-bridge で運んだもの) には写さない。Vault の AGENTS.md はパッチで届く。
   共通ルール(~/.config/opencode/AGENTS.md)も同時に読まれるため、ここには Vault 固有の決まりだけを書く。
 -->
 

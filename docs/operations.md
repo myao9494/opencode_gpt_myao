@@ -159,7 +159,7 @@ PyPI へ直接つなぐ間は、悪意のあるパッケージや、似た名前
 
 - **0.20.0 で、共通 `AGENTS.md` を「すべての作業に共通すること」だけにした(2,471 文字。上限 2,500)。** 利用者の依頼と、公開の指針(毎回読み込まれるので小さく保ち、細部はプロジェクトのファイルやスキルに分ける。[aihero.dev のガイド](https://aihero.dev/a-complete-guide-to-agents-md)、[Thoughtworks の Agent instruction bloat](https://www.thoughtworks.com/radar/techniques/agent-instruction-bloat))に合わせた。スキルとエージェントの対応表は、一般資料と Obsidian のテンプレートへ移し、共通には、スキルの探し方(プロジェクトに無ければ `~/.config/opencode/` を見る)と、「人・案件・手続きは答える前に `finder` で探す」の 1 行だけを残した。Python と Node.js の決まりは、coding のテンプレートとスキル `python-env` へ移した。
 - (0.20.0 より前)共通 `AGENTS.md` は、約 2,300 文字(約 6 KB)。最初の版から約 3 割減らしたあと、サブエージェントの任せ先と安全のルールを足した。整合性テストが、2,500 文字を超えないことを検査する。日本語のトークン数は、文字数の 1〜2 倍が目安(モデルによる)。詳細な手順は、必要なときだけ読み込まれるスキル(`python-env`)に移した。まだ減らす余地はあるが、安全のルールは常に効かせたいので、これ以上は削らない。
-- プロジェクトや Vault の `AGENTS.md`(テンプレートからコピーしたもの)も、同じ扱いで読み込まれる。使わない節は消す。
+- プロジェクトや Vault の `AGENTS.md`(テンプレートからコピーしたもの、パッチで届いたもの)も、同じ扱いで読み込まれる。使わない節は消す。
 - スキルは、名前と説明だけが常に見える。本文は、使うときだけ読み込まれる。
 
 ## 2.5 AGENTS.md の分け方
@@ -168,7 +168,7 @@ PyPI へ直接つなぐ間は、悪意のあるパッケージや、似た名前
 |---|---|---|
 | `~/.config/opencode/AGENTS.md`(このリポジトリの `AGENTS.md`) | 全フォルダに効く共通ルール | どこでも成り立つ最小限のルール(スキルの探し方を含む。使い分けの表は書かない) |
 | 各プロジェクトのルートの `AGENTS.md` | プロジェクト用(Python・C# のプログラム・設計計算・CAE か、一般資料。Git 前提) | `/init-project` が、中身とインタビューで `templates/project/coding/`・`csharp/`・`document/` の `AGENTS.md` から置く(手でコピーしてもよい)。【 】を書き換える。[project-init.md](project-init.md) |
-| Vault のルートの `AGENTS.md` | Obsidian 用 | `templates/obsidian/AGENTS.md` をコピーして書き換える |
+| Vault のルートの `AGENTS.md` | Obsidian 用 | 会社の Vault は、自宅の Vault からパッチで届くものをそのまま使う(写さない)。新しい Vault だけ、`templates/obsidian/AGENTS.md` をコピーして書き換える |
 
 - 共通とフォルダ別は、設定のようにマージされるのではなく、文章として連結されて LLM に渡される。矛盾する指示を書かない。フォルダ別には、共通ルールへの「書き足し」だけを書く。
 - 同じ種類の中では、作業フォルダから上にたどって最初に見つかった 1 つだけが使われる。サブフォルダに置くと、親フォルダの `AGENTS.md` は読まれなくなる。

@@ -175,7 +175,7 @@ MCP はやめた(0.30.0)。`browser` は、スキル `browser-session` の `run.
 |---|---|---|
 | [ ] Vault の中で `skills\vault-notes\run.bat today` | 日付(曜日)と時刻がPCの時計と合う。今日のフォルダーが `01_data/年/月/日`(2 桁) | `daily_dir` の設定。Vault が見つからないときは、実行する場所 |
 | [ ] `/save-note` で、検討した内容を保存する | 今日のフォルダーに、`created`・`modified`(同じ値)とタグつきのノートができる。同名は末尾に「 1」。Obsidian で開ける | frontmatter の形を Vault に合わせる(`vault_cli.py` の `build_note`) |
-| [ ] 保存したノートの frontmatter、タグ、リンクの形 | Vault の決まり(階層なしのタグ、`[[ノート名]]`)と合う | `templates/obsidian/AGENTS.md` |
+| [ ] 保存したノートの frontmatter、タグ、リンクの形 | Vault の決まり(階層なしのタグ、`[[ノート名]]`)と合う | Vault の `AGENTS.md`(パッチで届くもの) |
 | [ ] 会社の Vault で `obsidian tags counts sort=count` と `skills\vault-notes\run.bat related 〇〇 △△` | 既存のタグ(件数つき)と、関連するノート(`[[ノート名]]`、タグ、一致した 1 行)が出る。図・テンプレートは出ない。時間が長くかかる(数十秒以上)なら、Vault の大きさと、ウイルス対策の影響を見る | `skills/vault-notes/scripts/vault_cli.py` の `NON_NOTE_DIRS`(会社の Vault のフォルダー構成が違うとき) |
 | [ ] `/save-note` で、既存のノートと同じ話題のノートを保存する | 保存の前に `related` と `obsidian tags counts` が使われ、本文に既存のノートへの `[[リンク]]`(または末尾の `## 関連`)が入り、タグは既存のものになる。報告に、リンクしたノートと付けたタグ(新しいタグは理由)がある | `skills/vault-notes/SKILL.md` の手順 3・4。`--dry-run` の「注意」(リンクなし・新しいタグ)を読んでいるか |
 | [ ] `/fix-note` で、既存のノートを直す | バックアップ(`.handoff\backup\`)→ 承認を待たずに最小の変更 → `mark-edit` の印。報告に変更前と変更後。frontmatter、リンク、Dataview のブロックが変わらない | `skills/vault-notes/SKILL.md` |
@@ -212,7 +212,7 @@ MCP はやめた(0.30.0)。`browser` は、スキル `browser-session` の `run.
 | 確認 | 期待する結果 | だめなとき |
 |---|---|---|
 | [ ] 手順書の機能テスト C1〜C16 のうち、C3、C5、C8、C9、C11 | 動く | 手順書の 5-D |
-| [ ] Vault の `AGENTS.md`(`templates/obsidian/` から作る)が効く | `.obsidian/` を触らない、リンクの形など | テンプレートの構成表を、Vault に合わせる |
+| [ ] Vault の `AGENTS.md`(自宅の Vault からパッチで届く。雛形から写さない)が効く | `.obsidian/` を触らない、リンクの形など | Vault のパッチが当たっているか(myao-patch-bridge の連番)。手で書き換えていたら、次のパッチで上書きされる |
 | [ ] Claudian 経由でも、サブエージェント・MCP が使える | 使える / 使えない を記録する | 使えなければ CLI / Desktop で使う |
 
 ## 15. トークンの効果の測定
