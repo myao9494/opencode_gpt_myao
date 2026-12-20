@@ -1077,6 +1077,20 @@ class InstructionConsistencyTests(unittest.TestCase):
         self.assertNotIn("議事録_", text)
         self.assertNotIn("`_2`", text)
 
+    def test_会社のVaultのAGENTSはパッチで届き_雛形から写さない(self) -> None:
+        # 1.19.5: 利用者「会社の Vault は、自宅の Vault を myao-patch-bridge で運んだもの」。
+        # 雛形を写すと Vault の決まり (見出し・タグ・置き場所) が消えるので、手順書に「写す」と書かない
+        old_steps = {
+            "docs/obsidian.md": "会社の Vault の `AGENTS.md` を、`templates/obsidian/AGENTS.md` から更新する",
+            "docs/company-checklist.md": "(`templates/obsidian/` から作る)",
+        }
+        for name, old in old_steps.items():
+            self.assertNotIn(old, read(ROOT / name), name)
+        for name in ("クイックスタート.md", "docs/obsidian.md", "docs/operations.md", "docs/company-checklist.md", "README.md", "CHANGELOG.md"):
+            self.assertRegex(read(ROOT / name), r"パッチで届く", name)
+        quick_row = next(line for line in read(ROOT / "クイックスタート.md").splitlines() if "templates\\obsidian\\AGENTS.md" in line)
+        self.assertIn("写さない", quick_row)
+
     def test_議事録はVaultの中ではVaultの見出しと置き場所に従う(self) -> None:
         # 1.19.4: 雛形の「# 議事録: (会議名)」と「元のメモと同じフォルダ」は、Vault の決まり
         # (見出し1は「# 概要」から、「# 結論」が要る。作るのは今日のフォルダ) に合わず、check_note.py が NG を出した
