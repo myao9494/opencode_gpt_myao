@@ -1032,6 +1032,19 @@ class InstructionConsistencyTests(unittest.TestCase):
         # Vault の AGENTS.md「名前の変更・移動は Obsidian の中で行う。シェルで動かさない」と、obsidian-cli の move を両立させる
         self.assertIn("Obsidian CLI は Obsidian の中で動かすので可", read(ROOT / "skills" / "obsidian-cli" / "SKILL.md"))
 
+    def test_Vaultの中ではVault側のスキルを使う_案A(self) -> None:
+        # 1.19.1: OpenCode は Vault の .agents/skills も読む (Windows の v2.2.6 で確かめた) ので、同じ用途のスキルが 2 つずつ並ぶ。
+        # 利用者「両方進めて」(案A: 何も消さず、ハーネス側に「Vault の中では Vault 側のスキル」と書く)
+        self.assertIn("Vault内はnote-create", self.description(ROOT / "skills" / "vault-notes" / "SKILL.md"))
+        self.assertIn("Vault内はnote-feedback", self.description(ROOT / "skills" / "feedback-rules" / "SKILL.md"))
+        body = read(ROOT / "skills" / "vault-notes" / "SKILL.md")
+        for name in ("note-create", "tag-organizer", "mail-to-note"):
+            self.assertIn(f"`{name}`", body, f"vault-notes に Vault 側の {name} への案内がありません")
+        self.assertIn("`note-feedback`", read(ROOT / "skills" / "feedback-rules" / "SKILL.md"))
+        self.assertIn("`excalidraw-diagram`", read(ROOT / "skills" / "diagram-reader" / "SKILL.md"))
+        self.assertIn("`note-create`", read(ROOT / "commands" / "save-note.md"))
+        self.assertIn("`note-feedback`", read(ROOT / "commands" / "fix-note.md"))
+
     def test_履歴の節は当時のことと分かる(self) -> None:
         self.assertNotIn("**拒否(`deny`)は 1 つも無い。**", read(ROOT / "README.md"), "README 6.38 の当時の形が、今の形に見えます")
 
