@@ -107,20 +107,28 @@ class NewNoteTests(Base):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("作りました: 01_data/2026/11/07/検討メモ.md", out)
         text = (self.vault / "01_data/2026/11/07/検討メモ.md").read_text(encoding="utf-8")
-        self.assertEqual(text, "---\ncreated: 2026-11-07 09:05:03\nai_generated: opencode\nai_reviewed: false\ntags:\n  - 検討\n  - メモ\n---\n\n# 検討\n\n結論: やる。\n")
+        self.assertEqual(text, "---\ncreated: 2026-11-07 09:05:03\nmodified: 2026-11-07 09:05:03\nai_generated: opencode\nai_reviewed: false\ntags:\n  - 検討\n  - メモ\n---\n\n# 検討\n\n結論: やる。\n")
 
     def test_タグ無しは空のtags(self) -> None:
         self.run_cli("new-note", "--title", "a", "--body-file", self.draft())
         text = (self.vault / "01_data/2026/11/07/a.md").read_text(encoding="utf-8")
-        self.assertTrue(text.startswith("---\ncreated: 2026-11-07 09:05:03\nai_generated: opencode\nai_reviewed: false\ntags:\n---\n"))
+        self.assertTrue(text.startswith("---\ncreated: 2026-11-07 09:05:03\nmodified: 2026-11-07 09:05:03\nai_generated: opencode\nai_reviewed: false\ntags:\n---\n"))
 
     def test_上書きしない(self) -> None:
         for i in range(3):
             code, out, _ = self.run_cli("new-note", "--title", "同名", "--body-file", self.draft(f"本文{i}"))
         names = sorted(p.name for p in (self.vault / "01_data/2026/11/07").iterdir())
-        self.assertEqual(names, ["同名.md", "同名_2.md", "同名_3.md"])
+        self.assertEqual(names, ["同名 1.md", "同名 2.md", "同名.md"])  # Vault の AGENTS.md の決まり: 同名があれば末尾に「 1」「 2」
         self.assertIn("上書きしていません", out)
         self.assertIn("本文0", (self.vault / "01_data/2026/11/07/同名.md").read_text(encoding="utf-8"))
+
+    def test_ガントのIDのノートが同名なら_番号はIDの前(self) -> None:
+        # 1.19.3: 末尾の【ID】でガントのタスクとつなぐので、番号を後ろに付けると、つながらなくなる
+        for _ in range(2):
+            code, _, _ = self.run_cli("new-note", "--title", "見直し", "--body-file", self.draft(), "--gantt-id", "272")
+            self.assertEqual(code, 0)
+        names = sorted(p.name for p in (self.vault / "01_data/2026/11/07").iterdir())
+        self.assertEqual(names, ["見直し 1【272】.md", "見直し【272】.md"])
 
     def test_指定のフォルダー(self) -> None:
         self.run_cli("new-note", "--title", "t", "--body-file", self.draft(), "--dir", "02_MOC/案件")

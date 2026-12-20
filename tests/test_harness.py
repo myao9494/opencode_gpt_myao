@@ -1060,6 +1060,23 @@ class InstructionConsistencyTests(unittest.TestCase):
         self.assertIn("note-create", row)
         self.assertIn("knowledge-capture", row)
 
+    def test_local_copyを使ってよい場面(self) -> None:
+        # 1.19.3: file-finder の「roots の外は回避しない」と、local-copy (外を写して読む) が食い違って見えた
+        self.assertIn("利用者が示した場所", read(ROOT / "skills" / "local-copy" / "SKILL.md"))
+        self.assertIn("探し回るためには使わない", read(ROOT / "skills" / "local-copy" / "SKILL.md"))
+        self.assertRegex(read(ROOT / "skills" / "file-finder" / "SKILL.md"), r"回避しない.{0,60}`local-copy`")
+
+    def test_requestsはAPIを使うときだけ_ページはブラウザ(self) -> None:
+        # 1.19.3: 利用者「API を使うときだけはリクエストを使う。ブラウザで取得するものは認証が通らないので、ブラウザで取る」
+        for path in (ROOT / "AGENTS.md", ROOT / "skills" / "browser-session" / "SKILL.md", ROOT / "skills" / "python-coding" / "SKILL.md"):
+            self.assertRegex(read(path), r"`requests` は API を使うときだけ", f"{path.relative_to(ROOT)}")
+
+    def test_議事録と同名のノートの名前はVaultの決まり(self) -> None:
+        # 1.19.3: Vault の AGENTS.md (区切りは半角スペース、同名は末尾に「 1」「 2」)
+        text = read(ROOT / "skills" / "vault-notes" / "SKILL.md")
+        self.assertNotIn("議事録_", text)
+        self.assertNotIn("`_2`", text)
+
     def test_履歴の節は当時のことと分かる(self) -> None:
         self.assertNotIn("**拒否(`deny`)は 1 つも無い。**", read(ROOT / "README.md"), "README 6.38 の当時の形が、今の形に見えます")
 
