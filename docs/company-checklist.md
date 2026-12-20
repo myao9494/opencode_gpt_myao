@@ -174,7 +174,7 @@ MCP はやめた(0.30.0)。`browser` は、スキル `browser-session` の `run.
 | 確認 | 期待する結果 | だめなとき |
 |---|---|---|
 | [ ] Vault の中で `skills\vault-notes\run.bat today` | 日付(曜日)と時刻がPCの時計と合う。今日のフォルダーが `01_data/年/月/日`(2 桁) | `daily_dir` の設定。Vault が見つからないときは、実行する場所 |
-| [ ] `/save-note` で、検討した内容を保存する | 今日のフォルダーに、`created` とタグつきのノートができる。同名は `_2`。Obsidian で開ける | frontmatter の形を Vault に合わせる(`vault_cli.py` の `build_note`) |
+| [ ] `/save-note` で、検討した内容を保存する | 今日のフォルダーに、`created`・`modified`(同じ値)とタグつきのノートができる。同名は末尾に「 1」。Obsidian で開ける | frontmatter の形を Vault に合わせる(`vault_cli.py` の `build_note`) |
 | [ ] 保存したノートの frontmatter、タグ、リンクの形 | Vault の決まり(階層なしのタグ、`[[ノート名]]`)と合う | `templates/obsidian/AGENTS.md` |
 | [ ] 会社の Vault で `obsidian tags counts sort=count` と `skills\vault-notes\run.bat related 〇〇 △△` | 既存のタグ(件数つき)と、関連するノート(`[[ノート名]]`、タグ、一致した 1 行)が出る。図・テンプレートは出ない。時間が長くかかる(数十秒以上)なら、Vault の大きさと、ウイルス対策の影響を見る | `skills/vault-notes/scripts/vault_cli.py` の `NON_NOTE_DIRS`(会社の Vault のフォルダー構成が違うとき) |
 | [ ] `/save-note` で、既存のノートと同じ話題のノートを保存する | 保存の前に `related` と `obsidian tags counts` が使われ、本文に既存のノートへの `[[リンク]]`(または末尾の `## 関連`)が入り、タグは既存のものになる。報告に、リンクしたノートと付けたタグ(新しいタグは理由)がある | `skills/vault-notes/SKILL.md` の手順 3・4。`--dry-run` の「注意」(リンクなし・新しいタグ)を読んでいるか |

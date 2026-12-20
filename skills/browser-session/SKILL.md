@@ -17,7 +17,7 @@ description: 【Web閲覧・操作の自動化】社内・外部のWebページ(
 ## 前提
 
 - ブラウザを、**自動化の専用のプロファイル**で起動し、デバッグの口(127.0.0.1 だけ)を開けたままにする。コマンドやスクリプトが終わっても、ブラウザもタブも閉じない。作業中のタブの ID は `.handoff/browser/session.json` に残り、次のコマンドは同じタブにつなぎ直す。**ログイン、入力、画面の位置が、そのまま続く。**
-- **Web へのアクセスは、社内サイトも含め、必ずこのスキルで行う**(利用者がログインしたままのセッションを使う)。`requests`・`curl`・`webfetch` などで直接取ると、会社の認証で通らない。API があるサイト(Redmine など)は API で可。
+- **Web へのアクセスは、社内サイトも含め、必ずこのスキルで行う**(利用者がログインしたままのセッションを使う)。ページを `requests`・`curl`・`webfetch` などで直接取ると、会社の認証で通らない。`requests` は API を使うときだけ(Redmine など。`python-coding` の「社内への HTTP 通信」)。
 - **外部サイト(社外)は、Zscaler のため中身(HTML・表)を取れない。** 外部の情報が要るときは、Google 検索のページ(`https://www.google.com/search?q=語` を `url.json` に書いて `open`)を開き、利用者に「表示したページの内容をコピペするか、スクリーンショットを貼ってください」と頼む。渡されたものだけで答える。
 - 実行: 作業フォルダのまま `<スキルのフォルダ>\run.bat 引数`(Mac・Linux は `run.sh`)。`cd` しない。
 - 標準ライブラリだけで動く。**Playwright(Python)が `.venv` に入っていれば、同じタブを Playwright でも操作できる**(`page.playwright()`。`requirements.lock` で入る。ブラウザは会社の Edge を使うので、`playwright install` は要らない)。ブラウザは、設定(`config.local.json`)の `browser` で選ぶ。既定は Edge。

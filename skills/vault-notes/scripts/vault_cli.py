@@ -3,6 +3,8 @@
   today    : 今日の日付と時刻、今日のフォルダーの場所、今週・来週とこれから 14 日の曜日を調べる (--create でフォルダーを作る)
   new-note : 新しいノートを、frontmatter つきで、今日のフォルダー (または指定の場所) に作る。上書きはしない
              --gantt-id でガントのタスクとつなぐ名前 (名前【ID】.md) にする
+             frontmatter は created・modified (同じ値)・ai_generated・ai_reviewed・tags の順 (Vault の AGENTS.md の決まり)。
+             同じ名前があれば、末尾に「 1」「 2」を付ける (【ID】があるときは、その前に付けて、【ID】は末尾のまま)
   backup   : 修正する前に、ノートのコピーを .handoff/backup/ に残す
   mark-edit: AI が既存のノートを直した後に、frontmatter の状態を「AI が直した・未レビュー」にする (ai_edited と ai_reviewed: false)
   unreviewed: 人のレビューが済んでいない AI のノート (作った・直した) と、印の付け忘れの疑いを一覧にする (読み取りだけ)
@@ -251,14 +253,24 @@ def unique_file(directory: Path, stem: str, suffix: str) -> Path:
     return candidate
 
 
+def unique_note_file(directory: Path, base: str, tail: str, suffix: str) -> Path:
+    """ノートの名前を決める: 同じ名前があれば、base の後ろに「 1」「 2」… を付ける (tail の【ID】は末尾のまま)。"""
+    candidate = directory / f"{base}{tail}{suffix}"
+    number = 1
+    while candidate.exists():
+        candidate = directory / f"{base} {number}{tail}{suffix}"
+        number += 1
+    return candidate
+
+
 def stamp(now: dt.datetime) -> str:
     return now.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def build_note(now: dt.datetime, tags: list[str], body: str) -> str:
-    """frontmatter: created、AI が作った印 (ai_generated) とレビューの状態 (ai_reviewed。Obsidian ではチェックボックス。
-    人が確かめて ✓ にするまでは、ハーネスは根拠にしない)、tags。"""
-    lines = ["---", f"created: {stamp(now)}", "ai_generated: opencode", "ai_reviewed: false"]
+    """frontmatter: created と modified (作るときは同じ値)、AI が作った印 (ai_generated) とレビューの状態 (ai_reviewed。
+    Obsidian ではチェックボックス。人が確かめて ✓ にするまでは、ハーネスは根拠にしない)、tags。"""
+    lines = ["---", f"created: {stamp(now)}", f"modified: {stamp(now)}", "ai_generated: opencode", "ai_reviewed: false"]
     lines += ["tags:"] + [f"  - {t}" for t in tags] if tags else ["tags:"]
     lines += ["---", "", body.strip("\n"), ""]
     return "\n".join(lines)
@@ -300,6 +312,8 @@ def verify_new_note(target: Path, now: dt.datetime, tags: list[str], body: str) 
     problems = []
     if front_value(front, "created") != stamp(now):
         problems.append("created が違います")
+    if front_value(front, "modified") != stamp(now):
+        problems.append("modified が created と同じ値ではありません")
     if front_value(front, "ai_generated") != "opencode" or front_value(front, "ai_reviewed") != "false":
         problems.append("AI が作った印 (ai_generated・ai_reviewed: false) がありません")
     if note_tags(front) != tags:
@@ -466,9 +480,10 @@ def gantt_suffix(raw: str | None) -> str:
 
 def cmd_new_note(vault: Path, pattern: str, now: dt.datetime, title: str, body_file: str, tags_raw: str | None, directory: str | None, dry_run: bool, out: TextIO, cwd: Path, gantt_id: str | None = None) -> int:
     suffix = gantt_suffix(gantt_id)
-    name = safe_title(title)
-    if suffix and not name.endswith(suffix):
-        name += suffix
+    base = safe_title(title)
+    if suffix and base.endswith(suffix):
+        base = base[: -len(suffix)]
+    name = base + suffix
     tags = parse_tags(tags_raw)
     source = Path(body_file)
     source = source if source.is_absolute() else cwd / source
@@ -487,7 +502,7 @@ def cmd_new_note(vault: Path, pattern: str, now: dt.datetime, title: str, body_f
     folder = check_vault_path(vault, relative, "保存先のフォルダー")
     if folder.exists() and not folder.is_dir():
         raise VaultError(f"保存先がフォルダーではありません: {relative}")
-    target = unique_file(folder, name, ".md")
+    target = unique_note_file(folder, base, suffix, ".md")
     shown = target.relative_to(vault.resolve()).as_posix()
     notes = []
     if suffix:

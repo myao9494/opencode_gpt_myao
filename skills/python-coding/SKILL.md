@@ -33,6 +33,8 @@ description: 【Python実装・環境】Pythonコードの作成・修正・レ�
 
 ## 社内への HTTP 通信(Windows 認証)
 
+**`requests` は API を使うときだけ**(Redmine の REST API など)。Web ページの中身は、スキル `browser-session`(ブラウザ)で取る(`requests` で取ると、会社の認証で通らない)。
+
 会社の Web サーバー・API(Redmine など)は、Windows 認証(NTLM / Kerberos)で守られていることが多い。API キーだけで呼ぶと 401(`WWW-Authenticate: NTLM` / `Negotiate`)になる(ブラウザーはログイン済みなので通る)。`requests` などで HTTP を使うコードは、**はじめから次の形で組む**。手本はスキル `redmine` の `scripts/redmine_core.py`(会社で確かめた形)。
 
 1. **共通部品を使う。** このスキルの `references/windows_http.py` をプロジェクトにコピーし(ハーネスから import しない。場所が PC ごとに違う)、`open_session(...)` の `request()` で送る。自分で `requests.get()` を直接呼ばない。
