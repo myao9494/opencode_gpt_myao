@@ -1,6 +1,6 @@
 ---
 name: browser-session
-description: 【Webページを読む・操作の自動化】ログインが要る社内ページを1〜2枚読む、Edge・Chromeの操作をスクリプトにするときに使う。多くのページを読むなら子 browser
+description: 【Web閲覧・操作の自動化】社内・外部のWebページ(Google検索も)を1〜2枚読む、Edge・Chromeの操作をスクリプトにするときに使う。多くのページは子 browser
 ---
 
 ## コマンド早見表

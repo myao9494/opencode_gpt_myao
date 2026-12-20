@@ -236,7 +236,7 @@ MCP はやめた(0.30.0)。`browser` は、スキル `browser-session` の `run.
 
 [ ] 次の点を、社内のルールで確認した。
 
-- (GPT-5.4 mini 版は、ローカルで使う前提で、外への通信を止めていない。会社の PC で使うときは、Web の取得・検索、`curl`、`npm install` が動くこと、ほかのプロバイダーも選べることを伝えたうえで、`policies` で絞るかを決める。[operations.md](operations.md) の 5.6)
+- 外への通信の扱い(1.19.0 で今の雛形に合わせて書き直した): `policies` で、使える接続先を `company` だけにしている(ほかのプロバイダーは選べない)。`webfetch`・`websearch` は拒否。Web は社内・外部とも、スキル `browser-session` で Edge(本人のログイン済みのセッション)を開いて読み、外部サイトは中身を取れないので、利用者がコピペかスクリーンショットで渡す。`curl` などのシェルからの通信は、雛形では止めていない(会社の認証で通らない)。`pip install` は確認(`ask`)、`npm` などは指示で禁止。これで足りるかを、社内のルールで決める([operations.md](operations.md) の 5.6)
 - Everything の HTTP サーバー(localhost)を有効にしていること
 - ブラウザの自動操作(スキル `browser-session`)を使うこと。Edge を `--remote-debugging-port`(127.0.0.1 だけ)つきで起動し、スクリプトから操作する
 - メール本文・Vault のノート・資料の画像・Web で読んだ内容を、Azure のリソース(GPT-5.4 mini)に渡すこと(元のハーネスでの許可は、社内 LLM についてのもの)

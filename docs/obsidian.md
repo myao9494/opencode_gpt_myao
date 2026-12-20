@@ -157,6 +157,7 @@ Vault の `mail_note.py` は、ハーネスのスキルを `run.bat`(Mac は `ru
 ### OpenCode が Vault の `.agents/skills/` を読むか
 
 - **Mac の OpenCode v2.2.6 では、作業フォルダから上へ、`.claude`・`.agents`・`.opencode` のフォルダを探してスキルを読むコードになっている**(本体の文字列で確かめた。2026-12-10)。Vault を作業フォルダにして起動すれば、`.agents/skills/` のスキルが一覧に出る見込み。ただし、スキルの一覧の API は、Mac では空を返し、一覧に出ることそのものは確かめられていない。
+- **Windows の自宅の PC の OpenCode v2.2.6 で、読むことを確かめた(2026-12-20)。** Vault を作業フォルダにして `opencode run` で「使えるスキルの名前を全部」と聞くと、Vault の `excalidraw-diagram`・`knowledge-capture`・`mail-to-note`・`note-create`・`note-feedback`・`obsidian-plugin-dev`・`tag-organizer` が、ハーネスのスキルと並んで出た(スキルの一覧の API `/api/skill` は、Windows でも空を返した)。そのため、Vault の中では、同じ用途のスキルが 2 つずつ並ぶ(`note-create` と `vault-notes`・`/save-note`、`note-feedback` と `feedback-rules`・`/fix-note`、`tag-organizer` と `vault-notes` のタグの決まり、`excalidraw-diagram` と `diagram-reader`)。どちらを使うかの整理は、利用者が決める(1.19.0 の時点で未決)。
 - **会社の PC の版で、同じかは未確認。** 確かめ方: Vault のフォルダで OpenCode を起動し、「使えるスキルの名前を全部挙げて」と聞いて、`mail-to-note`・`note-create` が出るか。
 - **読めなかったときの置き方(案):**
   1. (おすすめ)ジャンクションで、ハーネスのスキルの場所から Vault のスキルを指す。管理者の権限は要らない。Vault のスキルを直せば、そのまま効く。

@@ -4,6 +4,27 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.19.0 (2026-12-20)
+
+**全体のレビュー(利用者「全体を俯瞰してレビューしてください。特に指示に矛盾がないかを見て」→「全部直して」)で見つかった、指示の食い違いを直した。上限の文字数(共通 `AGENTS.md` 2,950、説明文の合計 3,040、SKILL の本文 8,000)は上げていない。**
+
+### 変えたもの
+
+- **共通 `AGENTS.md`:** 散らばっていた「聞く・聞かない」(さらりと進める、wiki に入れるかを聞く、未登録の人を聞いて登録、教わったことは聞かずに保存、先に確認するもの、取り消せない操作)を、表 1 つにまとめた。`people`・`llm-wiki`・`feedback-rules`・`redmine`・子 `outlook` は、この表を指す。ノートの書き方(構成・タグ・文体)はプロジェクト側に従う、会話はです・ます・ノートの本文の文体はプロジェクトの決まり(Vault はである調)、を足した。子 `browser` の行を「社内・外部」にした。言い回しを縮めて 2,941 文字。
+- **Web:** プロフィールの雛形(`templates/memory/profile.md`)と `python-coding` の「インターネット検索は使えない」を、共通 `AGENTS.md`(Web は `browser-session`。Google 検索は可、外部サイトの中身は利用者がコピペかスクリーンショット)に合わせた。`browser-session` と子 `browser` の説明文を、社内・外部の Web と Google 検索に広げた。
+- **作業フォルダの外:** `docs/search.md` の「会社側の `opencode.json` に `external_directory` の許可を足す」案を消し、「会社の PC では読めない。設定は変えず `local-copy`」(1.16.0 の決定)に揃えた。雛形の `external_directory` の許可は残した(家の PC で読むため。会社の PC の読めない挙動は、雛形では変わらない)。
+- **`docs/company-checklist.md` の 16:** 「外への通信を止めていない」を、今の雛形(`policies` で `company` だけ、`webfetch`・`websearch` は拒否、`pip install` は確認)に合わせて書き直した。README 6.38 の「拒否は 1 つも無い」は、当時の形と分かるようにした。
+- **`vault-notes`:** Vault の中では、ノートの構成・タグ・文体・関連ノートの探し方は、Vault の `AGENTS.md` を優先する(手順は、Vault に決まりが無いときの既定)。
+- **`obsidian-cli`:** Vault の `AGENTS.md` の「シェルで動かさない」は、ファイルを直接動かすことで、Obsidian CLI の移動は可、と書いた。
+- **`docs/obsidian.md` の 12:** OpenCode が Vault の `.agents/skills/` を読むことを、Windows の v2.2.6 で確かめた。同じ用途のスキルが 2 つずつ並ぶ(整理は未決)。
+- テスト `InstructionConsistencyTests` で、上の食い違いが戻らないことを確かめる。
+
+### 会社で手で行うこと
+
+1. **プロフィール:** `%USERPROFILE%\.config\opencode\memory\profile.md` の「環境」の「インターネット検索は使えず、…」の行を、`templates\memory\profile.md` の同じ行に書き換える(`memory\` は Git に入らないので、ハーネスを更新しても変わらない。`/remember` で頼んでもよい)。
+2. **`opencode.json`:** `{"action": "shell", "resource": "*pip install*", "effect": "ask"}` が `{"action": "shell", "resource": "*", "effect": "allow"}` の**後ろ**にあるかを確かめる(1.16.0 の手順。無ければ足す)。
+3. Vault の中で OpenCode を起動し、「使えるスキルの名前を全部挙げて」と聞いて、`mail-to-note`・`note-create` が出るかを確かめる(会社の版で Vault のスキルを読むか)。
+
 ## 1.18.0 (2026-12-19)
 
 **`outlook-mail`: 決めたアカウント(課用の共有アカウントなど)を、メールのキャッシュ(AI_DB)に取り込まない設定 `excluded_accounts` を足した。**

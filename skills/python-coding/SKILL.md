@@ -5,7 +5,7 @@ description: 【Python実装・環境】Pythonコードの作成・修正・レ�
 
 # Python のコーディング
 
-公開されている Python のスキル(下の「参考」)の共通点を、会社の環境(インターネット検索なし、Windows、`.venv` と pip、Azure の GPT-5.4 mini)に合わせてまとめたもの。プロジェクトの `AGENTS.md` と食い違うときは、プロジェクトに従う。
+公開されている Python のスキル(下の「参考」)の共通点を、会社の環境(Web はブラウザのスキルだけ、Windows、`.venv` と pip、Azure の GPT-5.4 mini)に合わせてまとめたもの。プロジェクトの `AGENTS.md` と食い違うときは、プロジェクトに従う。
 
 ## 進め方
 

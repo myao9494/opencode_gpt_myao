@@ -1,5 +1,5 @@
 ---
-description: 【社内Web閲覧】ブラウザ(browser-session)でWebページを開いて読み、要点を根拠つきで返す。ログインが必要な社内ページを読むときに使う
+description: 【Web閲覧】ブラウザ(browser-session)で社内・外部のWebページやGoogle検索を開いて読み、要点を根拠つきで返す。何枚も読むときに使う
 mode: subagent
 steps: 40
 permissions:

@@ -45,25 +45,16 @@ skills/file-finder/
 
 ### 見つけたファイルを読むには
 
-作業フォルダの外のファイルを `read` の道具で開くと、OpenCode の `external_directory` の確認で止まる。止まらずに読む方法は、2 つある。
+作業フォルダの外のファイルを、メインが `read` の道具で直接開けるかは、PC で違う。
+
+- 家の PC: 雛形(`sample_opencode.json`)が `external_directory` を許可しているので、開ける。
+- **会社の PC: 会社の設定で、作業フォルダの外を読めない。設定は変えず、`local-copy` で写して読む**(1.16.0 で決めた)。以前ここに書いていた「会社側の `opencode.json` に `external_directory` の許可を足す」案は、この決まりと食い違うので 1.19.0 で消した。
+
+読み方は 2 つ。どちらも設定は要らない。
 
 1. **スキルのスクリプトで読む(設定は要らない)。** テキストのファイルは `file-finder` の `read`、Word・Excel・PowerPoint・PDF は `doc-convert`。どちらも、`roots` の中だけを読む。メインと `researcher` は、こちらを使う。
    - `read` は、`roots` の外、除外のパターン、認証情報らしい名前(`.env`、`*.pem`、`*.key` など)、テキストでないファイル、リンクの先が `roots` の外のものを拒否する(このコマンドだけは、ファイルを開くので、リンクを解いた後の場所でも確かめる)。5 個まで、1 ファイル 12,000 文字まで(続きは `--from-line`)。
-2. **`external_directory` で許可する。** メインが `read` の道具で直接読むときにも、確認が出なくなる。会社側の `opencode.json` に、`roots` と同じフォルダを書く。
-
-```json
-"permissions": [
-  {"action": "external_directory", "resource": "*", "effect": "ask"},
-  {"action": "external_directory", "resource": "C:/Users/<ユーザー名>/Documents/*", "effect": "allow"},
-  {"action": "external_directory", "resource": "D:/共有フォルダ/*", "effect": "allow"}
-]
-```
-
-(OpenCode V2 の書き方。後ろに書いたルールが優先されるので、許可を `ask` の後ろに置く。`*` は `/` を含む任意の文字列に一致する。)
-
-`roots` と二重管理になるので、変えるときは両方を直す。
-
-3. **スキル `local-copy` で写してから読む(1.16.0。設定は要らない)。** `roots` にも `external_directory` にも無い場所(ネットワークドライブなど)のファイル・フォルダを、作業フォルダの `.handoff/local-copy/<名前>/` に写し、写しを `read`・`grep` で読む。元は変えず、元の場所を `_sources.json` に控え、答えでは元の場所を書く(`where`)。会社の設定(作業フォルダの外を読めない)を変えたくないときに使う。
+2. **スキル `local-copy` で写してから読む(1.16.0)。** `roots` の外の場所(ネットワークドライブなど)のファイル・フォルダを、作業フォルダの `.handoff/local-copy/<名前>/` に写し、写しを `read`・`grep` で読む。元は変えず、元の場所を `_sources.json` に控え、答えでは元の場所を書く(`where`)。
 
 ## 会社での設定
 
