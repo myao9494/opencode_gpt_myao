@@ -1077,6 +1077,17 @@ class InstructionConsistencyTests(unittest.TestCase):
         self.assertNotIn("議事録_", text)
         self.assertNotIn("`_2`", text)
 
+    def test_議事録はVaultの中ではVaultの見出しと置き場所に従う(self) -> None:
+        # 1.19.4: 雛形の「# 議事録: (会議名)」と「元のメモと同じフォルダ」は、Vault の決まり
+        # (見出し1は「# 概要」から、「# 結論」が要る。作るのは今日のフォルダ) に合わず、check_note.py が NG を出した
+        text = read(ROOT / "skills" / "vault-notes" / "SKILL.md")
+        section = text.split("## 議事録を作る", 1)[1].split("\n## ", 1)[0]
+        self.assertRegex(section, r"Vault の中では.{0,80}Vault の `AGENTS.md`")
+        for heading in ("`# 概要`", "`# やること`", "`# 結論`", "`# リンク`"):
+            self.assertIn(heading, section)
+        self.assertIn("check_note.py", section)
+        self.assertRegex(section, r"Vault の中では.{0,40}今日のフォルダー")
+
     def test_履歴の節は当時のことと分かる(self) -> None:
         self.assertNotIn("**拒否(`deny`)は 1 つも無い。**", read(ROOT / "README.md"), "README 6.38 の当時の形が、今の形に見えます")
 
