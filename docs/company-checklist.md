@@ -72,7 +72,7 @@
 
 | 確認 | 期待する結果 | だめなとき |
 |---|---|---|
-| [ ] `/meeting-notes` にメモを渡す | `vault-notes` が読み込まれ、「議事録を作る」の手順どおりの議事録ができる | [operations.md](operations.md) の「スキルとスラッシュコマンド」 |
+| [ ] `/meeting-notes` にメモを渡す | `vault-notes` が読み込まれ、「議事録を作る」の手順どおりの議事録ができる。Vault の中では、今日のフォルダーに Vault の見出し(`# 概要` から)ででき、`check_note.py` が NG 0 件(1.19.4) | [operations.md](operations.md) の「スキルとスラッシュコマンド」 |
 | [ ] `/create-subagent` | 先に、サブエージェントが必要かの判断を返す | 同上 |
 | [ ] 「Python のパッケージを入れたい」と頼む | `python-coding` の「仮想環境とパッケージ」に沿って、確認を求める | AGENTS.md の Python の節 |
 
