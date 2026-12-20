@@ -1,10 +1,11 @@
 ---
 name: feedback-rules
-description: 【指摘を手順へ】出力への指摘から、書いたスキルに足す注意点を作り、了承後に足す。「次から気をつけて」「スキルに反映して」と言われたときに使う
+description: 【指摘を手順へ】出力への指摘から、書いたスキルに足す注意点を作り、了承後に足す。「次から気をつけて」「スキルに反映して」と言われたときに使う。Vault内はnote-feedback
 ---
 
 ## 前提
 
+- Vault のノートへの指摘(ノートを直す・食い違う過去のノートも直す)は、Vault の `note-feedback`(Vault のスキル)を使う(OpenCode は Vault の `.agents/skills/` も読む)。このスキルは、指摘をスキルの注意点として足すとき。
 - 実行: 作業フォルダのまま `<スキルのフォルダ>\run.bat 引数`(Mac・Linux は `run.sh`)。`cd` しない。使い方は `run.bat --help`。
 - 対象は、指摘を受けた文書・ノートを書いたスキル(フォルダか `SKILL.md`。手順書の `.md` も渡せる)。ローカル(`.agents/skills/`・`.opencode/skills/`)でも大元でもよい。
 - 注意点は、対象のスキルの「## 指摘から足した注意点」の節に 1 行ずつ入る。足す前の写しは `.handoff/feedback-rules/backup/`。

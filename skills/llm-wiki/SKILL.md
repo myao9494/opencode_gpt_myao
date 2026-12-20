@@ -1,6 +1,6 @@
 ---
 name: llm-wiki
-description: 【LLM wiki】共通の wiki(コンフィグの wiki/)に資料を取り込む・点検するとき(/wiki)と、答える前に目次を読み、答えの後に入れるかを聞くときに使う。Redmine の Wiki は redmine
+description: 【LLM wiki】共通の wiki に資料を取り込む・点検するとき(/wiki)と、答える前に目次を読み、答えの後に入れるかを聞くときに使う。Redmine の Wiki は redmine
 ---
 
 ## コマンド早見表

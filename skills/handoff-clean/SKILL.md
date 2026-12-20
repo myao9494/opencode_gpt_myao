@@ -1,6 +1,6 @@
 ---
 name: handoff-clean
-description: 【.handoff整理】作業フォルダの .handoff/ の古いファイルを _trash へ退避して整理するときに使う(/handoff-clean)
+description: 【.handoff整理】.handoff/ の古いファイルを _trash へ退避して整理するときに使う(/handoff-clean)
 ---
 
 ## 前提

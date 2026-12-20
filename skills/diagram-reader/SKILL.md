@@ -7,6 +7,7 @@ description: 【図の読み取り】Excalidraw・draw.ioの図を構造デー�
 
 - Excalidraw と draw.io の図は、中身が構造化されたデータなので、箱・文字・矢印・枠(レーン)を、文章にして読める。**これらの図を読むときは、必ず `describe` を使う**(画像として眺めるより、矢印のつながりと文字を、正確に読める)。
 - この環境の LLM は、画像を見られる。**画像(PNG・JPEG・GIF・WebP)の図は、`read` で開いて見る**(このスキルのスクリプトは使わない)。見て読み取れない小さな文字や、あいまいな矢印は、未確認と書く。
+- このスキルは読むだけ。図を作るのは、Vault の `excalidraw-diagram`(Vault のスキル)。
 - 読める形式: Excalidraw(`.excalidraw.md`、`.excalidraw`。圧縮されたものも)、draw.io(`.drawio`、`.dio`、`.drawio.svg`、`.dio.svg`。圧縮されたもの、複数ページも)。形式は、自動で判断される。
 - **`describe` で読めないもの:** 画像(PNG、JPEG)の図、`.drawio.png`、図の中に貼られた画像と手書き(「中身は読めません」と出る)。画像のファイルがあるものは、`read` で開いて見る。
 - 実行: 作業フォルダのまま `<スキルのフォルダ>\run.bat 引数`(Mac・Linux は `run.sh`)。`cd` しない。

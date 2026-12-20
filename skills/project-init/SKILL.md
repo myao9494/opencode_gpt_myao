@@ -1,6 +1,6 @@
 ---
 name: project-init
-description: 【プロジェクト初期設定】開発・資料フォルダに AGENTS.md・.handoff/・.gitignore を初期配置するときに使う(/init-project)
+description: 【プロジェクト初期設定】フォルダに AGENTS.md・.handoff/・.gitignore を初期配置する(/init-project)
 ---
 
 ## 前提

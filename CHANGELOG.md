@@ -4,6 +4,22 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.19.1 (2026-12-20)
+
+**Vault の中では、Vault 側のスキル(`.agents/skills/`)を使う。OpenCode が Vault のスキルも読み、同じ用途のスキルが 2 つずつ並ぶため(利用者「両方進めて」。案A: 何も消さない)。**
+
+### 変えたもの
+
+- **`vault-notes`:** 説明文に「Vault内はnote-create」。本文に、Vault の中では新しいノートは `note-create`、タグの整理は `tag-organizer`、メールからのノートは `mail-to-note`、ノートへの指摘は `note-feedback`。このスキルは、それらが無いとき・`today`・既存のノートの修正・未レビューの一覧に使う。
+- **`feedback-rules`:** 説明文に「Vault内はnote-feedback」。Vault のノートへの指摘は `note-feedback`、このスキルは指摘をスキルの注意点として足すとき。
+- **`diagram-reader`:** 読むだけ。図を作るのは Vault の `excalidraw-diagram`。
+- **`/save-note`・`/fix-note`:** Vault に `note-create`・`note-feedback` があれば、その手順で。
+- 説明文の合計を上限(3,040)に収めるため、`llm-wiki`・`project-init`・`handoff-clean`(スキルとコマンド)・`conflict-finder` の説明文を縮めた(約 3,031 文字)。
+
+### 会社で手で行うこと
+
+- なし(ハーネスのフォルダを更新するだけ)。1.19.0 の 3 で、会社の版が Vault のスキルを読まないと分かったときは、`docs/obsidian.md` の 12 の「読めなかったときの置き方」で、Vault のスキルを読めるようにする。
+
 ## 1.19.0 (2026-12-20)
 
 **全体のレビュー(利用者「全体を俯瞰してレビューしてください。特に指示に矛盾がないかを見て」→「全部直して」)で見つかった、指示の食い違いを直した。上限の文字数(共通 `AGENTS.md` 2,950、説明文の合計 3,040、SKILL の本文 8,000)は上げていない。**

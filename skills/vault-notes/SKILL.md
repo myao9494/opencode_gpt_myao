@@ -1,6 +1,6 @@
 ---
 name: vault-notes
-description: 【Obsidianノート保存・修正・議事録】ノートの新規保存・修正・議事録作成、今日の日付取得(today)に使う
+description: 【Obsidianノート保存・修正・議事録】ノートの新規保存・修正・議事録作成、今日の日付取得(today)に使う。Vault内はnote-create
 ---
 
 ## コマンド早見表
@@ -17,6 +17,7 @@ description: 【Obsidianノート保存・修正・議事録】ノートの新�
 
 - 実行: 作業フォルダのまま `<スキルのフォルダ>\run.bat 引数`(Mac・Linux は `run.sh`)。`cd` しない。
 - Vault は、いまのフォルダから上へたどって見つかる `.obsidian` のあるフォルダ。Vault の決まり(フォルダ、frontmatter、リンク)は、Vault の `AGENTS.md` に従う。**ノートの構成・タグ・文体・関連ノートの探し方も、Vault の `AGENTS.md` を優先する**(下の手順と違えば Vault の方。例: 関連は `rag_search.py`、タグの数と一覧の出し方、本文の見出しと `check_note.py`)。下の手順は、Vault に決まりが無いときの既定。
+- **Vault に `note-create`(Vault のスキル)があれば(OpenCode は Vault の `.agents/skills/` も読む)、Vault の中ではそちらを使う:** 新しいノートは `note-create`、タグの整理は `tag-organizer`、メールからのノートは `mail-to-note`、ノートへの指摘は `note-feedback`。このスキルは、Vault にそれらが無いとき、日付の確認(`today`)、既存のノートの修正(`backup`・`mark-edit`)、未レビューの一覧に使う。
 - 書くのは Vault の中だけ。ドットで始まる場所(`.obsidian` など)には書かない。**削除と上書きはしない。**
 - **日付と時刻は推測しない。** 必ず `run.bat today` の値を使う(「来週の金曜」なども、`today` の一覧から選ぶ)。
 

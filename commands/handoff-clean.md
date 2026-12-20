@@ -1,5 +1,5 @@
 ---
-description: 作業フォルダの .handoff/ の古いファイルを整理する(使い方 /handoff-clean [日数])。削除せず _trash に退避する
+description: .handoff/ の古いファイルを整理する(使い方 /handoff-clean [日数])。削除せず _trash に退避する
 ---
 
 スキル `handoff-clean` の手順で、いまの作業フォルダの `.handoff/` を整理してください。日数: $ARGUMENTS(空なら 7 日)
