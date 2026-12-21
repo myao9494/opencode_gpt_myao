@@ -52,6 +52,10 @@ class JudgementEvalTests(unittest.TestCase):
         self.assertEqual(judgement.judge(answer, q), "失敗")
         self.assertIn("| x | ? | 測れず |", judgement.report([(q, [answer])]))
 
+    def test_モデルを指定できる_無ければいつもの設定(self) -> None:
+        self.assertEqual(judgement.run_command("oc", ""), ["oc", "run"])
+        self.assertEqual(judgement.run_command("oc", "company/x"), ["oc", "run", "--model", "company/x"])
+
     def test_途中の発言は標準エラーの区切りで除く(self) -> None:
         code = "import sys; print('調べます。', flush=True); print('> build · model', file=sys.stderr, flush=True); print('結論です。', flush=True)"
         self.assertEqual(judgement.ask([sys.executable, "-X", "utf8", "-c", code], "?", 30), "結論です。")
