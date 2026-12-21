@@ -1098,6 +1098,43 @@ class InstructionConsistencyTests(unittest.TestCase):
         self.assertNotIn("例: 入れるべき", basics, "賛成だけの例は、答えを賛成に寄せる")
         self.assertRegex(text, r"一般論で答えない\(判断の相談は.{0,20}一般論と断って勧めを言う\)")
 
+    def test_前提1つで答えが逆になる相談は場合分けして1問聞き_明らかなものは言い切る(self) -> None:
+        # 1.21.0: 「入れるべきですよね?」に 9 回中 5 回「入れる」、「入れないほうがいいですよね?」には 3 回とも「入れない」。
+        # 前提 (正式な記録がどこか) を決めつけるので、聞き方に引かれていた。何でも場合分けにしないことも書く
+        basics = read(ROOT / "AGENTS.md").split("## 基本", 1)[1].split("\n## ", 1)[0]
+        self.assertRegex(basics, r"逆の聞き方でも同じ結論か")
+        self.assertRegex(basics, r"明らかなら言い切")
+        self.assertRegex(basics, r"前提 1 つで逆になるなら.{0,30}1 問聞く")
+
+    def test_判断の相談はfile_finderで見つからなくても止めない_検索の失敗は1行(self) -> None:
+        # 1.21.0: 「見つからなければ、そこで止める」が、共通ルールの「一般論と断って勧めを言う」とぶつかっていた
+        text = read(ROOT / "skills" / "file-finder" / "SKILL.md")
+        self.assertRegex(text, r"判断の相談.{0,60}止めず.{0,60}一般論と断って")
+        self.assertRegex(text, r"答えの最後に 1 行")
+
+    def test_教わったことが原典と食い違うときは_入れる前に確かめる(self) -> None:
+        # 1.21.0: 利用者の勘違いも、聞かずに保存され、原典なしで根拠になっていた
+        section = read(ROOT / "skills" / "llm-wiki" / "SKILL.md").split("## 教わったこと", 1)[1].split("\n## ", 1)[0]
+        self.assertRegex(section, r"原典と食い違う.{0,80}どちらが正しいか.{0,40}入れない")
+        self.assertRegex(section, r"根拠にしてよい.{0,80}原典を正")
+
+    def test_申請と登録は依頼に書いてあれば実行_メール送信と注文と投稿は人(self) -> None:
+        # 1.21.0: 共通ルール・browser-session・AI_work の README で、扱いが 3 通りあった (利用者が決めた)
+        table = read(ROOT / "AGENTS.md").split("## 聞く・聞かない", 1)[1].split("\n## ", 1)[0]
+        go = next(line for line in table.splitlines() if line.startswith("| 聞かずに進め"))
+        human = next(line for line in table.splitlines() if line.startswith("| 準備までで人に任せる"))
+        self.assertRegex(go, r"依頼に書かれた Web の申請・登録")
+        for word in ("メール送信", "注文", "投稿"):
+            self.assertIn(word, human)
+        ai_work = ROOT / "templates" / "ai_work"
+        for path in (ROOT / "skills" / "browser-session" / "SKILL.md", ROOT / "agents" / "browser.md", ai_work / "AGENTS.md", ai_work / "README.md"):
+            self.assertRegex(read(path), r"メール送信・注文・投稿は.{0,20}人", f"{path.relative_to(ROOT)}")
+        self.assertNotIn("人の返事の後に実行する", read(ai_work / "README.md"))
+
+    def test_関連ノートの探し方もプロジェクト側(self) -> None:
+        # 1.21.0: Vault の中で file-finder と rag_search.py を二重に使っていた
+        self.assertRegex(read(ROOT / "AGENTS.md"), r"関連ノートの探し方.{0,60}プロジェクト側に従う")
+
     def test_会社のVaultのAGENTSはパッチで届き_雛形から写さない(self) -> None:
         # 1.19.5: 利用者「会社の Vault は、自宅の Vault を myao-patch-bridge で運んだもの」。
         # 雛形を写すと Vault の決まり (見出し・タグ・置き場所) が消えるので、手順書に「写す」と書かない
