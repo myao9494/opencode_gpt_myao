@@ -28,7 +28,8 @@
 |---|---|---|
 | [ ] 自宅で、`python3 run_tests.py` が全部通る | 全テスト成功 | 運ばずに直す |
 | [ ] 自宅で、公開前の検証とリハーサルが通る | 通る | [operations.md](operations.md) の 1 |
-| [ ] 会社で、ZIP を検証・適用する。`company_repo_paths` に `.config\opencode` を対応付けてある | 適用に成功する | 失敗したアプリは、適用前に戻る |
+| [ ] (最初の 1 回)会社で、ハーネスのカードの「Gitの管理を始める」を押す | 「次は #000001 から適用します」と出る。`git -C "$env:USERPROFILE\.config\opencode" ls-files` に `opencode.json`・`service.json`・`config.local.json` が無い | 出た理由のとおりに直す(何も変えずに止まる)。[operations.md](operations.md) の 1 |
+| [ ] 会社で、ZIP を検証・適用する | 適用に成功する | 失敗したアプリは、適用前に戻る |
 | [ ] `.config\opencode\` に、`AGENTS.md`、`agents\`、`skills\`、`commands\` が届いている(以前の版の `mcp\` が残っていたら、消す) | 届いている | 名前やパスの制約([operations.md](operations.md) の 1) |
 | [ ] `skills\*\run.bat` が、改行コード CRLF で届いている | 動く | `.gitattributes` を確認する |
 

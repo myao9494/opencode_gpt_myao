@@ -2,7 +2,15 @@
 
 ## 1. 会社への持ち込み(myao-patch-bridge)
 
-自宅の `opencode` リポジトリを myao-patch-bridge に登録し、会社の `%USERPROFILE%\.config\opencode` に適用します。
+自宅の `opencode_gpt_myao` リポジトリを myao-patch-bridge に登録し、会社の `%USERPROFILE%\.config\opencode` に適用します。
+
+**1.21.1 までは GitHub の ZIP で運んでいた。その次の版から myao-patch-bridge で運ぶ。** 切り替えの準備(1 回だけ)は次のとおり。順番を守る(起点の版が、自宅と会社で同じになるように)。
+
+1. 会社: 1.21.1 を、今までどおり GitHub の ZIP で置く。ZIP で上書きしただけだと、前の版で消えたファイルが残る。`agents\`・`commands\`・`docs\`・`templates\`・`tests\` は消してから置き、`skills\` は各スキルの `config.local.json` を残して、ZIP に無いフォルダを消す。
+2. 会社: myao-patch-bridge も新しい版にする(「場所を個別に指定するアプリ」の欄がある版)。
+3. 会社: 設定の「場所を個別に指定するアプリ」で「OpenCode のハーネス」を押し、フォルダを確かめて保存する。出てきたカードの「Gitの管理を始める」を押す。
+4. 自宅: 「＋ リポジトリを追加」で、このリポジトリのパス、表示名 `opencode_gpt_myao`、「会社の初期導入地点」に **1 で置いた版のコミット ID** を入れる。
+5. 次に変更したら、自宅で「パッチを作成・公開」。会社では、ほかのアプリと同じ手順で適用する(最初は #000001)。
 
 ### 自宅側
 
@@ -12,17 +20,18 @@
 
 ### 会社側
 
-- アプリ名は自宅のフォルダ名(`opencode`)と同じにする。
-- `.config\opencode` は `000_work` の外にあるため、設定の `company_repo_paths` で対応付ける。
+- リポジトリID は、自宅のカードの表示名(`opencode_gpt_myao`)と同じにする。
+- `.config\opencode` は `000_work` の外にあるため、設定の「場所を個別に指定するアプリ」で対応付ける(設定ファイルでは `company_repo_paths`)。
 
   ```json
   "company_repo_paths": {
-    "opencode": "C:\\Users\\<ユーザー名>\\.config\\opencode"
+    "opencode_gpt_myao": "~/.config/opencode"
   }
   ```
 
-- 対象のフォルダは、Git リポジトリとして使える状態にしておく(初期化の要否は myao-patch-bridge の `docs/company-operation.md` で確認)。
-- 適用前に未コミットの変更があると、自動で `[myao-patch] opencode update` としてコミットされる。
+- 対象のフォルダに Git の管理が無ければ、カードの「Gitの管理を始める」を 1 回だけ押す。
+- 別のフォルダに置いて `.config\opencode` へジャンクションを張っているときは、ジャンクションの側ではなく、実体のフォルダを指定する。
+- 適用前に未コミットの変更があると、自動で `[myao-patch] opencode update` としてコミットされる。秘密の入る `opencode.json` とその控え(`.bak`)、`service.json`、`config.local.json`、`memory\`・`wiki\`・`people\` は `.gitignore` で外してあり、履歴に入らない(1.21.1)。
 
 ### 削除の扱い
 

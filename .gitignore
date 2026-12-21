@@ -1,6 +1,13 @@
 # --- 会社ごとの設定(コミットしない。配布するのは sample_opencode.json) ---
 opencode.json
 opencode.jsonc
+# 控え (API キーが入る)、OpenCode が作る service.json (パスワード)。myao-patch-bridge の自動コミットに入れない
+opencode.json*
+opencode.jsonc*
+*.bak
+/backup_*/
+/service.json
+.env
 company*.json
 *.local.json
 *.crt
