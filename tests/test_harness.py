@@ -10,6 +10,7 @@ import ast
 import json
 import os
 import re
+import subprocess
 import textwrap
 import unittest
 from pathlib import Path
@@ -1145,6 +1146,18 @@ class InstructionConsistencyTests(unittest.TestCase):
     def test_関連ノートの探し方もプロジェクト側(self) -> None:
         # 1.21.0: Vault の中で file-finder と rag_search.py を二重に使っていた
         self.assertRegex(read(ROOT / "AGENTS.md"), r"関連ノートの探し方.{0,60}プロジェクト側に従う")
+
+    def test_秘密の入るファイルは_会社のGitの履歴に入らない(self) -> None:
+        # 1.21.1: myao-patch-bridge は、適用の前に未コミットのファイルを全部コミットする。.config/opencode には、
+        # OpenCode が作る service.json (パスワード) と、opencode.json の控え (API キー) がある
+        names = ["opencode.json", "opencode.json.bak", "opencode.json.bak-20261220", "opencode.jsonc", "service.json", ".env",
+                 "skills/redmine/config.local.json", "memory/profile.md", "wiki/index.md", "people/山田.md", "backup_20261213/opencode.json"]
+        result = subprocess.run(["git", "-c", "core.quotepath=false", "check-ignore", "--no-index", *names], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+        if result.returncode > 1:
+            self.skipTest("Git の管理が無いフォルダ")
+        self.assertEqual(sorted(set(names) - set(result.stdout.splitlines())), [])
+        tracked = subprocess.run(["git", "ls-files", "-ci", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8").stdout
+        self.assertEqual(tracked, "", "配布するファイルまで除外しています")
 
     def test_会社のVaultのAGENTSはパッチで届き_雛形から写さない(self) -> None:
         # 1.19.5: 利用者「会社の Vault は、自宅の Vault を myao-patch-bridge で運んだもの」。
