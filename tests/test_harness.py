@@ -1077,6 +1077,17 @@ class InstructionConsistencyTests(unittest.TestCase):
         self.assertNotIn("議事録_", text)
         self.assertNotIn("`_2`", text)
 
+    def test_判断を聞かれたら結論と変わる条件を先に書き_押し返されても新しい事実が無ければ変えない(self) -> None:
+        # 1.20.0: 利用者「結構ユーザーに忖度してしまう時がある。TeamCenter に出図予定を入れるべきか相談したら、
+        # 初めは入れるべきと言っていたのに、後からやっぱり入れない方がいいとなった。忖度を少なく。口調は今のままで」
+        text = read(ROOT / "AGENTS.md")
+        basics = text.split("## 基本", 1)[1].split("\n## ", 1)[0]
+        self.assertRegex(basics, r"判断を聞かれたら.{0,20}結論・理由・結論が変わる条件")
+        self.assertRegex(basics, r"押し返されても.{0,10}新しい事実が無ければ.{0,10}結論を変えず")
+        self.assertRegex(basics, r"変えるときは.{0,10}どの新しい事実で前提が変わったか")
+        for tone in ("丁寧でやわらかく(です・ます)", "相手を受け止めてから答え", "命令口調にしない"):
+            self.assertIn(tone, basics, "口調の決まりは変えない")
+
     def test_会社のVaultのAGENTSはパッチで届き_雛形から写さない(self) -> None:
         # 1.19.5: 利用者「会社の Vault は、自宅の Vault を myao-patch-bridge で運んだもの」。
         # 雛形を写すと Vault の決まり (見出し・タグ・置き場所) が消えるので、手順書に「写す」と書かない
