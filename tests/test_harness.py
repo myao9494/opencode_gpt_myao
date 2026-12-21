@@ -1077,6 +1077,17 @@ class InstructionConsistencyTests(unittest.TestCase):
         self.assertNotIn("議事録_", text)
         self.assertNotIn("`_2`", text)
 
+    def test_メールからノートを作る流れは_Vaultの今の手順に合わせる(self) -> None:
+        # 1.20.2: Vault の mail-to-note は、依頼の言葉 (--request) が無いと止まり、参考を探す (related) まで仕上がらない。
+        # 手順書に古い例 (`prepare <.msg>` だけ) が残ると、そのとおりに実行して止まる
+        text = read(ROOT / "docs" / "obsidian.md")
+        flow = text.split("### メールからノートを作る流れ", 1)[1].split("\n#", 1)[0]
+        self.assertNotIn("`mail_note.py prepare <.msg>`", flow)
+        self.assertLess(flow.index("--request"), flow.index("mail_note.py related"))
+        self.assertLess(flow.index("mail_note.py related"), flow.index("mail_note.py finish"))
+        for skill in ("people", "file-finder", "llm-wiki"):  # 画面の文を読むので、出力の形を変えると Vault 側が壊れる
+            self.assertRegex(text, rf"\| ハーネス \| `{skill}`.*`mail-to-note`")
+
     def test_判断を聞かれたら結論と変わる条件を先に書き_押し返されても新しい事実が無ければ変えない(self) -> None:
         # 1.20.0: 利用者「結構ユーザーに忖度してしまう時がある。TeamCenter に出図予定を入れるべきか相談したら、
         # 初めは入れるべきと言っていたのに、後からやっぱり入れない方がいいとなった。忖度を少なく。口調は今のままで」

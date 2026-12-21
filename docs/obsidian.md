@@ -150,9 +150,12 @@ Obsidian の中で動く Claudian(プラグイン `realclaudian`、2.3.39 で確
 | ハーネス | `outlook-mail` の `mail-save` | Outlook のメールを 1 通、`.msg` で `.handoff/mail/` に保存する(メールは変えない) |
 | ハーネス | `doc-convert` | `.msg`・`.eml` の本文・差出人・添付の一覧と添付の取り出し(`convert --attachments`)、Excel のシートの一覧(`info --json`)と表(`convert --sheets`)、PDF の文字、Office 文書の中の画像(`images`)。`--json` で、ほかのスクリプトが結果を使える |
 | ハーネス | `office-pdf`(Windows) | Word・PowerPoint を Office で PDF に(PowerPoint の「PDF として保存」。試しで文字が最もよく残った経路)。スライドの PNG |
-| Vault | `mail-to-note` | 上の 3 つを順に呼び、1 つの変換の失敗で止めず、結果を `.handoff/mail-note/` にまとめ(ログ・`manifest.json`・下書き)、今日のフォルダにノート・`.msg`・画像をフラットに置き、受け入れの条件を機械的に確かめる |
+| ハーネス | `people` の `who --self` | 本人(利用者)の氏名と呼び方。`mail-to-note` が「自分のやること」を選ぶのに使う(2026-12-22 から) |
+| ハーネス | `file-finder` の `content` | Vault の外の資料。`mail-to-note` が参考を探すのに使う(2026-12-22 から) |
+| ハーネス | `llm-wiki` の `search` | 用語・教わったこと。`mail-to-note` が参考を探すのに使う(2026-12-22 から) |
+| Vault | `mail-to-note` | 依頼の言葉に合わせて、ノートの形(自分のやることだけ `tasks`・頼まれた点だけ `focus`・全体 `full`)を決める。上のスキルを順に呼び、1 つの変換の失敗で止めず、結果を `.handoff/mail-note/` にまとめ(ログ・`manifest.json`・手がかり・参考の候補・下書き)、今日のフォルダにノート・`.msg`・画像をフラットに置き、依頼に合っているかと受け入れの条件を機械的に確かめる |
 
-Vault の `mail_note.py` は、ハーネスのスキルを `run.bat`(Mac は `run.sh`)で呼ぶ。場所は `%USERPROFILE%\.config\opencode\skills\`(環境変数 `OPENCODE_SKILLS_DIR` で変えられる)。Vault のスキルは、ハーネスのスクリプトのソースを読み込まない(`--json` の出力だけを使う)。
+Vault の `mail_note.py` は、ハーネスの `.venv` の Python(無ければ、いま動いている Python)で、スキルの `scripts\` のスクリプトを直接呼ぶ。場所は `%USERPROFILE%\.config\opencode\skills\`(環境変数 `OPENCODE_SKILLS_DIR` で変えられる)。Vault のスキルは、ハーネスのスクリプトのソースを読み込まず、出力だけを使う。`doc-convert`・`office-pdf` は `--json`、`people`・`file-finder`・`llm-wiki` は画面の文を読むので、この 3 つの出力の形を変えるときは、Vault の `mail-to-note` のテストも流す。
 
 ### OpenCode が Vault の `.agents/skills/` を読むか
 
@@ -171,6 +174,10 @@ Vault の `mail_note.py` は、ハーネスのスキルを `run.bat`(Mac は `ru
 
 ### メールからノートを作る流れ(会社の PC)
 
-1. メイン: 依頼「この件のメールをノートにして」 → 子 `outlook` に、対象のメールの特定と `mail-save` を任せる(`.handoff/mail/<件名>.msg`)。人がファイル(`.msg`・`.eml`)を指したときは、それを使う。
-2. メイン: Vault のスキル `mail-to-note` の手順で、`mail_note.py prepare <.msg>` → 下書きを埋める → `finish` → 検査。
+1. メイン: 依頼「この件のメールから、自分のタスクだけを抜き出してまとめて」 → 子 `outlook` に、対象のメールの特定と `mail-save` を任せる(`.handoff/mail/<件名>.msg`)。人がファイル(`.msg`・`.eml`)を指したときは、それを使う。
+2. メイン: Vault のスキル `mail-to-note` の手順で、Vault のルートから順に実行する(正しい使い方は、いつも Vault の `.agents/skills/mail-to-note/SKILL.md`)。
+   1. `python .agents/skills/mail-to-note/scripts/mail_note.py prepare "<.msg>" --request "依頼の言葉をそのまま"` → `digest.md` を読む。本人がだれか分からないと、終了コード 3 で止まる(1 回だけ聞き、`--me "氏名"` を足してやり直す。`/people` で自分を登録しておけば聞かれない)。
+   2. `python .agents/skills/mail-to-note/scripts/mail_note.py related "<作業フォルダ>" "語" "別の言い方" "固有名"` → 上位の候補を読む(省くと `finish` が止まる)。
+   3. `note_draft.md` の TODO を埋める。
+   4. `python .agents/skills/mail-to-note/scripts/mail_note.py finish "<作業フォルダ>"` → 最後の行の「検査: OK」を確かめる。
 3. 送信・削除・共有の設定は、どの段でもしない。
