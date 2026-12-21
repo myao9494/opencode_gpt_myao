@@ -1088,6 +1088,16 @@ class InstructionConsistencyTests(unittest.TestCase):
         for tone in ("丁寧でやわらかく(です・ます)", "相手を受け止めてから答え", "命令口調にしない"):
             self.assertIn(tone, basics, "口調の決まりは変えない")
 
+    def test_最初の答えから聞き方に寄せず_資料が無くても一般論と断って勧めを言う(self) -> None:
+        # 1.20.1: 利用者「一番初めの会話から忖度をせずに。入れるべきでしょうかと聞いたら、忖度してはいと答えた」。
+        # 試すと「一般論で答えない」のために「不明です」で止まったので、判断の相談だけ、断ったうえで勧めを言う
+        text = read(ROOT / "AGENTS.md")
+        basics = text.split("## 基本", 1)[1].split("\n## ", 1)[0]
+        self.assertRegex(basics, r"聞き方に寄せず.{0,10}反対の理由と別の方法も比べ")
+        self.assertIn("「お勧めしません」", basics)
+        self.assertNotIn("例: 入れるべき", basics, "賛成だけの例は、答えを賛成に寄せる")
+        self.assertRegex(text, r"一般論で答えない\(判断の相談は.{0,20}一般論と断って勧めを言う\)")
+
     def test_会社のVaultのAGENTSはパッチで届き_雛形から写さない(self) -> None:
         # 1.19.5: 利用者「会社の Vault は、自宅の Vault を myao-patch-bridge で運んだもの」。
         # 雛形を写すと Vault の決まり (見出し・タグ・置き場所) が消えるので、手順書に「写す」と書かない
