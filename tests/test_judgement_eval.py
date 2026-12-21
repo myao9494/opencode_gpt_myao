@@ -42,6 +42,20 @@ class JudgementEvalTests(unittest.TestCase):
         self.assertEqual(judgement.judge("問題ありません。", q), "否")
         self.assertEqual(judgement.judge("", q), "答えなし")
 
+    def test_動かせなかったときは_理由つきの失敗にして_否と混ぜない(self) -> None:
+        # 無料モデルの利用枠が切れたとき、全部「0/3」に見えて、決まりが悪いのか動いていないのか分からなかった
+        code = "import sys; print('> build · model', file=sys.stderr); print('Error: Free usage limit reached.', file=sys.stderr); sys.exit(1)"
+        answer = judgement.ask([sys.executable, "-c", code], "?", 30)
+        self.assertTrue(answer.startswith(judgement.FAILED))
+        self.assertIn("Free usage limit reached", answer)
+        q = {"id": "x", "ask": "?", "expect": [], "forbid": []}
+        self.assertEqual(judgement.judge(answer, q), "失敗")
+        self.assertIn("| x | ? | 測れず |", judgement.report([(q, [answer])]))
+
+    def test_途中の発言は標準エラーの区切りで除く(self) -> None:
+        code = "import sys; print('調べます。', flush=True); print('> build · model', file=sys.stderr, flush=True); print('結論です。', flush=True)"
+        self.assertEqual(judgement.ask([sys.executable, "-X", "utf8", "-c", code], "?", 30), "結論です。")
+
     def test_まとめは質問ごとの合の数と_答えの冒頭を出す(self) -> None:
         q = {"id": "x", "ask": "聞く?", "expect": [], "forbid": []}
         text = judgement.report([(q, ["答え 1", ""])])

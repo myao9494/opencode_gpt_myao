@@ -47,6 +47,7 @@
 | `templates/memory/profile.md` | 利用者のプロフィール(環境・立場・好み)のひな形。会社の PC の `memory\profile.md` へコピーして書く。`memory/` は Git に入れない | 読まない(コピー先が `instructions` で毎回読まれる) |
 | `requirements.in` / `requirements.lock` | スクリプトが使う Python パッケージ(pywin32、pypdf。ハッシュ付き)。ハーネスの `.venv` に入れる | 読まない |
 | `tests/`、`run_tests.py` | 整合性テストと、全テストの入口 | 読まない |
+| `evals/judgement.py` | 判断の相談に、聞き方に引かれず答えるかを測る(質問集を OpenCode に実際に聞く。モデルを使うので `run_tests.py` には入れない) | 読まない |
 | `docs/` | 運用メモ(下の一覧) | 読まない |
 | `CHANGELOG.md` | 変更履歴と、会社で手で行うこと | 読まない |
 | `.gitignore` / `.gitattributes` | 会社ごとの設定と自動生成物を管理から外す / 改行コード | - |
