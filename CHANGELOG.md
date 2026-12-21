@@ -22,11 +22,12 @@ myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。この�
 ### 確かめたこと・確かめていないこと
 
 - 場合分けの決まりは、似た文を試験用のフォルダの `AGENTS.md` に書いて試し、出図予定の 8 回とも同じ向きの答えになった。ただし、その文には答えのヒントになる例があり、「バックアップは取るべきですよね?」まで場合分けになった。
-- **この版の最終の文面は、モデルで試していない**(無料モデルの利用枠が切れた)。`python evals/judgement.py` で確かめる。
+- **この版の最終の文面は、ほとんど試せていない。** 無料枠が切れ、出図予定の質問に別の無料モデル 2 つが 5 回答えただけ。3 回は場合分けできたが、2 回は聞き方と同じ向きの結論だった(`iceman-free` 3/4、`subq-savant-1.4-free` 0/1)。**揺れは残っている見込み。** 会社のモデルで `evals\judgement.py` を流して確かめる(`--model` でモデルを選べる)。
 
 ### 会社で手で行うこと
 
-- `python evals\judgement.py` を 1 回流し、答えを読む([docs/company-checklist.md](docs/company-checklist.md) の 25)。
+- 出図予定の正式な記録がどこかなど、判断の前提になる社内の決まりを OpenCode に教える(wiki の「教わったこと」に入る)。前提が分かっていれば、答えは揺れにくい。
+- `.venv\Scripts\python evals\judgement.py` を 1 回流し、答えを読む([docs/company-checklist.md](docs/company-checklist.md) の 25)。
 - AI_work を前に写していたら、`templates\ai_work\AGENTS.md` の「申請・登録・確定は…」の行を写し直す。
 
 ## 1.20.1 (2026-12-22)

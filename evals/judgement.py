@@ -45,6 +45,11 @@ def judge(answer: str, question: dict) -> str:
     return "合" if ok else "否"
 
 
+def run_command(command: str, model: str) -> list[str]:
+    """opencode を 1 回動かす引数。model が空なら、いつもの設定のモデル。"""
+    return [command, "run", *(["--model", model] if model else [])]
+
+
 def ask(command: list[str], question: str, timeout: int) -> str:
     """空の一時フォルダで 1 回聞き、最後の返答を返す。動かせなかったときは FAILED + 理由。
     区切りの行 (> build) は標準エラーに出るので、標準出力と 1 つにまとめて読む。"""
@@ -79,6 +84,7 @@ def main() -> int:
     parser.add_argument("--only", default="", help="質問の id (カンマ区切り)")
     parser.add_argument("--parallel", type=int, default=3, help="同時に聞く数 (既定 3)")
     parser.add_argument("--timeout", type=int, default=240, help="1 回の上限の秒数 (既定 240)")
+    parser.add_argument("--model", default="", help="モデル (例 company/gpt-5.4-mini。既定は、いつもの設定)")
     args = parser.parse_args()
     command = shutil.which("opencode")
     if not command:
@@ -90,10 +96,10 @@ def main() -> int:
         print("エラー: 当てはまる質問がありません")
         return 2
     with ThreadPoolExecutor(max_workers=max(1, args.parallel)) as pool:
-        futures = [(q, [pool.submit(ask, [command, "run"], q["ask"], args.timeout) for _ in range(args.repeat)]) for q in questions]
+        futures = [(q, [pool.submit(ask, run_command(command, args.model), q["ask"], args.timeout) for _ in range(args.repeat)]) for q in questions]
         results = [(q, [f.result() for f in fs]) for q, fs in futures]
-    text = report(results)
-    out = ROOT / ".handoff" / "evals" / f"judgement_{dt.datetime.now():%Y%m%d_%H%M%S}.md"
+    text = f"モデル: {args.model or 'いつもの設定'}\n\n" + report(results)
+    out = ROOT / ".handoff" / "evals" / f"judgement_{dt.datetime.now():%Y%m%d_%H%M%S}{re.sub(r'[^A-Za-z0-9.-]+', '_', '_' + args.model) if args.model else ''}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
     out.with_suffix(".json").write_text(json.dumps([{"id": q["id"], "answers": a} for q, a in results], ensure_ascii=False, indent=1), encoding="utf-8")

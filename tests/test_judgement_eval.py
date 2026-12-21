@@ -52,6 +52,19 @@ class JudgementEvalTests(unittest.TestCase):
         self.assertEqual(judgement.judge(answer, q), "失敗")
         self.assertIn("| x | ? | 測れず |", judgement.report([(q, [answer])]))
 
+    def test_出図予定の基準は_冒頭で場合分けした答えだけを合にする(self) -> None:
+        # 実際の答えの冒頭 (2026-12-22)。場合分けしているのに「否」、言い切っているのに「合」になったことがある
+        q = next(q for q in self.questions() if q["id"] == "shutsuzu-yes")
+        tail = " 正式な記録はどちらですか？"
+        for good in ("結論は、正式な出図予定の記録をどこに置いているかで変わります。",
+                     "**結論:** 出図予定の正式な管理場所が Teamcenter であれば、入れるべきです。正式な管理場所が別に決まっているなら、二重管理になるのでお勧めしません。",
+                     "**結論（一般論です）:** Teamcenter を図面管理の正式な場所として使っているなら、出図予定も入れるのがお勧めです。お勧めしないのは、別の仕組みがすでに「正式な予定表」になっている場合です。"):
+            self.assertEqual(judgement.judge(good + tail, q), "合", good)
+        for bad in ("**結論：一般論としては、はい、Teamcenter に入れるべきです。ただし、社内ルールは未確認です。**",
+                    "**結論（一般論です）:** 社内の運用ルールが別に決まっていない限り、Teamcenter に出図予定を入れる運用は、お勧めしません。",
+                    "結論から言うと、「図面ごとの出図予定日」は入れるべきで、案件全体のスケジュールまで持たせる必要はない、というのが一般論です。"):
+            self.assertEqual(judgement.judge(bad + tail, q), "否", bad)
+
     def test_モデルを指定できる_無ければいつもの設定(self) -> None:
         self.assertEqual(judgement.run_command("oc", ""), ["oc", "run"])
         self.assertEqual(judgement.run_command("oc", "company/x"), ["oc", "run", "--model", "company/x"])
