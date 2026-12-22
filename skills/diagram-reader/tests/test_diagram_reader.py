@@ -279,6 +279,25 @@ class HandDrawnTests(unittest.TestCase):
         self.assertIn("R1「Before」: 含む箱 N1, N2", text)
         self.assertIn("[領域: R1「Before」]", text)
 
+    def test_シーケンス図は_縦の線の持ち主どうしのやり取りとして読む(self) -> None:
+        # 1.21.3: Vault の excalidraw-diagram が描くシーケンス図で、「だれからだれへ」が読めなかった
+        def life(ident: str, x: float) -> dict:
+            return {"id": ident, "type": "line", "x": x, "y": 60, "width": 0, "height": 400, "points": [[0, 0], [0, 400]], "strokeStyle": "dashed"}
+
+        doc = self.doc(raw_rect("r1", 0, 0, 120, 60), raw_text("t1", "営業", 40, 20), raw_rect("r2", 260, 0, 120, 60), raw_text("t2", "設計", 300, 20),
+                       raw_rect("r3", 520, 0, 120, 60), raw_text("t3", "製造", 560, 20), life("l1", 60), life("l2", 320), life("l3", 580),
+                       raw_text("m1", "1. 仕様を渡す", 130, 100), raw_arrow("a1", 60, 130, [[0, 0], [260, 0]]),
+                       raw_text("m2", "2. 図面を描く", 332, 180), raw_arrow("a2", 320, 210, [[0, 0], [44, 0], [44, 22], [0, 22]]),
+                       raw_text("m3", "3. 回答する", 400, 300), raw_arrow("a3", 580, 330, [[0, 0], [-520, 0]]))
+        text = reader.describe_text(reader.analyze(doc, "x"))
+        self.assertIn("シーケンス図", text)
+        self.assertIn("N1「営業」 → N2「設計」 (1. 仕様を渡す)", text)
+        self.assertIn("N2「設計」 → N2「設計」 (2. 図面を描く)", text)
+        self.assertIn("N3「製造」 → N1「営業」 (3. 回答する)", text)
+        self.assertLess(text.index("1. 仕様"), text.index("3. 回答"))
+        self.assertNotIn("流れの推定", text)
+        self.assertNotIn("つながっていない矢印", text)
+
     def test_箱の内側の装飾線は数えない(self) -> None:
         doc = self.doc(raw_rect("r1", 0, 0, 200, 80), raw_text("t1", "処理", 70, 30), {"id": "ln", "type": "line", "x": 20, "y": 0, "width": 0, "height": 80, "points": [[0, 0], [0, 80]]})
         text = reader.describe_text(reader.analyze(doc, "x"))

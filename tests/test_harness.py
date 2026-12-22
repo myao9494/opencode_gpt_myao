@@ -1149,6 +1149,12 @@ class InstructionConsistencyTests(unittest.TestCase):
         # 1.21.0: Vault の中で file-finder と rag_search.py を二重に使っていた
         self.assertRegex(read(ROOT / "AGENTS.md"), r"関連ノートの探し方.{0,60}プロジェクト側に従う")
 
+    def test_図は_種類と粒度を聞いてから描く(self) -> None:
+        # 1.21.3: 利用者「図の選択をまず確認し、その後、粒度もインタビューして」。共通ルールの「聞かずに進める」と食い違わせない
+        table = read(ROOT / "AGENTS.md").split("## 聞く・聞かない", 1)[1].split("\n## ", 1)[0]
+        ask = next(line for line in table.splitlines() if line.startswith("| 聞いて止まり"))
+        self.assertRegex(ask, r"図を描く\(先に種類と粒度\)")
+
     def test_秘密の入るファイルは_会社のGitの履歴に入らない(self) -> None:
         # 1.21.1: myao-patch-bridge は、適用の前に未コミットのファイルを全部コミットする。.config/opencode には、
         # OpenCode が作る service.json (パスワード) と、opencode.json の控え (API キー) がある
