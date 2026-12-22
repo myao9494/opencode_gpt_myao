@@ -185,6 +185,7 @@ class Diagram:
     lanes: tuple[str, list[str]] | None = None  # ("行" / "列", [領域の eid ...])
     order: list[str] = field(default_factory=list)  # 読み取り順のノードの eid
     rows: list[list[Item]] = field(default_factory=list)
+    sequence: bool = False  # シーケンス図 (箱の下の縦の線の間に、矢印を描いたもの)
 
 
 def _is_wide(ch: str) -> bool:
@@ -296,6 +297,17 @@ def analyze(doc: dict[str, Any], name: str = "") -> Diagram:
     node_ids = {it.eid for it in nodes}
     text_nodes: dict[str, Item] = {}
 
+    # シーケンス図の縦の線: 箱の下の真ん中から、まっすぐ下へ伸びる長い線。その上の矢印の端は、箱の持ち主とする
+    lifelines: dict[str, tuple[float, float, float, str]] = {}  # 線の id → (x, 上, 下, 箱)
+    for e in els:
+        pts = arrow_points(e) if e.get("type") == "line" else []
+        if len(pts) < 2 or max(p[0] for p in pts) - min(p[0] for p in pts) > 3:
+            continue
+        x, top, bottom = pts[0][0], min(p[1] for p in pts), max(p[1] for p in pts)
+        for it in nodes:
+            if bottom - top > 60 and abs(it.box[0] + it.box[2] / 2 - x) < 6 and abs(it.box[1] + it.box[3] - top) < 12:
+                lifelines[str(e.get("id"))] = (x, top, bottom, it.eid)
+
     def attach(point: tuple[float, float], bound: Any) -> str | None:
         if isinstance(bound, dict) and bound.get("elementId") in by_id:
             target = bound["elementId"]
@@ -307,6 +319,9 @@ def analyze(doc: dict[str, Any], name: str = "") -> Diagram:
                 if cid in items:
                     return cid
                 return _text_node(t)
+        for x, top, bottom, eid in lifelines.values():
+            if len(lifelines) > 1 and abs(point[0] - x) < 6 and top < point[1] <= bottom + 2:
+                return eid
         best, best_d = None, ATTACH_TOLERANCE
         for it in nodes:
             d = dist_point_box(point, it.box)
@@ -336,14 +351,15 @@ def analyze(doc: dict[str, Any], name: str = "") -> Diagram:
     loose = 0
     used_free: set[str] = set()
     for e in els:
-        if e.get("type") not in ("arrow", "line"):
+        if e.get("type") not in ("arrow", "line") or str(e.get("id")) in lifelines:
             continue
         pts = arrow_points(e)
         if len(pts) < 2:
             continue
+        on_line = len(lifelines) > 1 and any(abs(pts[0][0] - x) < 6 and top < pts[0][1] <= bottom + 2 for x, top, bottom, _ in lifelines.values())
         src = attach(pts[0], e.get("startBinding"))
         dst = attach(pts[-1], e.get("endBinding"))
-        if src is not None and src == dst:
+        if src is not None and src == dst and not on_line:
             continue  # 箱の内側の装飾線
         if src is None or dst is None:
             loose += 1 if e.get("type") == "arrow" else 0
@@ -372,6 +388,7 @@ def analyze(doc: dict[str, Any], name: str = "") -> Diagram:
     free_texts = [(flat(t.get("text") or ""), bbox(t), num(t.get("fontSize"), 20)) for t in free
                   if t["id"] not in used_free and "text:" + str(t["id"]) not in text_nodes and flat(t.get("text") or "")]
     diagram = Diagram(name, items, links, free_texts, loose, counts)
+    diagram.sequence = len(lifelines) > 1 and bool(links)
     _number(diagram)
     _find_lanes(diagram)
     _find_title(diagram)
@@ -501,6 +518,8 @@ def describe_text(dg: Diagram, full: bool = False, max_lines: int = 220) -> str:
     kinds = []
     if dg.lanes:
         kinds.append(f"スイムレーン図 (レーンは{'横長の行 (上から下に並ぶ)' if dg.lanes[0] == '行' else '縦長の列 (左から右に並ぶ)'})")
+    elif dg.sequence:
+        kinds.append("シーケンス図 (縦の線の間のやり取り。つながりは上から順)")
     elif dg.links:
         kinds.append("矢印でつないだ図")
     elif nodes:
@@ -548,7 +567,8 @@ def describe_text(dg: Diagram, full: bool = False, max_lines: int = 220) -> str:
             arrow = "↔" if lk.both else "—" if lk.plain else "→"
             label = f" ({lk.label})" if lk.label else ""
             lines.append(f"  {ref(lk.src)}{short_of(items[lk.src])} {arrow} {ref(lk.dst)}{short_of(items[lk.dst])}{label}{' [点線]' if lk.dashed else ''}")
-        lines += _flow_summary(dg, full)
+        if not dg.sequence:  # やり取りの順番は、矢印の並びのとおり。段に分けると、かえって順番を誤る
+            lines += _flow_summary(dg, full)
     isolated = [items[e] for e in dg.order if not any(e in (lk.src, lk.dst) for lk in dg.links)]
     if dg.links and isolated:
         lines.append("")

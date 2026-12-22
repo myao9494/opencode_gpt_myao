@@ -175,7 +175,7 @@ OpenCode v2.2.6 に同梱のカタログと models.dev(2026-11-16 に確認)、O
 人が行うこと(ファイルの置き方、`opencode.json`、`config.local.json`、環境変数、ひな形のコピー)だけを短くまとめたものは [クイックスタート.md](クイックスタート.md)。
 
 1. 自宅で `python3 run_tests.py` を通し、myao-patch-bridge の公開前検証とリハーサルを通して、パッチを公開する。
-2. 会社で、ZIP を検証・適用する。最初の 1 回だけ準備が要る(1.21.2 までは GitHub の ZIP で運んでいた。切り替え方は [docs/operations.md](docs/operations.md) の 1)。
+2. 会社で、ZIP を検証・適用する。最初の 1 回だけ準備が要る(1.21.3 までは GitHub の ZIP で運んでいた。切り替え方は [docs/operations.md](docs/operations.md) の 1)。
 3. `sample_opencode.json` と、会社側の `opencode.json` を見比べて、人間が反映する(**OpenCode V2 の書き方。V1 では動かない**。モデルの `limit` も書く: [docs/operations.md](docs/operations.md) の 5.4)。**会社側の `opencode.json` はリポジトリに入れず、パッチでも上書きされない。** Azure のリソース名と API キーは、環境変数 `AZURE_RESOURCE_NAME`・`AZURE_API_KEY` に置く(ファイルに書かない)。
 4. ハーネスのフォルダに `.venv` を作り、`requirements.lock` を入れる。
 5. `skills\file-finder\config.local.json` を作る。ブラウザの操作(`browser-session`)は、Edge が見つからないときだけ `skills\browser-session\config.local.json` を作る。Obsidian 連携を使うなら、Obsidian の CLI を有効にする([クイックスタート.md](クイックスタート.md) の 7)。
