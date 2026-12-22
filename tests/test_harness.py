@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -1148,6 +1149,23 @@ class InstructionConsistencyTests(unittest.TestCase):
     def test_関連ノートの探し方もプロジェクト側(self) -> None:
         # 1.21.0: Vault の中で file-finder と rag_search.py を二重に使っていた
         self.assertRegex(read(ROOT / "AGENTS.md"), r"関連ノートの探し方.{0,60}プロジェクト側に従う")
+
+    def test_ripgrepを同梱し_中身とライセンスが説明どおり(self) -> None:
+        # 1.21.4: OpenCode の glob・grep は rg.exe を使う。無いと GitHub から取りに行き、会社では失敗する
+        folder = ROOT / "bin"
+        guide = read(folder / "README.md")
+        data = (folder / "rg.exe").read_bytes()
+        self.assertEqual(data[:2], b"MZ")
+        self.assertIn(hashlib.sha256(data).hexdigest(), guide, "rg.exe が、bin/README.md に書いた SHA-256 と違います")
+        for name in ("COPYING", "LICENSE-MIT", "UNLICENSE"):
+            self.assertTrue((folder / "ripgrep-license" / name).is_file(), name)
+        for words in ("rg --version", "opencode service restart", "Unblock-File", ".cache\\opencode\\bin"):
+            self.assertIn(words, guide)
+        self.assertRegex(read(ROOT / ".gitattributes"), r"(?m)^\*\.exe binary$")
+        if os.name == "nt":
+            shown = subprocess.run([str(folder / "rg.exe"), "--version"], capture_output=True, text=True, timeout=30).stdout
+            version = re.search(r"ripgrep (\d+\.\d+\.\d+)", shown).group(1)
+            self.assertIn(f"ripgrep {version}", guide)
 
     def test_図は_種類と粒度を聞いてから描く(self) -> None:
         # 1.21.3: 利用者「図の選択をまず確認し、その後、粒度もインタビューして」。共通ルールの「聞かずに進める」と食い違わせない
