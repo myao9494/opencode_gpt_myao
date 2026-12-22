@@ -31,6 +31,7 @@
 | [ ] (最初の 1 回)会社で、ハーネスのカードの「Gitの管理を始める」を押す | 「次は #000001 から適用します」と出る。`git -C "$env:USERPROFILE\.config\opencode" ls-files` に `opencode.json`・`service.json`・`config.local.json` が無い | 出た理由のとおりに直す(何も変えずに止まる)。[operations.md](operations.md) の 1 |
 | [ ] 会社で、ZIP を検証・適用する | 適用に成功する | 失敗したアプリは、適用前に戻る |
 | [ ] `.config\opencode\` に、`AGENTS.md`、`agents\`、`skills\`、`commands\` が届いている(以前の版の `mcp\` が残っていたら、消す) | 届いている | 名前やパスの制約([operations.md](operations.md) の 1) |
+| [ ] (1.21.4)`bin\` に PATH を通し、新しい PowerShell で `rg --version`、続けて `opencode service restart`。OpenCode に「glob ツールで `**/*.md` を探して」 | `ripgrep 15.1.0` と出る。glob がエラーなしで結果を返す(「PowerShell で直接たどります」と出ない) | [bin/README.md](../bin/README.md) の「うまくいかないとき」 |
 | [ ] `skills\*\run.bat` が、改行コード CRLF で届いている | 動く | `.gitattributes` を確認する |
 
 ## 2. 設定の反映

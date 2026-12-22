@@ -4,9 +4,9 @@
 
 自宅の `opencode_gpt_myao` リポジトリを myao-patch-bridge に登録し、会社の `%USERPROFILE%\.config\opencode` に適用します。
 
-**1.21.3 までは GitHub の ZIP で運んでいた。その次の版から myao-patch-bridge で運ぶ。** 切り替えの準備(1 回だけ)は次のとおり。順番を守る(起点の版が、自宅と会社で同じになるように)。
+**次の準備(1 回だけ)をするまでは、GitHub の ZIP で運ぶ。準備をした次の版から myao-patch-bridge で運ぶ。**順番を守る(起点の版が、自宅と会社で同じになるように)。
 
-1. 会社: 1.21.3 を、今までどおり GitHub の ZIP で置く。ZIP で上書きしただけだと、前の版で消えたファイルが残る。`agents\`・`commands\`・`docs\`・`templates\`・`tests\` は消してから置き、`skills\` は各スキルの `config.local.json` を残して、ZIP に無いフォルダを消す。
+1. 会社: そのときの最新の版(1.21.1 以降)を、今までどおり GitHub の ZIP で置く。ZIP で上書きしただけだと、前の版で消えたファイルが残る。`agents\`・`commands\`・`docs\`・`templates\`・`tests\` は消してから置き、`skills\` は各スキルの `config.local.json` を残して、ZIP に無いフォルダを消す。
 2. 会社: myao-patch-bridge も新しい版にする(「場所を個別に指定するアプリ」の欄がある版)。
 3. 会社: 設定の「場所を個別に指定するアプリ」で「OpenCode のハーネス」を押し、フォルダを確かめて保存する。出てきたカードの「Gitの管理を始める」を押す。
 4. 自宅: 「＋ リポジトリを追加」で、このリポジトリのパス、表示名 `opencode_gpt_myao`、「会社の初期導入地点」に **1 で置いた版のコミット ID** を入れる。

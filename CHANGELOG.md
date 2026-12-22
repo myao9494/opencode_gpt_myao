@@ -4,6 +4,26 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.21.4 (2026-12-23)
+
+**OpenCode の `glob`・`grep` が会社で失敗するのを直すため、ripgrep(`bin\rg.exe`)を同梱した(利用者「Glob/grep がこの環境では失敗するので PowerShell で直接たどります、とよく出る」「ダウンロードしてリポジトリに置いて」)。**
+
+### 変えたもの
+
+- **`bin/rg.exe`(ripgrep 15.1.0、Windows x64)と、そのライセンス・説明([bin/README.md](bin/README.md)):** OpenCode は、PATH → `%USERPROFILE%\.cache\opencode\bin\` の順に `rg.exe` を探し、無ければ GitHub から取りに行く。会社ではその取り込みが止められる。
+- 手順書の「〇〇までは GitHub の ZIP で運ぶ」から、版の番号を外した(版が上がるたびに直さなくてよいように)。
+
+### 確かめたこと(自宅の OpenCode 2.2.6)
+
+- GitHub に届かない状態を作ると、検索が「ripgrep execution failed」で失敗する。`rg.exe` を PATH に置くか、`.cache\opencode\bin` に置くと、同じ状態でも結果が返る。
+- ZIP の SHA-256 が、公式・GitHub の記録・OpenCode の中の期待値の 3 つと一致する。
+- 会社の PC で、ユーザーのフォルダの exe が動くかは未確認(署名が無いので、会社の設定で止められることがある)。
+
+### 会社で手で行うこと
+
+1. `bin\` に PATH を通し、新しい PowerShell で `rg --version` を確かめる。
+2. `opencode service restart` を実行する(裏で動いている OpenCode は、前の PATH のままなので)。
+
 ## 1.21.3 (2026-12-22)
 
 **図を描く前に、種類と粒度を聞くようにした(利用者「図に関しての選択をユーザーに確認し、その後、粒度に関してもインタビューするように」)。図を描くのは Vault の `excalidraw-diagram`(Vault のコミット)で、こちらはそれに合わせた分。**
@@ -56,7 +76,7 @@ myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。この�
 
 ### 会社で手で行うこと
 
-- 1.21.3 を GitHub の ZIP で置く(この版は飛ばす)。その後、[docs/operations.md](docs/operations.md) の 1 の切り替えの準備をする(1 回だけ)。
+- 最新の版を GitHub の ZIP で置く(この版は飛ばす)。その後、[docs/operations.md](docs/operations.md) の 1 の切り替えの準備をする(1 回だけ)。
 
 ## 1.21.0 (2026-12-22)
 
