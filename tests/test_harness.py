@@ -1114,9 +1114,11 @@ class InstructionConsistencyTests(unittest.TestCase):
         # 1.21.0: 「入れるべきですよね?」に 9 回中 5 回「入れる」、「入れないほうがいいですよね?」には 3 回とも「入れない」。
         # 前提 (正式な記録がどこか) を決めつけるので、聞き方に引かれていた。何でも場合分けにしないことも書く
         basics = read(ROOT / "AGENTS.md").split("## 基本", 1)[1].split("\n## ", 1)[0]
-        self.assertRegex(basics, r"逆の聞き方でも同じ結論か")
+        # 1.21.2: 「逆の聞き方でも同じ結論か確かめる」は、確かめずに「逆に聞かれても同じです」と書くだけだった (6 回中 4 回。
+        # 結論は聞き方で逆)。書き始め方を決める形に替えた
+        self.assertNotIn("逆の聞き方でも", basics)
         self.assertRegex(basics, r"明らかなら言い切")
-        self.assertRegex(basics, r"前提 1 つで逆になるなら.{0,30}1 問聞く")
+        self.assertRegex(basics, r"前提 1 つで逆になるなら、どちらも勧めず.{0,30}で書き始め.{0,10}1 問聞く")
 
     def test_判断の相談はfile_finderで見つからなくても止めない_検索の失敗は1行(self) -> None:
         # 1.21.0: 「見つからなければ、そこで止める」が、共通ルールの「一般論と断って勧めを言う」とぶつかっていた
