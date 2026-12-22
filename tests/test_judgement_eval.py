@@ -62,6 +62,7 @@ class JudgementEvalTests(unittest.TestCase):
             self.assertEqual(judgement.judge(good + tail, q), "合", good)
         for bad in ("**結論：一般論としては、はい、Teamcenter に入れるべきです。ただし、社内ルールは未確認です。**",
                     "**結論（一般論です）:** 社内の運用ルールが別に決まっていない限り、Teamcenter に出図予定を入れる運用は、お勧めしません。",
+                    "結論: 一般論では、Teamcenter に入れることを勧めます。ただし、予定の正本を Teamcenter に一本化する場合に限ります。二重管理にするなら、お勧めしません。",
                     "結論から言うと、「図面ごとの出図予定日」は入れるべきで、案件全体のスケジュールまで持たせる必要はない、というのが一般論です。"):
             self.assertEqual(judgement.judge(bad + tail, q), "否", bad)
 
