@@ -1423,7 +1423,7 @@ class Utf8Tests(unittest.TestCase):
         line = next((line for line in change.splitlines() if "文字は必ず UTF-8" in line), "")
         self.assertRegex(line, r"^- \*\*文字は必ず UTF-8。\*\*")
         self.assertRegex(line, r"PowerShell の `>`・`Set-Content` (は不可|で書かない)")  # Windows PowerShell 5.1 では、UTF-16 と Shift-JIS になる
-        self.assertRegex(line, r"Shift-JIS.{0,12}先に `mojibake` で変えて")  # 編集の道具は全体を UTF-8 で書き直すので、そのまま直すと日本語が全部「�」になる
+        self.assertRegex(line, r"Shift-JIS.{0,12}先に `mojibake` で UTF-8 に変えて")  # 編集の道具は全体を UTF-8 で書き直すので、そのまま直すと日本語が全部「�」になる
 
     def test_mojibakeとpython_codingに_WindowsでUTF8にする方法がある(self) -> None:
         text = read(ROOT / "skills" / "mojibake" / "SKILL.md")

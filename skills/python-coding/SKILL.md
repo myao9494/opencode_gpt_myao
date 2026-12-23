@@ -28,8 +28,8 @@ description: 【Python実装・環境】Pythonコードの作成・修正・レ�
 - **名前:** 関数・変数は `snake_case`、クラスは `CapWords`、定数は `UPPER_CASE`。**単位は名前かコメントに書く**(`length_mm`、`force_n`)。
 - **ファイルの先頭に、日本語の docstring で仕様を書く**(何をするか、入力、出力、使い方、書き込む場所)。**docstring とコメントは日本語。** 関数の docstring に、何を受け取り何を返すか、単位、出す例外を書く。コメントは「なぜ」を書く(「何をしているか」はコードで分かるようにする)。
 - **例外:** 具体的な例外型を出し、具体的な型で受ける。`except:` と `except Exception: pass`(握りつぶし)は使わない。入力は早めに検査し、何が悪いかが分かる言葉で `raise` する。
-- **ログと出力:** 調べるための出力は `logging`。`print` は、CLI の結果を出すときだけ。`main` の最初で `sys.stdout.reconfigure(encoding="utf-8")` を呼ぶ(Windows の標準出力は cp932 で、化けるか `UnicodeEncodeError` で落ちる)。
-- **ファイル:** パスは `pathlib.Path`。`open()`・`read_text()`・`write_text()` には **必ず `encoding="utf-8"` を付ける**(Windows の既定は cp932 で、文字化けや失敗の元になる)。`with` で開く。読むファイルの文字コードが分からない・化けるときは、スキル `mojibake` の `check` で調べる。大事なファイルを上書きする処理は、一時ファイルに書いてから置き換えるか、先に確認する。
+- **ログと出力:** 調べるための出力は `logging`。`print` は、CLI の結果を出すときだけ。`main` の最初で `sys.stdout.reconfigure(encoding="utf-8")` を呼ぶ(Windows の標準出力は cp932 で、化けるか `UnicodeEncodeError` で落ちる)。動かすときは `python -X utf8 …`(`-c` の 1 行も)。
+- **ファイル:** パスは `pathlib.Path`。`open()`・`read_text()`・`write_text()` には **必ず `encoding="utf-8"` を付ける**(Windows の既定は cp932 で、文字化けや失敗の元になる)。`with` で開く。**書くファイルは UTF-8**(Excel で開く CSV は `utf-8-sig`)。読むファイルが Shift-JIS なら `encoding="cp932"` で読む。Shift-JIS のファイルそのものを直すときは、先にスキル `mojibake` の `utf8` で変える。文字コードが分からないときは `check` で調べる。大事なファイルを上書きする処理は、一時ファイルに書いてから置き換えるか、先に確認する。
 - **パスを決め打ちしない。** フォルダは引数か設定で受け取る。区切り文字を文字列で組み立てない(`Path` の `/` を使う)。
 - **外部コマンド:** `subprocess.run([...], check=True, timeout=…)` の形。`shell=True` は使わない。
 - **数値:** 浮動小数点の比較は `math.isclose`(テストは `pytest.approx` か `assertAlmostEqual`)。お金や桁を厳密に扱う値は `decimal.Decimal`。換算の係数は、名前を付けた定数にして出典を書く。
