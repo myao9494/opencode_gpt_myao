@@ -316,6 +316,14 @@ class MatchAndAiTests(FinderTestCase):
 
 
 class ContentTests(FinderTestCase):
+    def test_0件のときは_作業フォルダの中を道具で探すよう知らせる(self) -> None:
+        """作ったばかりのノートは索引に無い。小さいモデルは、0 件で「見つからない」と答え、目の前の Vault にあるノートの改名をしなかった
+        (共通ルールの「grep・glob で代えない」を、使ってはいけないと読んだ)。"""
+        self.backends.fulltext_items, self.backends.everything_results = [], []
+        for command in ("content", "names"):
+            _, out, _ = self.run_cli([command, "治具の置き場"])
+            self.assertRegex(out, r"作業フォルダの中.{0,40}索引に無い.{0,40}glob・grep", command)
+
     def test_最後に_wikiの目次を見るコマンドを出す(self) -> None:
         """共通ルールの「答える前に wiki の show で目次を見る。答えの最後に入れるかを聞く」を、小さいモデル (Haiku の低) は 4 回とも飛ばした。
         検索は必ず行うので、その結果の最後に、そのコマンドを出す (show の最後には、聞く形が出る)。0 件でも出す: 教わったことは wiki にだけある。
