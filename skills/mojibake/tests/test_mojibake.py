@@ -281,6 +281,92 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class Utf8CommandTest(Workspace):
+    """OpenCode の編集の道具 (edit・patch) は、どのファイルも UTF-8 として読み、全体を UTF-8 で書き直す。Shift-JIS のファイルをそのまま直すと、
+    日本語が全部「�」になる。直す前に、元の写しを残して UTF-8 に変える (2026-12-24、利用者「すべての文字は UTF-8 に。特に Windows の Shift-JIS には気をつけて」)。"""
+
+    TABLE = "品名,数量\r\nボルト,二十\r\n①〜,髙橋\r\n".replace("〜", "～")
+
+    def copies(self) -> list[Path]:
+        folder = self.root / ".handoff" / "backup"
+        return sorted(folder.iterdir()) if folder.is_dir() else []
+
+    def test_ShiftJISのCSVを_元の写しを残してUTF8に変える(self) -> None:
+        original = self.TABLE.encode("cp932")
+        (self.root / "部品.csv").write_bytes(original)
+        code, out, err = self.run_cli("utf8", "部品.csv")
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.root / "部品.csv").read_bytes(), b"\xef\xbb\xbf" + self.TABLE.encode("utf-8"))  # Excel は、BOM が無いと Shift-JIS として読む
+        self.assertEqual([p.read_bytes() for p in self.copies()], [original])
+        self.assertRegex(self.copies()[0].name, r"^部品_\d{8}_\d{6}\.csv$")
+        self.assertIn(f"元の写し: .handoff/backup/{self.copies()[0].name}", out)
+        self.assertIn("Shift-JIS (cp932) → UTF-8 (BOM つき)", out)
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK"), out)
+        code, out, _ = self.run_cli("utf8", "部品.csv")  # 2 回目は、何もしない
+        self.assertEqual(code, 0)
+        self.assertIn("もう UTF-8 です", out)
+        self.assertEqual(len(self.copies()), 1)
+
+    def test_文章はBOMなし_PowerShellのスクリプトはBOMつき(self) -> None:
+        (self.root / "メモ.txt").write_bytes("締付トルク\n".encode("cp932"))
+        (self.root / "集計.ps1").write_bytes("Write-Output '締付'\r\n".encode("cp932"))  # Windows PowerShell 5.1 は、BOM が無いと Shift-JIS として読む
+        code, _, err = self.run_cli("utf8", "メモ.txt", "集計.ps1")
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.root / "メモ.txt").read_bytes(), "締付トルク\n".encode("utf-8"))
+        self.assertEqual((self.root / "集計.ps1").read_bytes(), b"\xef\xbb\xbf" + "Write-Output '締付'\r\n".encode("utf-8"))
+        self.assertEqual(len(self.copies()), 2)
+
+    def test_UTF16のファイルも変える(self) -> None:
+        (self.root / "出力.txt").write_bytes("締付\r\n".encode("utf-16"))  # Windows PowerShell 5.1 の「>」で書いたもの
+        self.assertEqual(self.run_cli("utf8", "出力.txt")[0], 0)
+        self.assertEqual((self.root / "出力.txt").read_bytes(), "締付\r\n".encode("utf-8"))
+
+    def test_WindowsやOfficeがShiftJISで読むファイルは_変えずに手順を示す(self) -> None:
+        for name in ("起動.bat", "集計.bas", "処理.vbs"):
+            original = "rem 締付\r\n".encode("cp932")
+            (self.root / name).write_bytes(original)
+            code, out, err = self.run_cli("utf8", name)
+            self.assertEqual(code, 1, out + err)
+            self.assertIn("変えません", out)
+            self.assertIn("--to cp932", out)
+            self.assertEqual((self.root / name).read_bytes(), original)
+        self.assertEqual(self.copies(), [])
+
+    def test_読めないバイトがあれば_変えない(self) -> None:
+        original = "締付トルク".encode("cp932") + b"\x81\x00\xff\xfd\x82"
+        (self.root / "壊れ.txt").write_bytes(original.replace(b"\x00", b"\x20"))
+        before = (self.root / "壊れ.txt").read_bytes()
+        code, out, _ = self.run_cli("utf8", "壊れ.txt")
+        self.assertEqual(code, 1, out)
+        self.assertIn("読めないバイト", out)
+        self.assertEqual((self.root / "壊れ.txt").read_bytes(), before)
+        self.assertEqual(self.copies(), [])
+
+    def test_英数字だけなら_何もしない(self) -> None:
+        (self.root / "a.txt").write_bytes(b"abc\r\n")
+        self.assertIn("もう UTF-8 です", self.run_cli("utf8", "a.txt")[1])
+        self.assertEqual(self.copies(), [])
+
+    def test_続けて変えても_前の写しを上書きしない(self) -> None:
+        for text in ("一", "二"):
+            (self.root / "メモ.txt").write_bytes(text.encode("cp932"))
+            self.assertEqual(self.run_cli("utf8", "メモ.txt")[0], 0)
+        self.assertEqual(sorted(p.read_bytes().decode("cp932") for p in self.copies()), ["一", "二"])
+
+    def test_書いた中身が違えば_検査NG(self) -> None:
+        (self.root / "メモ.txt").write_bytes("締付".encode("cp932"))
+        with mock.patch.object(cli, "read_back", return_value="別の中身".encode("utf-8")):
+            code, out, _ = self.run_cli("utf8", "メモ.txt")
+        self.assertEqual(code, 6)
+        self.assertIn("検査: NG", out)
+
+    def test_checkは_UTF8でないファイルに_先に変えるよう知らせる(self) -> None:
+        (self.root / "部品.csv").write_bytes(self.TABLE.encode("cp932"))
+        (self.root / "メモ.txt").write_text("締付\n", encoding="utf-8")
+        self.assertRegex(self.run_cli("check", "部品.csv")[1], r"注意: UTF-8 ではないので、このまま直すと日本語が壊れます。先に utf8 で変える")
+        self.assertNotIn("先に utf8", self.run_cli("check", "メモ.txt")[1])
+
+
 class FixVerifyTest(Workspace):
     def test_行が消えたら_検査NG(self) -> None:
         (self.root / "a.txt").write_bytes("1 行目\n2 行目\n3 行目\n".encode("utf-8"))
