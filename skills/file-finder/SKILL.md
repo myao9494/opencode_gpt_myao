@@ -45,7 +45,7 @@ run.bat names "議事録 2026" --kind file --ext md,docx
 - `--mode`: `keyword`(既定)。見つからなければ `hybrid`(意味の近いものも拾う)。
 - `--ext` で拡張子、`--folder` で場所を絞る。`names` の `--kind` は `file`・`folder`。
 - 結果が長いときは `--out .handoff/finder_見積.md`(画面には件数とパスだけ)。
-- 0 件なら、語を変える・短くする、`--mode hybrid`、`targets`(インデックス済みのフォルダの一覧)を見る。
+- 0 件なら、語を変える・短くする、`--mode hybrid`、`targets`(インデックス済みのフォルダの一覧)を見る。**作業フォルダの中のファイル(作ったばかりのノートなど、索引に無いもの)は、道具の `glob`・`grep` でも探してから「見つからない」と言う。**
 
 ## 読む
 

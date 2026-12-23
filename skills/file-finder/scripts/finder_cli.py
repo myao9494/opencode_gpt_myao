@@ -50,6 +50,9 @@ def emit(text: str, out_raw: str | None, stdout: TextIO) -> None:
 MATCH_LABELS = {"both": "語と意味", "keyword_only": "語", "vector_only": "意味だけ"}
 
 
+NOT_INDEXED = "作業フォルダの中のファイル (作ったばかりで索引に無いものも) は、道具の glob・grep で探す"
+
+
 def wiki_hint() -> list[str]:
     """検索の後に打つ、wiki の目次を見るコマンド (共通ルールの「答える前に show」を、小さいモデルが飛ばすため。show の最後に、入れるかを聞く形が出る)。"""
     launcher = Path(__file__).resolve().parents[2] / "llm-wiki" / ("run.bat" if os.name == "nt" else "run.sh")
@@ -88,6 +91,7 @@ def format_content(result: dict[str, Any]) -> str:
             lines.append(f"    {item['snippet']}")
     if not result["items"]:
         lines.append("見つかりませんでした。語を変える、方式を hybrid にする、対象のフォルダがインデックス済みかを確認する (targets)")
+        lines.append(NOT_INDEXED)
     return "\n".join(lines + wiki_hint())
 
 
@@ -103,6 +107,7 @@ def format_names(result: dict[str, Any]) -> str:
         lines.append(f"[{index}] {'[フォルダ] ' if item['kind'] == 'folder' else ''}{item['path']}" + (f" | {extra}" if extra else ""))
     if not result["items"]:
         lines.append("途中までには見つかりませんでした。--folder で場所を絞って、もう一度" if result.get("cut") else "見つかりませんでした。語を短くする、拡張子の指定をはずす、--folder を広げる")
+        lines.append(NOT_INDEXED)
     return "\n".join(lines)
 
 
