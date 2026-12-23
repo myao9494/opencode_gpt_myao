@@ -389,6 +389,7 @@ class RealBrowserTests(unittest.TestCase):
         (root / "site").mkdir()
         (root / "site" / "index.html").write_text(PAGE, encoding="utf-8")
         (root / "site" / "result.html").write_text(RESULT, encoding="utf-8")
+        (root / "site" / "jump.html").write_text("<script>if (!location.search.includes('sei')) location.replace(location.href + '&sei=1')</script>", encoding="utf-8")
         handler = lambda *a, **k: LoginSiteHandler(*a, directory=str(root / "site"), **k)  # noqa: E731
         http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
         cls.httpd = socketserver.TCPServer(("127.0.0.1", 0), handler)
@@ -614,6 +615,13 @@ class RealUrlTests(RealBrowserTests):
             self.assertIn(url, out)
             self.assertIn("渡した URL のとおりに開きました", out)
 
+    def test_ページが自分でURLを変えたら_渡し方の不具合とは言わない(self) -> None:
+        url = f"{self.site}/jump.html?q=1"
+        code, out, _ = self.run_cli("open", url)
+        self.assertEqual(code, cli.URL_MISMATCH, out)
+        self.assertNotIn("渡し方の不具合", out)
+        self.assertIn(f"開いた URL: {url}&sei=1", out)
+
     def test_転送されたら_両方のURLを示して終了コード5(self) -> None:
         url = f"{self.site}/dl/report?id=1&kind=2"  # ログインしていないので、ログインの画面へ転送される
         code, out, _ = self.run_cli("open", url)
@@ -634,6 +642,16 @@ class UrlTests(unittest.TestCase):
             self.assertTrue(browser_lib.same_url(a, b), (a, b))
         for a, b in differ:
             self.assertFalse(browser_lib.same_url(a, b), (a, b))
+
+    def test_Google検索のページがURLに付け足した項目は_違いと見なさない(self) -> None:
+        # 1.21.5: Google は開いた後に &sei=… を付け足す。「渡し方の不具合」と出て、モデルが読むのをやめた
+        asked = "https://www.google.com/search?q=%E9%85%8D%E7%AD%8B+a%26b"
+        self.assertTrue(browser_lib.opened_as_requested(asked, asked + "&sei=AbC&ved=1"))
+        self.assertTrue(browser_lib.opened_as_requested("https://www.google.co.jp/search?q=a", "https://www.google.co.jp/search?q=a&sei=x"))
+        for current in ("https://www.google.com/search?q=other&sei=x", "https://www.google.com/sorry/index?q=1", "https://www.google.com/search?sei=x"):
+            self.assertFalse(browser_lib.opened_as_requested(asked, current), current)
+        for host in ("intranet.example", "www.google.com.evil.example"):  # ほかのサイトでは、付け足し (?error=login など) も違いとして知らせる
+            self.assertFalse(browser_lib.opened_as_requested(f"https://{host}/search?q=a", f"https://{host}/search?q=a&sei=x"), host)
 
     def test_ブラウザが違うURLを受け取ったら_渡し方の不具合として知らせる(self) -> None:
         out = io.StringIO()
