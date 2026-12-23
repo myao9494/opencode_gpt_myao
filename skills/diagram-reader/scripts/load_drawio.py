@@ -9,6 +9,7 @@
 変換の考え方:
   - 箱 (vertex) の座標は、親 (swimlane などの入れ物) の左上が基準なので、絶対座標にする
   - 箱の形: ellipse / terminator は楕円、rhombus / decision はひし形、それ以外は長方形 (円柱・書類などは、形の名前を付ける)
+  - アイコン (画像) は、名前があるか、矢印がつながっていれば、箱として読む (構成図の部品)。どちらも無い画像は飾りと見なす
   - ラベルは HTML のことがあるので、タグを外して文字にする (<br> は改行)
   - 矢印 (edge) は、source / target を結合先にする。矢じりは、endArrow / startArrow から決める
   - 矢印のラベルは、edge の value と、edge の子の edgeLabel の両方を読む
@@ -253,6 +254,7 @@ def model_to_scene(model: ET.Element) -> dict[str, Any]:
         return (ox + cell.x, oy + cell.y, cell.w, cell.h)
 
     elements: list[dict[str, Any]] = []
+    linked = {end for cell in cells.values() if cell.edge for end in (cell.source, cell.target) if end}
     labels_for_edge: dict[str, list[str]] = {}
     for cell in cells.values():  # 矢印の子の、ラベル用の箱
         if cell.vertex and cells.get(cell.parent) is not None and cells[cell.parent].edge:
@@ -273,6 +275,8 @@ def model_to_scene(model: ET.Element) -> dict[str, Any]:
                 elements.append({"id": cell.cid, "type": "text", "x": x, "y": y, "width": max(w, 1), "height": max(h, 1), "text": text, "fontSize": 14, "containerId": None})
             continue
         fill = cell.style.get("fillColor", "#ffffff")
+        if kind == "image" and (text or cell.cid in linked):
+            kind, shape_label, fill = "rectangle", "アイコン", "transparent"
         element = {"id": cell.cid, "type": "image" if kind == "image" else kind, "x": x, "y": y, "width": max(w, 1), "height": max(h, 1),
                    "backgroundColor": "transparent" if fill in ("none", "") else fill, "strokeColor": cell.style.get("strokeColor", "#000000"),
                    "strokeStyle": "dashed" if cell.style.get("dashed") == "1" else "solid",

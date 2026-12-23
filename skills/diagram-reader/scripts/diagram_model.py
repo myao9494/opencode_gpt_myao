@@ -217,9 +217,10 @@ def analyze(doc: dict[str, Any], name: str = "") -> Diagram:
     for e in els:
         counts[e.get("type", "?")] = counts.get(e.get("type", "?"), 0) + 1
     items: dict[str, Item] = {}
+    bound_ids = {b.get("elementId") for e in els for b in (e.get("startBinding"), e.get("endBinding")) if isinstance(b, dict)}
     for e in els:
         kind = e.get("type")
-        if kind in SHAPES or kind == "frame":
+        if kind in SHAPES or kind == "frame" or (kind == "image" and e.get("id") in bound_ids):  # 矢印がつながった画像は、箱と同じに読む
             items[e["id"]] = Item(e["id"], kind, bbox(e), fill=str(e.get("backgroundColor") or "transparent"), stroke=str(e.get("strokeColor") or ""),
                                   dashed=e.get("strokeStyle") in ("dashed", "dotted"), rounded=bool(e.get("roundness")), shape_label=str(e.get("shapeLabel") or ""))
             if kind == "frame" and e.get("name"):
@@ -491,7 +492,7 @@ def color_name(hex_color: str) -> str:
     return "ピンク"
 
 
-SHAPE_NAME = {"rectangle": "長方形", "ellipse": "楕円", "diamond": "ひし形", "text": "文字", "frame": "枠"}
+SHAPE_NAME = {"rectangle": "長方形", "ellipse": "楕円", "diamond": "ひし形", "text": "文字", "frame": "枠", "image": "画像"}
 
 
 def clip(text: str, limit: int, full: bool) -> str:
