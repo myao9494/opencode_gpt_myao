@@ -107,6 +107,16 @@ class NewTests(Base):
             self.assertEqual(tests.returncode, 0, tests.stderr)
             self.assertIn("Ran 1 test", tests.stderr)
 
+    def test_dataclassを使っても_ひな形のテストで読み込める(self) -> None:
+        """python-coding は dataclass を勧める。ひな形の読み込み方だと、dataclass を使った途端に全部のテストがエラーになっていた (2026-12-24 の試しで見つけた)。"""
+        self.run_cli("new", "calc-a", "--title", "題名", "--kind", "python")
+        self.run_cli("new", "kintai-c", "--title", "題名", "--kind", "browser")
+        for name, script in (("calc-a", "main.py"), ("kintai-c", "plan.py")):
+            path = self.skill(name) / "scripts" / script
+            path.write_text(path.read_text(encoding="utf-8").replace("from datetime import date\n", "from dataclasses import dataclass\nfrom datetime import date\n\n\n@dataclass\nclass Row:\n    name: str\n    yen: int = 0\n", 1), encoding="utf-8")
+            tests = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(self.skill(name) / "tests")], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(tests.returncode, 0, tests.stderr)
+
     def test_flowは構文として正しい(self) -> None:
         self.run_cli("new", "kintai-c", "--title", "題名", "--kind", "browser")
         compile((self.skill("kintai-c") / "scripts" / "flow.py").read_text(encoding="utf-8"), "flow.py", "exec")
