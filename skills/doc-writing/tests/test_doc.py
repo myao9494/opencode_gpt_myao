@@ -79,6 +79,9 @@ class DocTests(unittest.TestCase):
         self.assertTrue(draft.startswith("# 締付の作業手順書\n\n## 概要"))
         self.assertLess(draft.index("## 概要"), draft.index("## 手順"))
         self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK — 読み直し、書いた中身と同じで、節 2 個"), out)
+        self.assertRegex(out, r"手順の残り: 8\. 推敲.{0,40}スキル yomiyasu.{0,60}polish_draft\.md")  # 小さいモデルは、つないだ所で終わりにした
+        self.assertRegex(out, r"飛ばすのは.{0,20}「推敲は要らない」と言ったときだけ")
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK"), out)
         self.run_cli("join", ".handoff/doc_締付の手順")
         self.assertTrue((folder / "draft_2.md").exists())  # 上書きしない
 

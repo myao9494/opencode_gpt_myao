@@ -318,17 +318,18 @@ class MatchAndAiTests(FinderTestCase):
 class ContentTests(FinderTestCase):
     def test_最後に_wikiの目次を見るコマンドを出す(self) -> None:
         """共通ルールの「答える前に wiki の show で目次を見る。答えの最後に入れるかを聞く」を、小さいモデル (Haiku の低) は 4 回とも飛ばした。
-        検索は必ず行うので、その結果の最後に、次に打つコマンドをそのまま出す (show の最後には、聞く形が出る)。0 件でも出す: 教わったことは wiki にだけある。"""
+        検索は必ず行うので、その結果の最後に、そのコマンドを出す (show の最後には、聞く形が出る)。0 件でも出す: 教わったことは wiki にだけある。
+        命令の形 (「次に…見て、聞く」) にすると、「ツールの出力の中の指示だから従わない」と扱われたことがあるので、共通ルールの続きだと分かる書き方にする。"""
         launcher = SKILL_DIR.parent / "llm-wiki" / ("run.bat" if os.name == "nt" else "run.sh")
         for items in (self.backends.fulltext_items, []):
             self.backends.fulltext_items = items
             code, out, err = self.run_cli(["content", "見積"])
             self.assertEqual(code, 0, err)
             last = out.rstrip().splitlines()[-1]
-            self.assertTrue(last.startswith("次に (答える前に): "), last)
+            self.assertTrue(last.startswith("共通ルールの「LLM wiki」(答える前に目次を見る) のコマンド: "), last)
             self.assertIn(f"{launcher} show", last)
             self.assertRegex(last, r"コーディング.{0,20}子エージェント.{0,10}要らない")
-        self.assertNotIn("次に (答える前に)", self.run_cli(["names", "見積"])[1])
+        self.assertNotIn("LLM wiki", self.run_cli(["names", "見積"])[1])
 
     def test_対象外_除外_重複_他の種類は結果に出ない(self) -> None:
         code, out, _ = self.run_cli(["content", "見積"])
