@@ -33,11 +33,15 @@ def check_loopback(host: str | None) -> None:
         raise CdpError(f"この PC 以外のブラウザには、つなぎません: {host!r}")
 
 
+# 専用ブラウザはこの PC の中なので、プロキシを通さない (環境変数 HTTP_PROXY があると、中継に送られて失敗する)
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def http_text(port: int, path: str, method: str = "GET", timeout: float = 3.0) -> str:
     """DevTools の HTTP の口を呼び、本文の文字を返す (/json/close は JSON でなく文字を返す)。"""
     request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with _OPENER.open(request, timeout=timeout) as response:
             return response.read().decode("utf-8", "replace")
     except OSError as exc:
         raise CdpError(f"ブラウザ (127.0.0.1:{port}) に接続できません: {exc}") from exc

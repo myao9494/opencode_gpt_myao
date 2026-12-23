@@ -7,6 +7,7 @@
          認証情報らしい名前 (.env、*.pem、*.key など)・Office の一時ファイル (~$*)・.git は写さない。
          件数 (--max-files) か大きさ (--max-mb) を超えるときは、何も写さずに止める。
          同じ名前の写しのフォルダがあれば上書きせず、_2、_3 … にする。
+         使用中・権限が無いなどで写せないファイルは飛ばし、残りを写してから知らせる (終了コード 4)。
 - where: 写しのパスから、元の場所を出す (答えでは元の場所を示すため)。
 - list:  写しのフォルダの一覧と、元の場所。
 """
@@ -112,21 +113,39 @@ def cmd_copy(args: argparse.Namespace) -> int:
         raise CliError(f"合計 {total / 1_000_000:.1f} MB で、上限 {args.max_mb} MB を超えます。絞るか、--max-mb で上限を上げる(何も写していません)")
     folder = target_folder(args.name)
     records = []
+    failed: list[tuple[Path, str]] = []
     for src, rel in files:
         dest = folder / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dest)  # 元は読むだけ。更新日時も写す
-        records.append({"copy": rel.as_posix(), "source": str(src), "size": src.stat().st_size,
-                        "modified": datetime.fromtimestamp(src.stat().st_mtime).strftime("%Y-%m-%d %H:%M")})
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)  # 元は読むだけ。更新日時も写す
+            info = src.stat()
+        except OSError as exc:  # 使用中、権限が無い、パスが長すぎる、など
+            failed.append((src, exc.strerror or str(exc)))
+            dest.unlink(missing_ok=True)  # 途中まで写したもの
+            continue
+        records.append({"copy": rel.as_posix(), "source": str(src), "size": info.st_size,
+                        "modified": datetime.fromtimestamp(info.st_mtime).strftime("%Y-%m-%d %H:%M")})
+    if not records:
+        shutil.rmtree(folder, ignore_errors=True)  # いま作った、空のフォルダだけ
+        raise CliError(f"1 つも写せませんでした: {failed[0][0]}({failed[0][1]})。ほかのアプリで開いていないか、権限があるかを人に確かめてもらう")
     data = {"copied_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "sources": [str(s) for s in sources], "files": records}
     (folder / SOURCES).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     shown = folder.relative_to(Path.cwd())
-    print(f"写しました: {shown}({len(records)} 個、{total / 1_000_000:.1f} MB。写さなかった: {skip})")
+    copied = sum(rec["size"] for rec in records)
+    print(f"写しました: {shown}({len(records)} 個、{copied / 1_000_000:.1f} MB。対象外で写さなかった: {skip})")
     for rec in records[:30]:
         print(f"  {shown / rec['copy']}  ← {rec['source']}")
     if len(records) > 30:
         print(f"  …ほか {len(records) - 30} 個(全部は {shown / SOURCES})")
     print("写しを読む・探すのは自由。答えには元の場所を書く(写しのパスから元の場所は: where <写しのパス>)")
+    if failed:
+        print(f"写せなかったもの: {len(failed)} 個(このことを報告に書く。使用中なら、閉じてもらってからもう一度 copy)")
+        for src, reason in failed[:10]:
+            print(f"  {src}({reason})")
+        if len(failed) > 10:
+            print(f"  …ほか {len(failed) - 10} 個")
+        return 4
     return 0
 
 

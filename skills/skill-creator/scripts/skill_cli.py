@@ -28,6 +28,7 @@ from typing import Any, TextIO
 
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 NAME_MAX = 64
+BUILTIN_SKILLS = {"browser"}  # OpenCode が内蔵するスキル。同じ名前だと取り違えられる (1.21.5)
 VERIFY_FAILED = 6
 DESCRIPTION_MAX = 1024  # Agent Skills の仕様の上限
 DESCRIPTION_SOFT = 120  # これを超えたら注意 (説明文は毎回すべての会話で読まれる)
@@ -218,6 +219,17 @@ def is_harness(folder: Path) -> bool:
     return (folder / "skills").is_dir() and (folder / "agents").is_dir() and (folder / "AGENTS.md").is_file()
 
 
+def is_dev_repo(folder: Path) -> bool:
+    """開発用のリポジトリか (GitHub などのリモートがある)。会社の写しにも、ブリッジのアプリが .git を作るが、リモートは無い。"""
+    git = folder / ".git"
+    if git.is_file():  # git worktree
+        return True
+    try:
+        return '[remote "' in (git / "config").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
 def harness_root() -> Path:
     """大元 (OpenCode のハーネス) の場所。環境変数 OPENCODE_HARNESS_DIR、無ければこのスクリプトから 3 つ上 (リンクはたどる)。"""
     env = os.environ.get("OPENCODE_HARNESS_DIR")
@@ -237,7 +249,7 @@ def global_parent(work: Path) -> tuple[Path, str]:
     if is_harness(work):
         return work / "skills", "direct"
     root = harness_root()
-    if is_harness(root) and (root / ".git").exists():
+    if is_harness(root) and is_dev_repo(root):
         return root / "skills", "direct"
     return work / ".handoff" / "skill-global", "draft"
 
@@ -290,6 +302,8 @@ def cmd_init(args: argparse.Namespace, out: TextIO) -> int:
     name = args.name
     if not NAME_RE.match(name) or len(name) > NAME_MAX:
         raise SkillError(f"名前「{name}」は使えません。英小文字・数字・ハイフンで、{NAME_MAX} 文字まで(例: cost-report)")
+    if name in BUILTIN_SKILLS:
+        raise SkillError(f"名前「{name}」は、OpenCode の内蔵スキルと同じ名前なので使えません(取り違えられる。別の名前にする)")
     if not args.scope and not args.dir:
         print("エラー: 置き場所を --scope local か --scope global で指定してください(先に where で候補を見て、ユーザーに確認を取る)", file=out)
         raise SystemExit(2)
@@ -433,6 +447,8 @@ def check_folder(folder: Path, require_evals: bool = True) -> tuple[list[str], l
         errors.append("frontmatter に name がありません")
     elif not NAME_RE.match(name) or len(name) > NAME_MAX:
         errors.append(f"name「{name}」は使えません(英小文字・数字・ハイフン、{NAME_MAX} 文字まで)")
+    elif name in BUILTIN_SKILLS:
+        errors.append(f"name「{name}」は、OpenCode の内蔵スキルと同じ名前です(取り違えられる。別の名前にする)")
     elif name != folder.name:
         errors.append(f"name「{name}」がフォルダ名「{folder.name}」と違います(同じにする)")
     if not description:
@@ -626,7 +642,7 @@ def cmd_check(args: argparse.Namespace, out: TextIO) -> int:
 
 def cmd_test(args: argparse.Namespace, out: TextIO) -> int:
     folder = Path(args.folder).resolve()
-    errors, notes = check_folder(folder)
+    errors, notes = check_folder(folder, require_evals=not args.no_evals)
     print(f"点検: エラー {len(errors)} 件、注意 {len(notes)} 件", file=out)
     for message in errors:
         print(f"エラー: {message}", file=out)
@@ -890,6 +906,7 @@ def build_parser() -> argparse.ArgumentParser:
     check.set_defaults(func=cmd_check)
     test = sub.add_parser("test", help="点検と tests/ の単体テストをまとめて動かす")
     test.add_argument("folder")
+    test.add_argument("--no-evals", action="store_true", help="evals/evals.json を見ない (evals を付ける前からあるスキルを直したとき)")
     test.add_argument("--timeout", type=int, default=600, help="単体テストの時間の上限 (秒)")
     test.set_defaults(func=cmd_test)
     trial = sub.add_parser("trial", help="opencode run で evals の依頼を送り、スキルが使われるかを数える")

@@ -9,12 +9,12 @@
   task-update <ID> [--title] [--start] [--last-day] [--progress 0-100] [--todo] [--memo-file F] [--dry-run]
   task-link <ID> --note <ノートのパス> [--dry-run]   タスクと Obsidian のノートをつなぐ (タスクの hyperlink にノートの絶対パス)
   task-note <ID> [--dry-run]    既存のタスクのノートを、ガントの「O」と同じに作り (あれば再利用し)、ノートのパスを返す
-  diff <A> <B> [--page-a N] [--page-b N] [--threshold 0.1] [--max-rects 10] [--open]   画像・PDF・図面の差分を数値で
+  diff <A> <B> [--page-a N] [--page-b N] [--threshold 0.1] [--max-rects 10] [--open]   画像・PDF・図面の差分を数値で (ページは 1 から)
   recent [--limit 件数]         ファイルマネージャーで最近開いたフォルダ
   review <パス>               ノート・フォルダー・ファイルの前回のコミットからの変更と、人が差分ツールで見る URL (読み取りだけ)
 
 日付は YYYY-MM-DD。--last-day は「最終日」(その日を含む)。ガントの保存形式 (終了日 = 最終日の翌日) への変換は、ここで行う。
-書き込み (task-add、task-update、task-link、task-note) は、先に --dry-run で内容を見せてから行う。削除・コマンドの実行・OS のアプリ起動はできない。
+書き込みは task-add、task-update、task-link、task-note だけ (--dry-run は、試すよう頼まれたときに付ける)。削除・コマンドの実行・OS のアプリ起動はできない。
 終了コード: 0 成功、2 使い方・設定・アプリのエラー、3 アプリに接続できない。
 """
 from __future__ import annotations
@@ -540,7 +540,10 @@ def cmd_diff(config: core.Config, args: argparse.Namespace, cwd: Path, out: Text
         if not path.is_file():
             raise core.AppsError(f"ファイルがありません: {raw}")
         paths.append(str(path))
-    body = {"path_a": paths[0], "path_b": paths[1], "page_a": args.page_a, "page_b": args.page_b, "threshold": args.threshold, "max_rects": args.max_rects, "open_browser": args.open}
+    if min(args.page_a, args.page_b) < 1:
+        raise core.AppsError("ページは 1 から数えます (--page-a 1 が 1 ページ目)")
+    # アプリの API は 0 から数える
+    body = {"path_a": paths[0], "path_b": paths[1], "page_a": args.page_a - 1, "page_b": args.page_b - 1, "threshold": args.threshold, "max_rects": args.max_rects, "open_browser": args.open}
     r = core.request_json(config, "diff", "POST", "/api/ecosystem/diff", body=body, timeout=core.DIFF_TIMEOUT)
     align = r.get("alignment") or {}
     align_text = ("成功" if align.get("success") else "失敗") + (f" ({align.get('method')})" if align.get("method") else "") + (f"。注意: {align['warning']}" if align.get("warning") else "")
@@ -582,7 +585,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("task", help="タスク 1 件の詳しい内容")
     p.add_argument("id", type=int)
     p.add_argument("--max-chars", type=int, default=1500, help="メモを表示する文字数")
-    p = sub.add_parser("task-add", help="タスクを作る (先に --dry-run)")
+    p = sub.add_parser("task-add", help="タスクを作る")
     p.add_argument("--title", required=True)
     p.add_argument("--start", required=True, help="開始日 YYYY-MM-DD")
     p.add_argument("--last-day", help="最終日 YYYY-MM-DD (その日を含む。省略すると開始日と同じ 1 日)")
@@ -591,7 +594,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--memo-file", help="メモの本文 (UTF-8 のファイル。.handoff/ に書く)")
     p.add_argument("--with-note", action="store_true", help="タスクと一緒に、Obsidian のノートも作る (ガントの「O」と同じ。ノートのパスが返る)")
     p.add_argument("--dry-run", action="store_true")
-    p = sub.add_parser("task-update", help="タスクを変える (先に --dry-run)")
+    p = sub.add_parser("task-update", help="タスクを変える")
     p.add_argument("id", type=int)
     p.add_argument("--title")
     p.add_argument("--start", help="開始日 YYYY-MM-DD")
@@ -600,18 +603,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--todo")
     p.add_argument("--memo-file", help="メモを、このファイルの中身で置き換える")
     p.add_argument("--dry-run", action="store_true")
-    p = sub.add_parser("task-link", help="タスクと Obsidian のノートをつなぐ (先に --dry-run)")
+    p = sub.add_parser("task-link", help="タスクと Obsidian のノートをつなぐ")
     p.add_argument("id", type=int)
     p.add_argument("--note", required=True, help="ノートのパス (.md。名前は 名前【ID】.md にする)")
     p.add_argument("--dry-run", action="store_true")
-    p = sub.add_parser("task-note", help="既存のタスクの Obsidian のノートを作り、パスを返す (先に --dry-run)")
+    p = sub.add_parser("task-note", help="既存のタスクの Obsidian のノートを作り、パスを返す")
     p.add_argument("id", type=int)
     p.add_argument("--dry-run", action="store_true")
     p = sub.add_parser("diff", help="画像・PDF・図面の差分を数値で (差分のアプリ)")
     p.add_argument("a")
     p.add_argument("b")
-    p.add_argument("--page-a", type=int, default=0, help="A のページ (0 から)")
-    p.add_argument("--page-b", type=int, default=0, help="B のページ (0 から)")
+    p.add_argument("--page-a", type=int, default=1, help="A のページ (1 から。既定 1)")
+    p.add_argument("--page-b", type=int, default=1, help="B のページ (1 から。既定 1)")
     p.add_argument("--threshold", type=float, default=0.1)
     p.add_argument("--max-rects", type=int, default=10)
     p.add_argument("--open", action="store_true", help="結果を、ブラウザでも開く (人が見るとき)")

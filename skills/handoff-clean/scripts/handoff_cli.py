@@ -55,7 +55,7 @@ class Entry:
     path: Path
     rel: str  # .handoff からの相対パス (/ 区切り)
     size: int
-    age_days: float
+    age_days: float  # .handoff/ に来てからの日数 (更新日時と作った日時の、新しい方から数える)
 
 
 @dataclass
@@ -120,7 +120,9 @@ def scan(base: Path, now: float) -> Scan:
                 continue
             if not stat.S_ISREG(info.st_mode):
                 continue
-            entries.append(Entry(path, path.relative_to(base).as_posix(), info.st_size, max(0.0, (now - info.st_mtime) / 86400)))
+            # 写し (local-copy や控え) は、元の古い更新日時のまま来る。作った日時 (Windows) / 状態が変わった日時 (Mac) の方が新しければ、そちらから数える
+            newest = max(info.st_mtime, info.st_ctime)
+            entries.append(Entry(path, path.relative_to(base).as_posix(), info.st_size, max(0.0, (now - newest) / 86400)))
     entries.sort(key=lambda e: (-e.age_days, e.rel))
     return Scan(entries, skipped, trash_files, trash_bytes)
 

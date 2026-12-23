@@ -199,6 +199,7 @@ class HttpTests(Base):
                 self.assertEqual(cli.search_rag(cli.load_config(self.config), "手数料", Path("C:/notes"), 5), [{"full_path": "C:/x.md"}])
             conf = cli.load_config(self.config)
             self.assertFalse(conf.use_system_proxy)  # requests で送るとき (Windows 認証) も同じ
+            self.assertFalse(cli.load_config(self.root / "無い.json").use_system_proxy)  # 設定ファイルが無いときの既定 (127.0.0.1) も
 
     def test_401でWindows認証を求められたら理由を出す(self) -> None:
         conf = cli.load_config(self.config)

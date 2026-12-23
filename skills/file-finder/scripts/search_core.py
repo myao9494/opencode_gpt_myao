@@ -172,6 +172,16 @@ def resolve_scope(config: Config, folder: str | None) -> list[str]:
 # HTTP
 # ---------------------------------------------------------------------------
 
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def open_url(request: urllib.request.Request, timeout: float) -> Any:
+    """この PC の中のアプリには、プロキシを通さずにつなぐ (環境変数 HTTP_PROXY があると、中継に送られて失敗する)。"""
+    if (urllib.parse.urlsplit(request.full_url).hostname or "") in LOOPBACK_HOSTS:
+        return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=timeout)
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
 def http_json(url: str, *, data: dict | None = None, headers: dict | None = None, timeout: int = 15) -> Any:
     body = json.dumps(data).encode("utf-8") if data is not None else None
     request = urllib.request.Request(url, data=body, method="POST" if data is not None else "GET")
@@ -181,7 +191,7 @@ def http_json(url: str, *, data: dict | None = None, headers: dict | None = None
     for key, value in (headers or {}).items():
         request.add_header(key, value)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with open_url(request, timeout) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")[:200]

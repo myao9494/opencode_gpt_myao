@@ -1,7 +1,7 @@
 """登場人物を覚えるための補助コマンド (スキル people から呼ぶ)。
 
   who        : 人物ノートの要点と、メールのキャッシュから集計したやり取りを、短く返す (読み取りだけ)
-               who 名前・アドレス… / who --mail メールID (そのメールの全員) / who --self (自分)
+               who 名前・アドレス… / who --mail メールID (そのメールの全員) / who --self (自分)。--all で要点とメモを全部
   candidates : やり取りが多いのに人物ノートが無い人の一覧 (登録の候補。読み取りだけ)
   new        : 人物ノートを作る (people/氏名.md)。同じ氏名・同じアドレスがあれば作らない
   set        : 人物ノートの項目を直す・足す (所属、役割、関係、別名、アドレス、要点)
@@ -558,7 +558,7 @@ STATUS_NOTE = {
 }
 
 
-def person_block(person: Person, vault: Path, cache: MailCache, me: Person | None, role: str = "") -> list[str]:
+def person_block(person: Person, vault: Path, cache: MailCache, me: Person | None, role: str = "", everything: bool = False) -> list[str]:
     head = " / ".join(v for v in (person.text("relation"), person.text("role")) if v)
     lines = [f"## {person.name}" + (f" ({head})" if head else "") + (f" — {role}" if role else "") + STATUS_NOTE[person.status]]
     facts = []
@@ -571,12 +571,13 @@ def person_block(person: Person, vault: Path, cache: MailCache, me: Person | Non
     if facts:
         lines.append("- " + " / ".join(facts))
     points = person.section(POINT_HEADING)
-    for point in points[:POINTS_SHOWN]:
-        lines.append(f"- 要点: {point}")
-    if len(points) > POINTS_SHOWN:
-        lines.append(f"- 要点は、ほか {len(points) - POINTS_SHOWN} 行 (ノートを読む)")
-    for memo in person.section(MEMO_HEADING)[-MEMOS_SHOWN:]:
-        lines.append(f"- メモ: {memo}")
+    memos = person.section(MEMO_HEADING)
+    shown_points = points if everything else points[:POINTS_SHOWN]
+    shown_memos = memos if everything else memos[-MEMOS_SHOWN:]
+    lines += [f"- 要点: {point}" for point in shown_points] + [f"- メモ: {memo}" for memo in shown_memos]
+    hidden = (len(points) - len(shown_points), len(memos) - len(shown_memos))
+    if any(hidden):
+        lines.append(f"- (ほかに 要点 {hidden[0]} 行・メモ {hidden[1]} 行。全部は who 名前 --all)")
     if not person.is_self:
         lines += [f"- {l}" for l in stats_lines(person.keys, cache, me)]
     lines.append(f"- ノート: {person.path.relative_to(vault).as_posix()}")
@@ -597,7 +598,7 @@ def matching_people(people: list[Person], keys: set[str]) -> list[Person]:
     return [p for p in people if p.keys & keys]
 
 
-def cmd_who(vault: Path, people: list[Person], cache: MailCache, queries: list[str], mail_ref: str | None, self_only: bool, out: TextIO) -> int:
+def cmd_who(vault: Path, people: list[Person], cache: MailCache, queries: list[str], mail_ref: str | None, self_only: bool, out: TextIO, everything: bool = False) -> int:
     me_list = [p for p in people if p.is_self]
     me = me_list[0] if me_list else None
     blocks: list[list[str]] = []
@@ -638,7 +639,7 @@ def cmd_who(vault: Path, people: list[Person], cache: MailCache, queries: list[s
             continue
         found = [p for p in people if any(key in k for k in p.keys) or key in norm_key(p.path.stem)]
         if found:
-            blocks += [person_block(p, vault, cache, me) for p in found]
+            blocks += [person_block(p, vault, cache, me, everything=everything) for p in found]
             continue
         parties: dict[str, Party] = {}
         for mail in cache.mails:
@@ -893,6 +894,7 @@ def build_parser() -> argparse.ArgumentParser:
     who.add_argument("queries", nargs="*", help="氏名・呼び方・アドレス (一部でよい。複数可)")
     who.add_argument("--mail", help="このメール (キャッシュの ID) の差出人・宛先・CC の全員")
     who.add_argument("--self", action="store_true", help="自分のノート")
+    who.add_argument("--all", action="store_true", help="要点とメモを省かずに全部出す (名前で引くとき)")
     cand = sub.add_parser("candidates", help="やり取りが多いのに未登録の人 (読み取りだけ)")
     cand.add_argument("--since", type=int, default=90, help="直近の日数 (既定 90)")
     cand.add_argument("--min", type=int, default=3, help="この通数以上 (既定 3)")
@@ -941,7 +943,7 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
         if args.command in ("who", "candidates"):
             cache = MailCache(cache_path or mail_cache_path())
             if args.command == "who":
-                return cmd_who(vault, people, cache, args.queries, args.mail, args.self, out)
+                return cmd_who(vault, people, cache, args.queries, args.mail, args.self, out, args.all)
             return cmd_candidates(people, cache, max(1, args.since), max(1, args.min), max(1, args.limit), moment, out)
         if args.command == "new":
             return cmd_new(folder, vault, people, args, moment, out)

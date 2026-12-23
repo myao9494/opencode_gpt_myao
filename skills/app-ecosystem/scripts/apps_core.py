@@ -42,6 +42,8 @@ DEFAULT_LINKS = {
 }
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 DEFAULT_TIMEOUT = 5.0
+# つなぐ先はこの PC の中だけなので、プロキシを通さない (環境変数 HTTP_PROXY があると、中継に送られて失敗する)
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 DIFF_TIMEOUT = 120.0  # PDF・CAD の変換と位置合わせは時間がかかる
 
 
@@ -95,7 +97,7 @@ def request_json(config: Config, app: str, method: str, path: str, *, query: dic
     data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, method=method, headers={"Accept": "application/json", **({"Content-Type": "application/json"} if data else {})})
     try:
-        with urllib.request.urlopen(req, timeout=timeout or config.timeout) as resp:
+        with _OPENER.open(req, timeout=timeout or config.timeout) as resp:
             raw = resp.read()
     except urllib.error.HTTPError as exc:
         detail = ""

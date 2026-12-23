@@ -1,6 +1,7 @@
 """Obsidian の Vault にノートを保存・修正するときの補助コマンド (スキル vault-notes から呼ぶ)。
 
   today    : 今日の日付と時刻、今日のフォルダーの場所、今週・来週とこれから 14 日の曜日を調べる (--create でフォルダーを作る)
+             Vault の外でも使える (今日のフォルダーは出さない)
   new-note : 新しいノートを、frontmatter つきで、今日のフォルダー (または指定の場所) に作る。上書きはしない
              --gantt-id でガントのタスクとつなぐ名前 (名前【ID】.md) にする
              frontmatter は created・modified (同じ値)・ai_generated・ai_reviewed・tags の順 (Vault の AGENTS.md の決まり)。
@@ -9,7 +10,6 @@
   mark-edit: AI が既存のノートを直した後に、frontmatter の状態を「AI が直した・未レビュー」にする (ai_edited と ai_reviewed: false)
   unreviewed: 人のレビューが済んでいない AI のノート (作った・直した) と、印の付け忘れの疑いを一覧にする (読み取りだけ)
   related  : キーワードに関連する既存のノートを探す (名前・タグ・本文。リンクを入れる相手を探す。読み取りだけ)
-  tags     : Vault で使われているタグの一覧と件数 (新しいタグを作る前に、既存のものを探す。読み取りだけ)
 
 LLM は現在時刻を知らないことがあるので、日付と時刻はこのコマンドの値を使う。
 書き込むのは、Vault の中だけ。.obsidian などのドットで始まる場所、Vault の外には書かない。削除はしない。
@@ -288,17 +288,6 @@ def report_check(problems: list[str], ok_text: str, out: TextIO) -> int:
     return 0
 
 
-def note_tags(front: str) -> list[str]:
-    """frontmatter の tags (- の並び、または [a, b])。"""
-    match = re.search(r"(?m)^tags:[ \t]*(.*)$((?:\r?\n[ \t]+-[^\r\n]*)*)", front)
-    if not match:
-        return []
-    inline = match.group(1).strip()
-    if inline.startswith("["):
-        return [t.strip().strip("'\"") for t in inline.strip("[]").split(",") if t.strip()]
-    return [line.strip()[1:].strip().strip("'\"") for line in match.group(2).splitlines() if line.strip()]
-
-
 def verify_new_note(target: Path, now: dt.datetime, tags: list[str], body: str) -> list[str]:
     """作ったノートを読み直す: frontmatter の印・タグと、本文が、渡したとおりか。"""
     try:
@@ -346,6 +335,14 @@ def calendar_lines(now: dt.datetime) -> list[str]:
         weeks.append(f"{label}: {day_label(start, today)}〜{day_label(start + dt.timedelta(days=6), today)}")
     days = " ".join(day_label(today + dt.timedelta(days=n), today) for n in range(14))
     return [" / ".join(weeks), f"これから 14 日: {days}"]
+
+
+def cmd_today_outside(now: dt.datetime, out: TextIO) -> int:
+    """Vault の外での today: 日付と曜日だけ (ガントの期限や予定の日付にも使うため)。"""
+    out.write(f"日付: {now:%Y-%m-%d} ({WEEKDAYS[now.weekday()]}) / いま: {stamp(now)}\n")
+    out.write("".join(line + "\n" for line in calendar_lines(now)))
+    out.write("(Vault の外なので、今日のフォルダーは出しません)\n")
+    return 0
 
 
 def cmd_today(vault: Path, pattern: str, now: dt.datetime, create: bool, out: TextIO) -> int:
@@ -826,7 +823,7 @@ def cmd_backup(vault: Path, now: dt.datetime, note: str, cwd: Path, out: TextIO)
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vault_cli", description="Vault にノートを保存・修正するときの補助 (削除はしない)")
     sub = parser.add_subparsers(dest="command", required=True)
-    today = sub.add_parser("today", help="今日の日付・時刻・フォルダー")
+    today = sub.add_parser("today", help="今日の日付・時刻・曜日と、今日のフォルダー (Vault の外では日付と曜日だけ)")
     today.add_argument("--create", action="store_true", help="今日のフォルダーを作る")
     new = sub.add_parser("new-note", help="新しいノートを作る (上書きしない)")
     new.add_argument("--title", required=True, help="ノートの題名 (ファイル名になる)")
@@ -859,7 +856,12 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
     work = (cwd or Path.cwd()).resolve()
     moment = now or dt.datetime.now()
     try:
-        vault = find_vault(work)
+        try:
+            vault = find_vault(work)
+        except VaultError:
+            if args.command == "today" and not args.create:
+                return cmd_today_outside(moment, out)
+            raise
         pattern = load_daily_pattern(config_path)
         if args.command == "today":
             return cmd_today(vault, pattern, moment, args.create, out)

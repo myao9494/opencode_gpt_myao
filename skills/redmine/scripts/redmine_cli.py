@@ -93,6 +93,24 @@ IMAGE_SUFFIXES = attach.IMAGE_SUFFIXES
 VERIFY_FAILED = 6  # 書き込んだ後の検査で、問題が見つかった
 
 
+def check_save_path(raw: str, cwd: Path) -> Path:
+    """--out の保存先。作業フォルダの .handoff/ の中だけ (`..` やリンクを解いた後の場所で確かめる)。"""
+    path = Path(raw)
+    target = (path if path.is_absolute() else cwd / path).resolve()
+    if (cwd / ".handoff").resolve() not in target.parents:
+        raise RedmineError(f"--out は、作業フォルダの .handoff/ の中だけです (例: .handoff/redmine_1234.md): {raw}")
+    return target
+
+
+def unique(path: Path) -> Path:
+    """同じ名前があれば _2、_3 … を付ける (前に保存した結果を上書きしない)。"""
+    candidate, number = path, 2
+    while candidate.exists():
+        candidate = path.with_name(f"{path.stem}_{number}{path.suffix}")
+        number += 1
+    return candidate
+
+
 class Output:
     """出力をためて、最後に画面かファイルへ。画面は max_chars で切る。"""
 
@@ -114,8 +132,7 @@ class Output:
     def emit(self, out: TextIO, cwd: Path, save: str | None, max_chars: int) -> None:
         text = "\n".join(self.lines).rstrip() + "\n"
         if save:
-            path = Path(save)
-            path = path if path.is_absolute() else cwd / path
+            path = unique(check_save_path(save, cwd))
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
             out.write(f"保存しました: {path} ({len(text):,} 文字。read で読む)\n")
@@ -873,7 +890,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     def outputs(p: argparse.ArgumentParser, max_chars: int = 12000) -> None:
-        p.add_argument("--out", help="結果をファイルに保存する (例: .handoff/redmine_123.md)")
+        p.add_argument("--out", help="結果を .handoff/ の中のファイルに保存する (例: .handoff/redmine_123.md。同じ名前があれば _2 を付ける)")
         p.add_argument("--max-chars", type=int, default=max_chars, help=f"画面に出す文字数の上限 (既定 {max_chars})")
 
     sub.add_parser("check", help="接続とログインの確認")
@@ -1002,6 +1019,8 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
     try:
         if getattr(args, "limit", 1) < 1 or getattr(args, "limit", 1) > 500:
             raise RedmineError("--limit は 1〜500")
+        if getattr(args, "out", None):
+            check_save_path(args.out, work)  # Redmine に聞く前に断る
         config = core.load_config(config_path)
         client = core.Client(config)
         for warning in config.warnings:

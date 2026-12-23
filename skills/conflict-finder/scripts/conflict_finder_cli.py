@@ -21,6 +21,7 @@ import re
 import ssl
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -32,6 +33,7 @@ import windows_http  # noqa: E402  (同じフォルダの写し)
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_URL = "http://127.0.0.1:8079"
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 SKIP_DIRS = {"node_modules", "_trash"}  # ドットで始まるフォルダ (.git、.handoff、.obsidian、.trash) も見ない
 MAX_FILE_BYTES = 2_000_000
 LINE_CHARS = 120
@@ -56,11 +58,18 @@ class Config:
     warnings: list[str] = field(default_factory=list)
 
 
+def direct_if_local(config: Config) -> Config:
+    """この PC の中のアプリには、プロキシを通さずにつなぐ (環境変数 HTTP_PROXY があると、中継に送られて失敗する)。"""
+    if (urllib.parse.urlsplit(config.url).hostname or "") in LOOPBACK_HOSTS:
+        config.use_system_proxy = False
+    return config
+
+
 def load_config(path: Path | None = None) -> Config:
     path = path or SKILL_DIR / "config.local.json"
     config = Config()
     if not path.is_file():
-        return config
+        return direct_if_local(config)
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
@@ -73,7 +82,7 @@ def load_config(path: Path | None = None) -> Config:
     config.windows_auth = data.get("windows_auth", True) is not False
     if not config.verify_ssl:
         config.warnings.append("注意: 証明書を確かめずに接続しています (verify_ssl: false)")
-    return config
+    return direct_if_local(config)
 
 
 # ---------------------------------------------------------------- RAG (全文検索のサーバー)

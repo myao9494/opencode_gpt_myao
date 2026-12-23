@@ -403,7 +403,7 @@ def read_exported(out_dir: Path) -> tuple[dict[str, Path], dict[str, str], dict[
     links: dict[str, str] = {}
     listing = out_dir / "exported.tsv"
     if not listing.is_file():
-        return ok, failed
+        return ok, failed, links
     for line in listing.read_text(encoding="utf-8-sig").splitlines():
         parts = line.split("\t")
         if len(parts) < 3 or not parts[0]:

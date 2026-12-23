@@ -16,6 +16,7 @@ SKILL_DIR = Path(__file__).resolve().parents[1]
 HANDOFF_BLOCK = SKILL_DIR / "handoff-block.md"
 MAX_STEPS = 60  # 大きすぎると、迷走したときに止まらない (ハーネスの整合性テストと同じ上限)
 VERIFY_FAILED = 6
+BUILTIN_NAMES = {"build", "plan", "general", "explore", "browser"}  # OpenCode の内蔵のエージェントとスキル。同じ名前だと取り違えられる (1.21.5)
 ACTIONS = {"read", "edit", "shell", "skill", "subagent", "webfetch", "websearch", "external_directory", "question", "todowrite", "doom_loop", "task"}
 
 
@@ -88,6 +89,8 @@ def check_file(path: Path) -> list[str]:
     problems: list[str] = []
     if not re.fullmatch(r"[a-z][a-z0-9-]*\.md", path.name):
         problems.append(f"ファイル名は 英小文字とハイフン.md ({path.name})")
+    if path.stem in BUILTIN_NAMES:
+        problems.append(f"OpenCode の内蔵と同じ名前です ({path.stem})。取り違えられるので、別の名前にする")
     parts = [p.lower() for p in path.resolve().parts]
     if ".config" in parts and "opencode" in parts:
         problems.append("共通の設定のフォルダ (.config/opencode) に置いています。作業フォルダの .opencode/agents/ に置く (本番へは人が写す)")

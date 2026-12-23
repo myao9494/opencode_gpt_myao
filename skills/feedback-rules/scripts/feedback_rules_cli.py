@@ -58,11 +58,22 @@ def skill_name(text: str) -> str:
     return m.group(1).strip("\"'")
 
 
+def is_dev_repo(folder: Path) -> bool:
+    """開発用のリポジトリか (GitHub などのリモートがある)。会社の写しにも、ブリッジのアプリが .git を作るが、リモートは無い。"""
+    git = folder / ".git"
+    if git.is_file():  # git worktree
+        return True
+    try:
+        return '[remote "' in (git / "config").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
 def shipped_copy(path: Path) -> Path | None:
-    """運ばれたハーネスの写しの中なら、そのハーネスのフォルダ。"""
+    """運ばれたハーネスの写し (ZIP やブリッジのアプリで置いたもの) の中なら、そのハーネスのフォルダ。"""
     for parent in path.parents:
         if (parent / "sample_opencode.json").is_file() and (parent / "AGENTS.md").is_file():
-            return None if (parent / ".git").exists() else parent
+            return None if is_dev_repo(parent) else parent
     return None
 
 

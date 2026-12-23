@@ -7,7 +7,7 @@ Karpathy の LLM Wiki と、Anthropic の「The components of agent memory」(20
 原典 (ノート・資料) は読むだけで、AI が wiki のページ (原典への地図) を書き、目次と記録を保つ。
 
   init     : wiki のフォルダに目次 (index.md) と記録 (log.md) を作る (あれば何もしない)。--purpose で目的を書く
-  show     : 目次と、最近の記録を見せる (質問に答える前に読む。読み取りだけ)
+  show     : 目次と、最近の記録を見せる (質問に答える前に読む)。--title でページの中身を見せる (読み取りだけ)
   search   : wiki のページを語で探す (名前・要約・本文。読み取りだけ)
   draft    : 既存のページの本文を、直すための下書き (.handoff/wiki/) に書き出す
   put      : 下書きから、ページを作る・直す (--update)。目次を作り直し、記録に 1 件足す (--dry-run は確かめるだけ)
@@ -485,7 +485,7 @@ def cmd_show(store: Store, now: dt.datetime, count: int, out: TextIO) -> int:
         out.write(PROPOSE)
         return 0
     _, body = split_front(read_text(store.wiki / INDEX))
-    out.write(f"場所: {store.wiki.as_posix()} (どのフォルダから呼んでも同じ wiki。ページは この中の「題名.md」を read で読む)\n\n")
+    out.write(f"場所: {store.wiki.as_posix()} (どのフォルダから呼んでも同じ wiki。ページの中身は show --title \"題名\" で読む)\n\n")
     out.write(body.replace(MARKER + "\n", "").strip("\n") + "\n")
     logs = last_logs(store, count)
     if logs:
@@ -497,8 +497,20 @@ def cmd_show(store: Store, now: dt.datetime, count: int, out: TextIO) -> int:
         days = (now.date() - dt.date.fromisoformat(lints[-1])).days if lints else None
         if days is None or days >= 30:
             out.write(f"\nメモ: 最後の整理 (lint) から {'一度も整理していない' if days is None else f'{days} 日'}。頼まれたら、または答えた後に一言「整理できます」と伝える\n")
-    out.write("\n使い方: 関係するページを read で読み、ページの「出典」から原典を読んで確かめてから答える (wiki は根拠にしない)\n\n")
+    out.write("\n使い方: 関係するページを show --title \"題名\" で読み、ページの「出典」から原典を読んで確かめてから答える (wiki は根拠にしない)\n\n")
     out.write(PROPOSE)
+    return 0
+
+
+def cmd_show_page(store: Store, titles: list[str], out: TextIO) -> int:
+    """ページの中身。会社の設定では、作業フォルダの外 (コンフィグの wiki/) を read で開けないので、ここで出す。"""
+    for number, title in enumerate(titles):
+        info = page_info(find_page(store, title))
+        kind = RETIRED if info["status"] == "retired" else info["type"]
+        out.write(("\n" if number else "") + f"# [[{info['name']}]]\n種類: {kind} / 更新: {info['updated'] or info['created']} / 要約: {info['summary']}\n\n")
+        out.write(info["body"].strip("\n") + "\n")
+        if info["type"] != TAUGHT:
+            out.write("\n(AI のまとめ。根拠にせず、出典の原典を読んで確かめてから答える)\n")
     return 0
 
 
@@ -528,7 +540,7 @@ def cmd_search(store: Store, terms: list[str], limit: int, out: TextIO) -> int:
     for score, info, hits in scored[:limit]:
         kind = RETIRED if info["status"] == "retired" else info["type"]
         out.write(f"| [[{info['name']}]] | {kind} | {info['summary']} | {score} | {' '.join(hits)} |\n")
-    out.write(f"({len(scored)} 件中 {min(len(scored), limit)} 件。点数は 名前 3・要約 2・本文 1)\n")
+    out.write(f"({len(scored)} 件中 {min(len(scored), limit)} 件。点数は 名前 3・要約 2・本文 1。中身は show --title \"題名\")\n")
     return 0
 
 
@@ -819,6 +831,7 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--purpose", help="この wiki で何を大事にするか (目次の「目的」)")
     show = sub.add_parser("show", help="目次と最近の記録 (読み取りだけ)")
     show.add_argument("--log", type=int, default=5, help="見せる記録の件数")
+    show.add_argument("--title", nargs="+", help="目次の代わりに、このページの中身を見せる (複数可)")
     search = sub.add_parser("search", help="wiki のページを語で探す (読み取りだけ)")
     search.add_argument("terms", nargs="+")
     search.add_argument("--limit", type=int, default=10)
@@ -861,6 +874,8 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
         store = Store(wiki_root(), work, Vault(found_vault) if found_vault else None)
         if args.command == "init":
             return cmd_init(store, moment, args.purpose, out)
+        if args.command == "show" and args.title:
+            return cmd_show_page(store, args.title, out)
         if args.command == "show":
             return cmd_show(store, moment, max(1, args.log), out)
         if args.command == "search":
