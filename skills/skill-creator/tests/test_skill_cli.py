@@ -215,6 +215,9 @@ class InitTests(Base):
         for rel in ["run.bat", "run.sh", "scripts/cost_report_cli.py", "tests/test_cost_report.py", "evals/evals.json"]:
             self.assertTrue((folder / rel).is_file(), rel)
         self.assertTrue((folder / "run.bat").read_bytes().isascii())
+        self.assertIn('set "PYTHONUTF8=1"', (folder / "run.bat").read_text(encoding="ascii"))  # 日本語の Windows の既定は Shift-JIS で、出力が化ける
+        self.assertIn("export PYTHONUTF8=1", (folder / "run.sh").read_text(encoding="ascii"))
+        self.assertIn("sys.stderr", (folder / "scripts/cost_report_cli.py").read_text(encoding="utf-8"))  # 引数の誤りの文も UTF-8
         self.assertNotIn(b"\r\n", (folder / "run.sh").read_bytes())
         if os.name == "posix":
             self.assertTrue(os.access(folder / "run.sh", os.X_OK))
@@ -362,7 +365,7 @@ class CheckTests(Base):
         (folder / "run.sh").write_bytes(b'#!/bin/sh\r\nexec python3 "$here/scripts/b.py" "$@"\r\n')
         code, out = self.run_cli("check", str(folder))
         self.assertEqual(code, 1)
-        for expected in ["run.bat に ASCII 以外", "CRLF", "scripts/b.py がありません", "違うスクリプト", "run.sh の案内がありません"]:
+        for expected in ["run.bat に ASCII 以外", "CRLF", "scripts/b.py がありません", "違うスクリプト", "run.sh の案内がありません", "run.bat に PYTHONUTF8=1 がありません"]:
             self.assertIn(expected, out)
         if os.name == "posix":
             self.assertIn("実行権限", out)

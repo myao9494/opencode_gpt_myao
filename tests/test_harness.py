@@ -14,6 +14,7 @@ import re
 import subprocess
 import textwrap
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1395,6 +1396,65 @@ class WordingTests(unittest.TestCase):
         steps = [int(re.search(r"(?m)^steps: (\d+)", read(path)).group(1)) for path in agent_files()]
         low, high = map(int, re.search(r"`steps`.{0,30}?(\d+)〜(\d+) を目安", self.skill("create-subagent")).groups())
         self.assertTrue(all(low <= s <= high for s in steps), (low, high, steps))
+
+
+class Utf8Tests(unittest.TestCase):
+    """2026-12-24、利用者「すべての文字は UTF-8 になるように。特に Windows の Shift-JIS には気をつけて」。
+    日本語の Windows の Python は、標準出力・標準エラー・open() の既定が Shift-JIS。OpenCode はシェルの出力を UTF-8 として読むので、そのままだと化ける。"""
+
+    TEXT = {".md", ".py", ".json", ".txt", ".bat", ".sh", ".yml", ".yaml", ".toml", ".lock", ".csv", ".ps1"}
+
+    @staticmethod
+    def run_files(suffix: str) -> list[Path]:
+        return sorted([*(ROOT / "skills").glob(f"*/run{suffix}"), *(ROOT / "templates").rglob(f"run{suffix}")])
+
+    def files(self) -> list[Path]:
+        folders = [p for name in ("agents", "commands", "docs", "evals", "skills", "templates", "tests") for p in (ROOT / name).rglob("*")]
+        return [p for p in [*ROOT.glob("*"), *folders] if p.is_file() and p.suffix.lower() in self.TEXT and "__pycache__" not in p.parts]
+
+    def test_run_batとrun_shは_PythonをUTF8で動かす(self) -> None:
+        for suffix, setting, call in ((".bat", 'set "PYTHONUTF8=1"', '"%PY%" '), (".sh", "export PYTHONUTF8=1", 'exec "$PY"')):
+            for path in self.run_files(suffix):
+                lines = read(path).splitlines()
+                self.assertIn(setting, lines, path)
+                self.assertLess(lines.index(setting), next(i for i, line in enumerate(lines) if line.startswith(call)), path)
+
+    @unittest.skipUnless(os.name == "nt", "Windows の既定の文字コード (Shift-JIS) で動かす")
+    def test_引数の誤りの文も_UTF8で出る(self) -> None:
+        """yomiyasu の使い方と、skill-creator・env-check の引数の誤りの文が、Shift-JIS のまま出ていた。"""
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}
+        run = lambda bat: subprocess.run(["cmd", "/d", "/c", str(bat), "無いコマンド①〜"], env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)  # noqa: E731
+        with ThreadPoolExecutor(8) as pool:
+            for bat, result in zip(self.run_files(".bat"), pool.map(run, self.run_files(".bat"))):
+                try:
+                    (result.stdout + result.stderr).decode("utf-8")
+                except UnicodeDecodeError:
+                    self.fail(f"{bat.parent.name}: UTF-8 でない出力: {(result.stdout + result.stderr).decode('cp932', 'replace')[-200:]}")
+
+    def test_テキストは_BOMなしのUTF8(self) -> None:
+        for path in self.files():
+            data = path.read_bytes()
+            self.assertFalse(data.startswith(b"\xef\xbb\xbf"), f"BOM があります: {path}")
+            try:
+                data.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                self.fail(f"UTF-8 ではありません: {path} ({exc})")
+
+    def test_Pythonの読み書きと子プロセスに_文字コードの指定がある(self) -> None:
+        for path in self.files():
+            if path.suffix != ".py":
+                continue
+            for node in ast.walk(ast.parse(read(path))):
+                if not isinstance(node, ast.Call):
+                    continue
+                name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+                given = {k.arg for k in node.keywords}
+                mode = [a.value for a in node.args if isinstance(a, ast.Constant) and re.fullmatch(r"[rwax]\+?t?", str(a.value))]
+                text_io = (name == "open" and isinstance(node.func, ast.Name) and not any("b" in str(getattr(a, "value", "")) for a in node.args[1:2])) or (name == "open" and mode)
+                text_io = text_io or (name == "read_text" and not node.args) or (name == "write_text" and len(node.args) < 2)
+                child = name in ("run", "Popen", "check_output") and given & {"text", "universal_newlines"}
+                if (text_io or child) and not given & {"encoding", None}:
+                    self.fail(f"{path.relative_to(ROOT)}:{node.lineno}: {name} に encoding の指定がありません (Windows の既定は Shift-JIS)")
 
 
 class CurrentDocsTests(unittest.TestCase):
