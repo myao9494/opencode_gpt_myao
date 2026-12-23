@@ -56,6 +56,36 @@ class RepairTest(unittest.TestCase):
             self.assertEqual(core.repair_text(text), (text, ""), text)
         self.assertEqual(core.repair_candidates("ã“ã‚“ã«ã¡ã¯"), [])  # 0x81 などが抜けた、戻せない化け
 
+    def test_普通の記号が入った行も戻す(self) -> None:
+        """「±」「°」「…」「“ ”」「²」は、寸法や普通の文に出る。これがあるだけで戻せない・別の文字になる、を起こさない。"""
+        for text in ("寸法は 10±0.1 mm、角度は 45° です。", "確認中…。後ほど連絡します。", "“重要” と書いてください。", "面積は 20 mm² です。"):
+            for right, wrong in (("utf-8", "cp932"), ("cp932", "cp1252"), ("utf-8", "cp1252")):
+                try:
+                    garbled = garble(text, right, wrong)
+                except UnicodeEncodeError:
+                    continue  # ² は Shift-JIS に無い
+                if "�" in garbled:
+                    continue  # 元に戻せない化け
+                self.assertEqual(core.repair_text(garbled)[0], text, (right, wrong, garbled))
+
+    def test_UTF8として読める並びを優先する(self) -> None:
+        """UTF-8 として正しく読める並びは、偶然にはまず出ない。日本語が入っていない行や短い行も、これで戻す。"""
+        for text, wrong in (("It’s John’s book", "cp1252"), ("10–20 mm", "cp1252"), ("Müller さんへ", "cp1252"), ("A社とB社", "cp932")):
+            garbled = garble(text, "utf-8", wrong)
+            self.assertEqual(core.repair_text(garbled)[0], text, garbled)
+
+    def test_正しい文を_化けたものとして書き換えない(self) -> None:
+        for text in ("It’s John’s book", "It’s John’s and Mary’s book", "“A” and “B”", "寸法は 10±0.1 mm、角度は 45° とする。", "10–20 mm — 注意 • 項目",
+                     "モーメントは 5 kN·m、面積は 20 mm²", "¥1,000 と €100", "Müller と São Paulo の café"):
+            self.assertEqual(core.repair_text(text), (text, ""), text)
+            self.assertEqual([i.kind for i in core.find_issues(text)[0]], [], text)
+        for name in ("5–10月_報告.xlsx", "φ20±0.1.pdf", "面積 20mm².xlsx", "Müller社_見積.pdf"):
+            self.assertFalse([p for p in core.scan_name(name) if "文字化け" in p], name)
+
+    def test_戻しきれなかった化けは_疑いとして知らせる(self) -> None:
+        self.assertIn("文字化けの疑い (戻せない)", [i.kind for i in core.find_issues("ƒeƒX\x83")[0]])  # 最後のバイトが失われた「テスト」
+        self.assertIn("文字化けの疑い (戻せない)", [i.kind for i in core.find_issues("10\x81}0.1")[0]])  # 1 文字だけの「±」
+
     def test_見えない化け(self) -> None:
         text, counts = core.normalize_invisible("項⽬ 受⼊ がいと​う")
         self.assertEqual(text, "項目 受入 がいとう")
@@ -127,6 +157,17 @@ class CliTest(Workspace):
         _, out, _ = self.run_cli("fix", "b.txt", "--to", "cp932")
         self.assertEqual((self.root / ".handoff/mojibake/b.txt").read_bytes().decode("cp932"), "期間 1～3 日 ?野家 ?")
         self.assertIn("Shift-JIS に無いので「?」にした文字: \U00020bb7😀", out)
+
+    def test_化けていないファイルに_疑いを出さない(self) -> None:
+        """check が「なし」と言うファイルに、fix が「直せなかった文字化けの疑い」と言わない (どちらも同じ見分け方)。"""
+        (self.root / "寸法.txt").write_text("寸法は 10±0.1 mm、角度は 45° とする。\n考え中…。引用は “正しい” と書く。\n体積は 3 m³ である…\n", encoding="utf-8")
+        _, out, _ = self.run_cli("check", "寸法.txt")
+        self.assertIn("文字化け・見えない化け: なし", out)
+        self.assertIn("Shift-JIS (cp932) に無い文字: ³", out)  # 「…」のある行も、Shift-JIS に無い文字を調べる
+        code, out, _ = self.run_cli("fix", "寸法.txt")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("疑い", out)
+        self.assertIn("直した行: 0 行", out)
 
     def test_text(self) -> None:
         _, out, _ = self.run_cli("text", garble("資料を送ります", "utf-8", "cp1252"))
