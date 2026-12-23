@@ -341,6 +341,9 @@ def cmd_init(topic: str, title: str | None, cwd: Path, out: TextIO) -> int:
     return 0
 
 
+POLISH_CHILD_CHARS = 3000  # これより長い文書の推敲は、子 polish に任せる (子の説明文と、スキル yomiyasu の使い分けと同じ)
+
+
 def cmd_join(folder: Path, cwd: Path, with_title: bool, out: TextIO) -> int:
     report, summary = run_check(folder, cwd, final=True)
     if report.problems:
@@ -362,7 +365,8 @@ def cmd_join(folder: Path, cwd: Path, with_title: bool, out: TextIO) -> int:
     out.write(f"つなぎました: {target.relative_to(cwd).as_posix()} (節 {len(sections)}、{len(text):,} 文字)\n")
     if report.notes or report.pending:
         out.write(f"注意 {len(report.notes)} 件、未確認の残り {len(report.pending)} 件があります (check で一覧を見て、報告に書く)\n")
-    out.write("Vault に保存するなら vault-notes の new-note --body-file に、このファイルを渡す\n")
+    how = "サブエージェント polish に任せる" if len(text) > POLISH_CHILD_CHARS else "スキル yomiyasu で自分で直す"
+    out.write(f"手順の残り: 8. 推敲 ({len(text):,} 文字なので、{how}。最終稿は polish_draft.md。飛ばすのは、利用者が「推敲は要らない」と言ったときだけ) → check --file polish_draft.md → 9. 仕上げる場所に置く\n")
     problems = verify_draft(target, text, [p for p in parts if p])
     if problems:
         out.write("検査: NG — " + " / ".join(problems) + "。ここで止めて、そのまま人に報告する\n")

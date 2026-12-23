@@ -55,7 +55,7 @@ def wiki_hint() -> list[str]:
     launcher = Path(__file__).resolve().parents[2] / "llm-wiki" / ("run.bat" if os.name == "nt" else "run.sh")
     if not launcher.is_file():
         return []
-    return [f"次に (答える前に): {launcher} show で wiki の目次を見て、答えの最後に、入れるかを聞く (コーディングの調査と子エージェントでは要らない)"]
+    return [f"共通ルールの「LLM wiki」(答える前に目次を見る) のコマンド: {launcher} show (コーディングの調査と子エージェントでは要らない)"]
 
 
 def format_content(result: dict[str, Any]) -> str:
