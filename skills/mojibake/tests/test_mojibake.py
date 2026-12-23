@@ -86,6 +86,32 @@ class RepairTest(unittest.TestCase):
         self.assertIn("文字化けの疑い (戻せない)", [i.kind for i in core.find_issues("ƒeƒX\x83")[0]])  # 最後のバイトが失われた「テスト」
         self.assertIn("文字化けの疑い (戻せない)", [i.kind for i in core.find_issues("10\x81}0.1")[0]])  # 1 文字だけの「±」
 
+    def test_失われた文字がある行は_戻せる所だけ戻し_失われた所は印のまま(self) -> None:
+        """UTF-8 を Shift-JIS で読むと「。」「は」などのバイトが失われ、「�」(Windows の変換では 2 バイトが「・」) になる。以前は、その語をまるごと
+        化けたまま残して「直した」と数えていた。小さいモデルは、残った「縺ｨ縺吶ｋ縲�」を「となる。」と作って報告した (元は「とする。」)。"""
+        cases = [(garble(text, "utf-8", "cp932"), expected) for text, expected in (
+            ("締付トルクは 25 N・m とする。", "締付トルクは 25 N・m とする�"), ("点検は毎月 1 回。", "点検�毎月 1 回�"), ("これはテストです。", "これは�ストです�"),
+            ("検査は山田、記録は田中が行う。", "検査は山田、記録は田中が行う�"), ("はい", "は�"))]
+        cases += [  # Windows の変換 (MultiByteToWideChar) の、実際の結果
+            ("\u90b1\uf8f0\u8389\u5025\u30e8\u7e5d\uff6b\u7e67\uff6f\u7e3a\uff6f 25 N\u7e5d\uff7bm \u7e3a\uff68\u7e3a\u5436\uff4b\u7e32\u30fb", "締付トルクは 25 N・m とする�"),
+            ("\u8f64\uff79\u8b80\u61ca\u30fb\u8c48\u53d6\u6026 1 \u8757\u69ed\x80\u30fb", "点検�毎月 1 回�"),
+            ("\u7e3a\u8599\uff4c\u7e3a\uff6f\u7e5d\u30fb\u305b\u7e5d\u533b\u3012\u7e3a\u5436\x80\u30fb", "これは�トです�"),
+            ("備考: \u7e3a\uff68\u7e3a\u5436\uff4b\u7e32\u30fb (正常な文)", "備考: とする� (正常な文)"),
+        ]
+        for garbled, expected in cases:
+            fixed, method = core.repair_text(garbled)
+            self.assertEqual(fixed, expected, ascii(garbled))
+            self.assertIn("失われた文字は「�」のまま", method, ascii(garbled))
+            self.assertFalse(core.garbled_line(fixed.replace("�", "")), fixed)
+
+    def test_中点や旧字体のある正しい文を_失われたものとして書き換えない(self) -> None:
+        for text in ("讀賣新聞・朝日新聞の記事", "驕り・高ぶり", "鈴木菫・田中", "ボルト・ナット・座金", "縦・横・高さは 10±0.1 mm", "荷・菫・螟", "読めな�", "A・B 読邨・確認"):
+            self.assertEqual(core.repair_text(text), (text, ""), text)
+
+    def test_仮名のある行に残った化けも_疑いとして知らせる(self) -> None:
+        """「縺」「繧」「繝」は、仮名が化けたときにだけ出る。ほかに正しい仮名がある行でも、残っていれば知らせる。"""
+        self.assertIn("文字化けの疑い (戻せない)", [i.kind for i in core.find_issues("トルクは 縺縺 です")[0]])
+
     def test_見えない化け(self) -> None:
         text, counts = core.normalize_invisible("項⽬ 受⼊ がいと​う")
         self.assertEqual(text, "項目 受入 がいとう")
@@ -168,6 +194,23 @@ class CliTest(Workspace):
         self.assertEqual(code, 0, out)
         self.assertNotIn("疑い", out)
         self.assertIn("直した行: 0 行", out)
+
+    def test_失われた文字があるときは_推測で補わないよう知らせる(self) -> None:
+        bad = [garble(text, "utf-8", "cp932") for text in ("締付トルクは 25 N・m とする。\n", "点検は毎月 1 回。\n")]
+        (self.root / "メモ.txt").write_text("".join(bad) + "3 行目は正常\n", encoding="utf-8", newline="\n")
+        _, out, _ = self.run_cli("check", "メモ.txt")
+        self.assertIn("→ 締付トルクは 25 N・m とする�", out)
+        self.assertIn("失われた文字は「�」のまま", out)
+        code, out, err = self.run_cli("fix", "メモ.txt")
+        self.assertEqual(code, 0, err)
+        written = (self.root / ".handoff/mojibake/メモ.txt").read_text(encoding="utf-8")
+        self.assertEqual(written, "締付トルクは 25 N・m とする�\n点検�毎月 1 回�\n3 行目は正常\n")
+        self.assertIn("直した行: 2 行", out)
+        self.assertRegex(out, r"注意: 元の文字が失われて「�」のままの行が 2 行あります \(例: \[1, 2\] 行目\)。推測で補わず")
+        self.assertNotIn("直せなかった文字化けの疑い", out)
+        _, out, _ = self.run_cli("text", bad[0].strip())
+        self.assertIn("締付トルクは 25 N・m とする�", out)
+        self.assertIn("失われた文字は「�」のまま", out)
 
     def test_text(self) -> None:
         _, out, _ = self.run_cli("text", garble("資料を送ります", "utf-8", "cp1252"))
