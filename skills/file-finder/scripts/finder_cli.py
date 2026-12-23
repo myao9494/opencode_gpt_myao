@@ -50,6 +50,14 @@ def emit(text: str, out_raw: str | None, stdout: TextIO) -> None:
 MATCH_LABELS = {"both": "語と意味", "keyword_only": "語", "vector_only": "意味だけ"}
 
 
+def wiki_hint() -> list[str]:
+    """検索の後に打つ、wiki の目次を見るコマンド (共通ルールの「答える前に show」を、小さいモデルが飛ばすため。show の最後に、入れるかを聞く形が出る)。"""
+    launcher = Path(__file__).resolve().parents[2] / "llm-wiki" / ("run.bat" if os.name == "nt" else "run.sh")
+    if not launcher.is_file():
+        return []
+    return [f"次に (答える前に): {launcher} show で wiki の目次を見て、答えの最後に、入れるかを聞く (コーディングの調査と子エージェントでは要らない)"]
+
+
 def format_content(result: dict[str, Any]) -> str:
     scope = ", ".join(result["scope"])
     lines = [f"全文検索: '{result['query']}' ({len(result['items'])} 件 / 方式: {result['mode']} / 対象: {scope})"]
@@ -80,7 +88,7 @@ def format_content(result: dict[str, Any]) -> str:
             lines.append(f"    {item['snippet']}")
     if not result["items"]:
         lines.append("見つかりませんでした。語を変える、方式を hybrid にする、対象のフォルダがインデックス済みかを確認する (targets)")
-    return "\n".join(lines)
+    return "\n".join(lines + wiki_hint())
 
 
 def format_names(result: dict[str, Any]) -> str:
