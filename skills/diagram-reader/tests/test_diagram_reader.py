@@ -321,6 +321,15 @@ class HandDrawnTests(unittest.TestCase):
         self.assertIn("画像 1 個 (中身は読めません)", text)
         self.assertIn("手書き 1 個", text)
 
+    def test_画像につないだ矢印を読む(self) -> None:
+        image = {"id": "img", "type": "image", "x": 0, "y": 0, "width": 100, "height": 100}
+        arrow = raw_arrow("a", 100, 50, [[0, 0], [100, 0]], startBinding={"elementId": "img"}, endBinding={"elementId": "r1"})
+        doc = self.doc(image, raw_rect("r1", 200, 20, 120, 60), raw_text("t1", "受付アプリ", 210, 40), arrow)
+        text = reader.describe_text(reader.analyze(doc, "x"))
+        self.assertRegex(text, r"N1\(文字なし\) → N2「受付アプリ」")
+        self.assertIn("N1(文字なし) 画像", text)
+        self.assertNotIn("つながっていない", text)
+
     def test_外枠の中に並ぶレーン(self) -> None:
         # 実際の図に多い形: 全体を囲む外枠 (プール) の中に、レーンが縦に並ぶ
         doc = self.doc(raw_rect("pool", 0, 0, 700, 420, fill="transparent"), raw_text("pt", "経費精算フロー", 10, 5),
@@ -613,6 +622,22 @@ class DrawioTests(unittest.TestCase):
         self.assertIn("箱 1 個", text)
         self.assertIn("「注記です」", text)
         self.assertIn("画像 1 個 (中身は読めません)", text)
+
+    def test_アイコンは_文字と矢印を読む(self) -> None:
+        """構成図でよくある描き方: アイコン (画像) に名前を付け、矢印でつなぐ。画像を飛ばすと、箱と矢印が消えて「矢印なしの図」になる。"""
+        icon = "sketch=0;html=1;image;image=img/lib/azure2/databases/SQL_Database.svg;"
+        cells = (vertex("pc", "設計者の PC", 40, 80, 60, 60, style="shape=image;html=1;image=img/lib/clip_art/Monitor.png;") + vertex("ap", "受付アプリ", 220, 80)
+                 + vertex("db", "部品 DB", 460, 80, 60, 60, style=icon) + vertex("nas", "", 460, 220, 60, 60, style=icon)
+                 + vertex("logo", "", 800, 0, 60, 60, style=icon)
+                 + edge("e1", "pc", "ap", "申請") + edge("e2", "ap", "db", "保存") + edge("e3", "ap", "nas"))
+        text = self.describe(mxfile(("P", model(cells))))
+        self.assertIn("箱 4 個 / 矢印 3 本", text)
+        self.assertRegex(text, r"N\d「設計者の PC」 アイコン")
+        self.assertRegex(text, r"N\d「設計者の PC」 → N\d「受付アプリ」 \(申請\)")
+        self.assertRegex(text, r"N\d「受付アプリ」 → N\d「部品 DB」 \(保存\)")
+        self.assertRegex(text, r"N\d「受付アプリ」 → N\d\(文字なし\)")  # 名前の無いアイコンも、矢印がつながっていれば箱として数える
+        self.assertIn("画像 1 個 (中身は読めません)", text)  # 名前も矢印も無い画像 (飾り) は、これまでどおり
+        self.assertNotIn("つながっていない", text)
 
     def test_objectとUserObjectのラベル(self) -> None:
         cells = ('<object label="属性つき" id="o1"><mxCell style="rounded=1;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="50" as="geometry"/></mxCell></object>'
