@@ -1369,6 +1369,21 @@ class WordingTests(unittest.TestCase):
         self.assertRegex(text, r"承認済みの完成版.{0,20}置き換える前に聞く")
         self.assertRegex(self.skill("handoff-clean"), r"`backup/`.{0,40}元の写し", "片付けた後に _trash を消すと、Git に無いファイルは元に戻せない")
 
+    def test_全ケースの試験で守られなかった決まりを_使う場面に書く(self) -> None:
+        """1.22.0: 59 の依頼を Haiku の低で試し、共通ルールだけでは守られなかったものを、読まれる場面 (スキルの手順) にも書いた。"""
+        # 「有給の申請は前日の 17 時まで。覚えておいて」を、手引き (3 営業日前まで) と照らさずに保存した。教わったことは根拠になるので、先に確かめる
+        taught = self.skill("llm-wiki").split("## 教わったこと", 1)[1].split("\n## ", 1)[0]
+        self.assertRegex(taught, r"先に.{0,20}`file-finder` の `content` で原典を.{0,20}探す.{0,40}覚えて")
+        self.assertLess(taught.index("原典を"), taught.index("--op teach"))
+        # 「佐藤さんが利用者ご本人かは確認できない」と書いた。本人の引き方を、共通ルールから削っていた
+        self.assertRegex(read(ROOT / "AGENTS.md"), r"本人は `people` の `who --self`")
+        # Git で管理していないフォルダのコードを、写しを残さずに直した
+        self.assertRegex(self.skill("python-coding"), r"Git で管理していない.{0,40}写し.{0,30}`\.handoff/backup/`")
+        # 「頼まれていないので推敲は飛ばした」。飛ばすのは、要らないと言われたときだけ
+        writing = self.skill("doc-writing")
+        self.assertRegex(writing, r"飛ばすのは、利用者が「推敲は要らない」と言ったときだけ")
+        self.assertRegex(writing, r"3,000 文字.{0,30}`polish`.{0,60}`yomiyasu`")
+
     def test_wikiのページは_スクリプトで読む(self) -> None:
         text = self.skill("llm-wiki")
         self.assertIn('show --title "題名"', text)
