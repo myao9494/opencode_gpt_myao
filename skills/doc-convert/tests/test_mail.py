@@ -256,6 +256,44 @@ class CompressionAndHtmlTest(unittest.TestCase):
         self.assertEqual(mail.recover_if_garbled("plain English"), "plain English")
 
 
+class WesternTextTest(Workspace):
+    """英文のメールの「’」「“ ”」「–」は、Shift-JIS として読むと漢字になる (’s = 痴、’t = 稚)。欧文として自然なら、欧文のまま読む。"""
+
+    ENGLISH = ("It’s John’s drawing.", "I don’t think we’ll need it. They’re ready.", "The users’ parts don’t fit.", "It’s–well–urgent… “Ready” for review",
+               "The tolerance is ±0.1 mm at 45°.", "Müller’s café – São Paulo", "• Item 1\n• Item 2", "<p>“It’s ready”</p>",
+               "I’m sure he’d say ‘yes’.", "word—word and 10–20", "25 mm², 5 kN·m, 3 × 4, ½ inch", "© 2026 ACME®", "¥1,000 or €100", "crème brûlée")
+    JAPANESE = ("お世話になっております。", "見積りの件", "図.pdf", "本品", "品目", "大", "中", "会議", "山田", "A社", "ABC 株式会社", "日本語の件名", "電話番号", "確認中…。“重要”です", "10±0.1 mm の寸法",
+                "Excel用", "AI用 Markdown用", "MAP 店", "PC 土", "ABC地")
+    HALF_KANA = ("NCﾌﾟﾛ", "･Item A")  # 半角カナだけの文字列は、1252 と書かれていれば欧文と区別できない。記載がなければ日本語で読む
+
+    def test_欧文は_文字コードの書き方によらず欧文のまま(self) -> None:
+        for text in self.ENGLISH:
+            for label, got in (("1252 の記載", mail.decode_ansi(text.encode("cp1252"), 1252)), ("記載なし", mail.decode_ansi(text.encode("cp1252"), None)),
+                               ("記載なし (本文)", mail.decode_best_effort(text.encode("cp1252"))), ("UTF-8 で記載なし", mail.decode_best_effort(text.encode("utf-8"))),
+                               ("正しく読めたもの", mail.recover_if_garbled(text))):
+                self.assertEqual(got, text, label)
+
+    def test_日本語を1252と誤って書いたものは_これまでどおり日本語で読む(self) -> None:
+        for text in self.JAPANESE:
+            raw = text.encode("cp932")
+            self.assertEqual(mail.decode_ansi(raw, 1252), text)
+            self.assertEqual(mail.decode_best_effort(raw), text)
+            garbled = "".join(bytes([b]).decode("cp1252", errors="ignore") or chr(b) for b in raw)
+            self.assertEqual(mail.recover_if_garbled(garbled), text)
+            self.assertEqual(mail.decode_best_effort(text.encode("utf-8")), text)
+        for text in self.HALF_KANA:
+            self.assertEqual(mail.decode_best_effort(text.encode("cp932")), text)
+
+    def test_英文のemlを変換しても_漢字にならない(self) -> None:
+        body = "It’s John’s drawing. We don’t need the supplier’s part.\r\n"
+        head = ('From: John <john@example.com>\r\nTo: taro@example.co.jp\r\nSubject: Drawing\r\nMIME-Version: 1.0\r\n'
+                'Content-Type: text/plain; charset="windows-1252"\r\nContent-Transfer-Encoding: 8bit\r\n\r\n')
+        (self.root / "en.eml").write_bytes(head.encode("ascii") + body.encode("cp1252"))
+        self.run_cli("convert", "en.eml")
+        text = next((self.root / ".handoff" / "converted").glob("en.eml*.md")).read_text(encoding="utf-8")
+        self.assertIn("It’s John’s drawing. We don’t need the supplier’s part.", text)
+
+
 class RadicalTest(unittest.TestCase):
     def test_PDFの部首の文字を普通の漢字に直す(self) -> None:
         text, count = core.fix_radicals("受\u2f0a検査 項\u2f6c 普通の入と目")
