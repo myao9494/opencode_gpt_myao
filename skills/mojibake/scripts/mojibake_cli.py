@@ -178,6 +178,10 @@ def cmd_fix(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextIO) 
     out.write(f"直した行: {len(repaired)} 行\n")
     for number, before, after in repaired[:5]:
         out.write(f"  {number} 行目: {before[:60]}\n      → {after[:60]}\n")
+    lost_lines = [number for number, _, after in repaired if "�" in after]
+    if lost_lines:
+        out.write(f"注意: 元の文字が失われて「�」のままの行が {len(lost_lines)} 行あります (例: {lost_lines[:5]} 行目)。推測で補わず、「�」のまま伝える。"
+                  "化ける前のファイルを正しい文字コードで開き直せれば、全部戻る\n")
     for kind, count in invisible.items():
         out.write(f"直した見えない化け: {kind} {count} 個\n")
     if decoded.replaced:

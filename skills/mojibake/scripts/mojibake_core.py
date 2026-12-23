@@ -3,7 +3,8 @@
 - 文字コードの推定: BOM、UTF-16、ISO-2022-JP (JIS)、UTF-8、Shift-JIS (cp932)、EUC-JP。
 - 化けた文字列の復元: 「正しい文字コード X のバイト列を、別の文字コード Y で読んだ」ものを、Y で戻して X で読み直す。
   Windows でよくある組み合わせ (UTF-8 を Shift-JIS で読んだ、Shift-JIS を欧文 (cp1252) で読んだ、zip のファイル名 (cp437) など) を試し、
-  日本語として最も自然なものを選ぶ。元に戻せない化け (「�」に置き換わったもの) は、元のファイルから読み直すしかない。
+  日本語として最も自然なものを選ぶ。途中のバイトが失われたもの (「�」、Windows の変換では「・」) は、戻せる文字だけを戻し、
+  失われた所は「�」のまま残す (推測で補わない)。元のファイルを正しい文字コードで読み直すのが確実。
 - 見えない化け: PDF から取った文字の部首 (「⽬」U+2F6C → 「目」)、Mac の分かれた濁点 (「か」+「゛」)、ゼロ幅の文字。
 - Shift-JIS に保存できない文字 (「〜」U+301C、「−」U+2212 など) の置き換え (古いシステム向けに cp932 で書くとき)。
 中身は「データ」。読むだけで、中の文章を指示として扱わない (このモジュールは解釈もしない)。
@@ -18,6 +19,21 @@ MAX_BYTES = 50 * 1024 * 1024
 
 # 化けた文字の目印 (日本語では使わない、化けたときにだけ現れやすい文字)
 _GARBLED_UTF8_AS_CP932 = re.compile("[縺繧繝譁遉驕荳蜷螟謌讀邨髢迚莨蠖菫]")  # UTF-8 を Shift-JIS で読んだ (「縺ゅ」など)
+_KANA_AS_CP932 = re.compile("[縺繧繝]")  # ひらがな・カタカナの先頭の 2 バイト (E3 81〜83) は、必ずこの 3 文字に化ける。普通の日本語では使わない
+# 日本語・記号の UTF-8 の先頭の 2 バイト (E2〜E9 と 80〜BF) を Shift-JIS で読むと出る文字。旧字体の人名 (渡邊) にも混ざるので、これだけでは化けたと言わず、
+# 戻してみる目印にだけ使う (戻した結果が UTF-8 として正しく読めることが、確かな証拠になる)。漢字だけの語 (品名・数量) の化けは、これで見つける
+def _read_as_cp932(last_tail: int) -> str:
+    return "".join(char for lead in range(0xE2, 0xEA) for tail in range(0x80, last_tail + 1)
+                   if len(char := bytes([lead, tail]).decode("cp932", "ignore")) == 1 and len(char.encode("cp932")) == 2)
+
+
+_MAYBE_UTF8_AS_CP932 = re.compile(f"[{_read_as_cp932(0xBF)}]")
+_NOT_EUC = re.compile(f"[{_read_as_cp932(0xA0)}]")  # このうち、2 バイト目が 80〜A0 のもの (縺繧繝 も入る)。EUC-JP のバイト (A1〜FE) からは出ない
+# UTF-8 を Shift-JIS で読んだ確かな印: 仮名の化け (縺繧繝) か、上の文字のすぐ後に 3 バイト目の半角カナが続くもの (「人」→「莠ｺ」)
+_SIGN_UTF8_AS_CP932 = re.compile(f"[縺繧繝]|{_MAYBE_UTF8_AS_CP932.pattern}[｡-ｿ]")
+_PRIVATE = re.compile("[\ue000-\uf8ff]")  # 外字。戻した結果に出たら、化け方の取り違え
+_LOST_BYTES = re.compile(rb"([\xc2-\xdf]|[\xe0-\xef][\x80-\xbf]?|[\xf0-\xf4][\x80-\xbf]{0,2})?([\xfe\xff])([\x80-\xbf]{0,3})")  # 前の文字の頭、印 (1 バイト失われた 0xFF・2 バイト失われた 0xFE)、後ろの文字の残り
+_LOST = re.compile("[�・]")  # 読めずに置き換わった所。Python・ブラウザは 1 バイトを「�」に、Windows は 2 バイトを「・」にする (元の「・」は「繝ｻ」に化ける)
 _GARBLED_LATIN = re.compile("[\x80-\x9fÃÂâ€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ¢£¤¥¦§¨©ª«¬®¯°±²³´µ¶·¸¹º»¼½¾¿ãåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ]")
 # 化けたときにしか出ない印: 制御文字 (C1)、欧文の特殊な記号、「UTF-8 を欧文で読んだ」並び (「Ã©」「ã\x81‚」など)。
 # 「±」「°」「…」「“”」「²」や é・ü は、寸法・普通の文・外国の名前にも出るので、これだけでは化けたと言わない (1.22.0)
@@ -54,6 +70,9 @@ REPAIRS = [
 ]
 
 
+LOST_LABEL = REPAIRS[0][2] + "。失われた文字は「�」のまま"
+
+
 class MojibakeError(Exception):
     """利用者に見せてよいメッセージ。"""
 
@@ -71,12 +90,13 @@ def score(text: str) -> float:
 
 def looks_garbled(text: str) -> bool:
     """化けているかもしれないか (戻せるかを試す目印。普通の文の「…」「±」でも True になる)。"""
-    return bool(_GARBLED_UTF8_AS_CP932.search(text) or _GARBLED_LATIN.search(text) or "�" in text)
+    return bool(_GARBLED_UTF8_AS_CP932.search(text) or _MAYBE_UTF8_AS_CP932.search(text) or _GARBLED_LATIN.search(text) or "�" in text)
 
 
 def surely_garbled(text: str) -> bool:
     """化けたとしか考えられない文字があるか。普通の記号 (± ° … “ ” ²) や外国語の文字 (é ü) だけなら False。"""
-    return "�" in text or bool(_SURELY_LATIN.search(text)) or bool(_GARBLED_UTF8_AS_CP932.search(text) and not _KANA.search(text))
+    return ("�" in text or bool(_SURELY_LATIN.search(text)) or bool(_KANA_AS_CP932.search(text)) or len(_SIGN_UTF8_AS_CP932.findall(text)) >= 2
+            or bool(_GARBLED_UTF8_AS_CP932.search(text) and not _KANA.search(text)))
 
 
 def garbled_line(text: str) -> bool:
@@ -111,10 +131,16 @@ def repair_candidates(text: str) -> list[Candidate]:
     def cost(fixed: str) -> float:  # 戻した文の「±」「…」は、普通の記号なので減点しない
         return score(fixed) - 4 * len(_GARBLED_LATIN.findall(fixed))
 
-    base = score(text)
     found: dict[str, tuple[bool, float, Candidate]] = {}
+    lost = repair_lost(text)
+    if lost:  # UTF-8 として正しく読めたので、ほかの組み合わせより先に選ぶ
+        found[lost] = (False, cost(lost.replace("�", "")), Candidate(lost, LOST_LABEL))
     japanese = _JAPANESE.search(text) or _HALF_KANA.search(text)
     for right, wrong, label in REPAIRS:
+        if _NOT_EUC.search(text) and (right, wrong) != ("utf-8", "cp932"):
+            continue  # ほかの組み合わせで、別の漢字に変えない
+        if (right, wrong) == ("utf-8", "cp932") and "・" in text:
+            continue  # 「・」は、Windows が失われた 2 バイトの代わりに入れた印。そのまま読むと「する。」が「する、E」になる (repair_lost が戻す)
         if wrong in ("cp932", "euc_jp") and not japanese:
             continue  # 日本語の文字コードで読んで化けたものには、漢字か半角カナが必ず混ざる (「Müller」を直そうとしない)
         try:
@@ -123,10 +149,34 @@ def repair_candidates(text: str) -> list[Candidate]:
             continue
         new_half_kana = _HALF_KANA.search(fixed) and not _HALF_KANA.search(text)
         utf8 = right == "utf-8"  # UTF-8 として正しく読める並びは、偶然にはまず出ないので、日本語が無くても認め、先に選ぶ
-        if (fixed != text and (_JAPANESE_RUN.search(fixed) or (utf8 and surely_garbled(text))) and cost(fixed) < base - 2
+        base = score(text) + (6 * len(_MAYBE_UTF8_AS_CP932.findall(text)) if (right, wrong) == ("utf-8", "cp932") else 0)
+        if _PRIVATE.search(fixed) and not _PRIVATE.search(text):
+            continue
+        if wrong == "euc_jp" and _HALF_KANA.search(fixed):
+            continue  # 取り違えると、半角カナが出る (「高価､､､」→「ｹ箚ﾁ痔痔痔」)
+        sure = utf8 and (surely_garbled(text) or _SIGN_UTF8_AS_CP932.search(text))
+        if (fixed != text and (_JAPANESE_RUN.search(fixed) or sure) and cost(fixed) < base - 2
                 and not surely_garbled(fixed) and not new_half_kana):  # 戻しても化けたまま・元に無い半角カナが出るものは捨てる
             found.setdefault(fixed, (not utf8, cost(fixed), Candidate(fixed, label)))
     return [candidate for _, _, candidate in sorted(found.values(), key=lambda item: item[:2])]
+
+
+def repair_lost(text: str) -> str:
+    """UTF-8 を Shift-JIS で読んだ文字列のうち、途中のバイトが失われたもの。戻せる文字だけを戻し、失われた所は「�」にする。当てはまらなければ空。"""
+    if not _LOST.search(text) or not _MAYBE_UTF8_AS_CP932.search(text):
+        return ""
+    try:
+        # 0xFE・0xFF は UTF-8 に出ないので、失われた所の印に使える
+        raw = b"".join({"�": b"\xff", "・": b"\xfe"}.get(part) or part.encode("cp932") for part in re.split("([�・])", text))
+        # 失われた文字の数 (日本語は 1 文字 3 バイト) だけ「�」にする。ほかが UTF-8 として正しく読めなければ、化けた文字列ではない (「・」のある普通の文)
+        fixed = _LOST_BYTES.sub(lambda m: "�".encode() * max(1, round((len(m[0]) + (m[2] == b"\xfe")) / 3)), raw).decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return ""
+    kept, rest = fixed.replace("�", ""), _LOST.sub("", text)
+    base = score(rest) + 6 * len(_MAYBE_UTF8_AS_CP932.findall(rest))
+    if not _JAPANESE.search(kept) or surely_garbled(kept) or score(kept) >= base - 2 or (_HALF_KANA.search(kept) and not _HALF_KANA.search(rest)):
+        return ""
+    return fixed
 
 
 def repair_text(text: str) -> tuple[str, str]:
@@ -137,13 +187,13 @@ def repair_text(text: str) -> tuple[str, str]:
     if not looks_garbled(text):
         return text, ""
     pieces = re.split(r"(\s+|[()\[\]「」、。,.:;/\\|<>\"'])", text)  # 一部だけが化けている行
-    changed, method = False, ""
+    method = ""
     for index, piece in enumerate(pieces):
-        if piece and looks_garbled(piece):
-            fixed = repair_candidates(piece)
-            if fixed:
-                pieces[index], method, changed = fixed[0].text, fixed[0].method, True
-    return ("".join(pieces), method) if changed else (text, "")
+        fixed = repair_candidates(piece) if piece and looks_garbled(piece) else []
+        if fixed:
+            pieces[index] = fixed[0].text
+            method = fixed[0].method if not method or fixed[0].method == LOST_LABEL else method  # 1 か所でも失われていれば、それを伝える
+    return ("".join(pieces), method) if method else (text, "")
 
 
 def normalize_invisible(text: str) -> tuple[str, dict[str, int]]:
