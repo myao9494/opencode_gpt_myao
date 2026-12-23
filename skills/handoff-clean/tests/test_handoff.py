@@ -154,6 +154,23 @@ class SweepTests(Base):
         cli.main(["sweep", "--older-than-days", "7"], stdout=out, stderr=out, cwd=self.work, now=time.time() + 8 * DAY)
         self.assertFalse(copied.exists(), out.getvalue())  # 写してから 8 日たてば、片付ける
 
+    def test_直す前の元の写しは_退避するときに知らせる(self) -> None:
+        """Git の管理外のファイルは、直す前の写し (.handoff/backup/) が唯一の元になる。人が _trash を消すと戻せないので、数を知らせる。"""
+        self.make("backup/手順書_20261224_071045.md", 20)
+        self.make("feedback-rules/backup/SKILL.md", 20)
+        self.make("converted/backup.md", 20)  # 名前が backup で始まるだけのファイルは、元の写しではない
+        self.make("backup/今日の写し.md", 1)  # 退避しないものは、数えない
+        for argv in (("list",), ("sweep", "--older-than-days", "7", "--dry-run"), ("sweep", "--older-than-days", "7")):
+            code, out, err = self.run_cli(*argv)
+            self.assertEqual((code, err), (0, ""), argv)
+            self.assertRegex(out, r"注意: .{0,12}2 個は、直す前の元の写し", argv)
+        self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK — 3 個が _trash/"), out)
+
+    def test_元の写しが無ければ_知らせない(self) -> None:
+        self.make("converted/a.md", 20)
+        for argv in (("list",), ("sweep", "--older-than-days", "7")):
+            self.assertNotIn("元の写し", self.run_cli(*argv)[1], argv)
+
     def test_dry_runは何も動かさない(self) -> None:
         self.make("a.md", 20)
         code, out, _ = self.run_cli("sweep", "--older-than-days", "7", "--dry-run")

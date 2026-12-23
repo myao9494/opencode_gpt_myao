@@ -1351,16 +1351,22 @@ class WordingTests(unittest.TestCase):
 
     def test_Git管理外の文書は_写しを残して聞かずに直す(self) -> None:
         """2026-12-24: 「書き直して」と頼まれた文書が Git の管理外のとき、「聞いてから」の決まりを小さいモデルが守らず、写しも無しに上書きした。
-        利用者が「元の写しを .handoff/ に残し、聞かずに直す」に決めた。消すのと、承認済みの完成版の置き換えは、これまでどおり聞く。"""
-        table = read(ROOT / "AGENTS.md").split("## 聞く・聞かない", 1)[1].split("\n## ", 1)[0]
+        利用者が「元の写しを .handoff/ に残し、聞かずに直す」に決めた。消すのと、承認済みの完成版の置き換えは、これまでどおり聞く。
+        表の「直す」に書き足した文面では、小さいモデル (Haiku の低) が写しを残したのは 3 件中 1 件。「変更・実行・機密」の先頭の 1 行にすると、3 件とも残した。
+        日時を付けるのは、続けて直したときに、いちばん初めの写しを上書きしないため。"""
+        text = read(ROOT / "AGENTS.md")
+        table = text.split("## 聞く・聞かない", 1)[1].split("\n## ", 1)[0]
         go = next(line for line in table.splitlines() if line.startswith("| 聞かずに進め"))
         ask = next(line for line in table.splitlines() if line.startswith("| 聞いて止まり"))
-        self.assertRegex(go, r"直す\(Git 管理外.{0,14}写しを `\.handoff/")
+        self.assertIn("・直す。", go)
+        first = text.split("## 変更・実行・機密", 1)[1].strip().splitlines()[0]
+        self.assertRegex(first, r"^- \*\*Git 管理外なら、変える前に `\.handoff/backup/` へ日時つきで写す。\*\*$")
         self.assertIn("管理外のファイルの削除", ask)
         self.assertNotIn("上書き", ask)
         text = self.skill("doc-writing")
         self.assertRegex(text, r"既存の文書.{0,60}聞かず.{0,120}Git の管理外.{0,60}写し.{0,40}`\.handoff/backup/`")
         self.assertRegex(text, r"承認済みの完成版.{0,20}置き換える前に聞く")
+        self.assertRegex(self.skill("handoff-clean"), r"`backup/`.{0,40}元の写し", "片付けた後に _trash を消すと、Git に無いファイルは元に戻せない")
 
     def test_wikiのページは_スクリプトで読む(self) -> None:
         text = self.skill("llm-wiki")
