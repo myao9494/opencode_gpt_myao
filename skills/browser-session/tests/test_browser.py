@@ -12,7 +12,6 @@ import io
 import json
 import os
 import socket
-import socketserver
 import struct
 import subprocess
 import sys
@@ -392,7 +391,7 @@ class RealBrowserTests(unittest.TestCase):
         (root / "site" / "jump.html").write_text("<script>if (!location.search.includes('sei')) location.replace(location.href + '&sei=1')</script>", encoding="utf-8")
         handler = lambda *a, **k: LoginSiteHandler(*a, directory=str(root / "site"), **k)  # noqa: E731
         http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
-        cls.httpd = socketserver.TCPServer(("127.0.0.1", 0), handler)
+        cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
         cls.site = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
         cls.work = root / "work"
@@ -462,7 +461,7 @@ class RealDedicatedTests(unittest.TestCase):
         self.root = Path(self._tmp.name).resolve()
         (self.root / "index.html").write_text(PAGE, encoding="utf-8")
         http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
-        self.httpd = socketserver.TCPServer(("127.0.0.1", 0), lambda *a, **k: http.server.SimpleHTTPRequestHandler(*a, directory=str(self.root), **k))
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *a, **k: http.server.SimpleHTTPRequestHandler(*a, directory=str(self.root), **k))
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
