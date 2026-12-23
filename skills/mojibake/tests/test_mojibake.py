@@ -95,7 +95,7 @@ class RepairTest(unittest.TestCase):
         cases += [  # Windows の変換 (MultiByteToWideChar) の、実際の結果
             ("\u90b1\uf8f0\u8389\u5025\u30e8\u7e5d\uff6b\u7e67\uff6f\u7e3a\uff6f 25 N\u7e5d\uff7bm \u7e3a\uff68\u7e3a\u5436\uff4b\u7e32\u30fb", "締付トルクは 25 N・m とする�"),
             ("\u8f64\uff79\u8b80\u61ca\u30fb\u8c48\u53d6\u6026 1 \u8757\u69ed\x80\u30fb", "点検�毎月 1 回�"),
-            ("\u7e3a\u8599\uff4c\u7e3a\uff6f\u7e5d\u30fb\u305b\u7e5d\u533b\u3012\u7e3a\u5436\x80\u30fb", "これは�トです�"),
+            ("\u7e3a\u8599\uff4c\u7e3a\uff6f\u7e5d\u30fb\u305b\u7e5d\u533b\u3012\u7e3a\u5436\x80\u30fb", "これは��トです�"),  # 「テ」の終わりと「ス」の頭。失われた文字の数だけ「�」
             ("備考: \u7e3a\uff68\u7e3a\u5436\uff4b\u7e32\u30fb (正常な文)", "備考: とする� (正常な文)"),
         ]
         for garbled, expected in cases:
@@ -103,6 +103,21 @@ class RepairTest(unittest.TestCase):
             self.assertEqual(fixed, expected, ascii(garbled))
             self.assertIn("失われた文字は「�」のまま", method, ascii(garbled))
             self.assertFalse(core.garbled_line(fixed.replace("�", "")), fixed)
+
+    def test_漢字だけの語の化けも戻す(self) -> None:
+        """CSV の見出し (品名,数量,単価) や「3 時間 20 分」は、仮名が無いので、化けた目印の文字が出ず、化けたまま「問題なし」になっていた。"""
+        for text, expected in (("品名,数量,単価", "品名,数�,単価"), ("31 時間 56 分", "31 時間 56 �"), ("品名", "品名"), ("├─ [純粋]", "├─ [純粋]"), ("総合計", "総合�"),
+                               ("- 納期→ 来週", "- 納期� 来週"), ("図面番号|材質|数量", "図面番号|材質|数�")):
+            garbled = garble(text, "utf-8", "cp932")
+            self.assertEqual(core.repair_text(garbled)[0], expected, ascii(garbled))
+            self.assertTrue(any("文字化け" in i.kind for i in core.find_issues(garbled)[0]), text)
+        windows = "\u9666\uff68\u9049\uff7a\u8700\u30fb\uff6e\uff79"  # Windows の変換の「表示内容」。前は、別の化け方と取り違えて、外字と半角カナにしていた
+        self.assertEqual(core.repair_text(windows)[0], "表示��")  # 「内」の終わりと「容」の頭が失われている
+
+    def test_人名などの旧字体を_化けたものとして扱わない(self) -> None:
+        for text in ("渡邊 様", "渡邊・齋藤", "渡邉邦彦、髙橋、濵田", "蠅と蟻", "蛋白質・澱粉", "讃岐・饂飩", "鑿と鉋", "齟齬・瑕疵・罹災", "籠・簾・簪", "繋ぎ・纏め・纜"):
+            self.assertEqual(core.repair_text(text), (text, ""), text)
+            self.assertEqual([i.kind for i in core.find_issues(text)[0]], [], text)
 
     def test_中点や旧字体のある正しい文を_失われたものとして書き換えない(self) -> None:
         for text in ("讀賣新聞・朝日新聞の記事", "驕り・高ぶり", "鈴木菫・田中", "ボルト・ナット・座金", "縦・横・高さは 10±0.1 mm", "荷・菫・螟", "読めな�", "A・B 読邨・確認"):
