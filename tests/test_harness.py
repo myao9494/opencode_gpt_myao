@@ -1384,6 +1384,14 @@ class WordingTests(unittest.TestCase):
         self.assertRegex(writing, r"飛ばすのは、利用者が「推敲は要らない」と言ったときだけ")
         self.assertRegex(writing, r"3,000 文字.{0,30}`polish`.{0,60}`yomiyasu`")
 
+    def test_覚えておいて_は本人のことだけmemory_社内の決まりはwiki(self) -> None:
+        """「有給の申請は前日の 17 時まで。覚えておいて」を、小さいモデルが memory (毎回読まれる本人のプロフィール) に入れた。
+        社内の決まりは wiki の「教わったこと」に入れ、原典と照らす。スキルは説明文で選ばれるので、説明文にも境目を書く。"""
+        describe = lambda name: re.search(r"(?m)^description: (.+)$", read(ROOT / "skills" / name / "SKILL.md"))[1]  # noqa: E731
+        self.assertRegex(describe("memory"), r"本人.{0,40}覚えて.{0,30}社内の決まり.{0,10}llm-wiki")
+        self.assertRegex(describe("llm-wiki"), r"社内の決まり.{0,20}(覚えて|教わ)")
+        self.assertRegex(self.skill("memory"), r"社内の決まり・用語・案件.{0,60}`llm-wiki` の「教わったこと」")
+
     def test_wikiのページは_スクリプトで読む(self) -> None:
         text = self.skill("llm-wiki")
         self.assertIn('show --title "題名"', text)
