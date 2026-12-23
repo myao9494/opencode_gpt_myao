@@ -76,7 +76,7 @@
 | `outlook-mail` | Outlook の操作(スクリプト)。受信と送信のメールのキャッシュ(SQLite)。1 通を `.msg` に保存する(`mail-save`。1.10.0)。**送信と削除はできない**。キャッシュはローカルの検索アプリからも探せる(窓口 `search_documents`。1.17.0)。課用の共有アカウントなどは `config.local.json` の `excluded_accounts` で取り込まない(1.18.0) |
 | `file-finder` | ファイル検索と、見つけたテキストの読み取り(スクリプト)。**読み取り専用。対象は設定のフォルダだけ** |
 | `conflict-finder` | **新しい内容と食い違う古い文書・ノートを探す**(スクリプト。1.14.0)。RAG(Local-fulltext-search の hybrid)と語(フォルダの中のテキストを読む。サーバーが無くても動く)の両方で探し、両方で出たものを先に、語を含む行・更新日・AI のノートかを添えて一覧にする(`find`)。候補を読み、「古い記述・新しい内容・直し方の案」を 1 件ずつ見せ、**直すと言われたものだけ**直す。社内のサーバーへの通信は `python-coding` の Windows 認証の形(`windows_http.py` の写し)。**読み取り専用。書くのは `--out` の `.handoff/` だけ** |
-| `mojibake` | **文字化けを見つけて直す**(スクリプト。標準ライブラリだけ)。文字コードの推定と化けた行(`check`)、直した写し(`fix`。UTF-8・Excel 用の BOM つき・Shift-JIS)、化けた文字列の復元(`text`。UTF-8 を Shift-JIS で読んだ、Shift-JIS を欧文で読んだ、zip の cp437 など)、ファイル名(`names`。Mac の濁点など)、この PC の設定(`env`)。**読み取り専用。書くのは `.handoff/mojibake/` だけ** |
+| `mojibake` | **文字化けを見つけて直し、Shift-JIS のファイルを UTF-8 に変える**(スクリプト。標準ライブラリだけ)。直す前の UTF-8 への変換(`utf8`。元の写しを残す)、文字コードの推定と化けた行(`check`)、直した写し(`fix`。UTF-8・Excel 用の BOM つき・Shift-JIS)、化けた文字列の復元(`text`。UTF-8 を Shift-JIS で読んだ、Shift-JIS を欧文で読んだ、zip の cp437 など)、ファイル名(`names`。Mac の濁点など)、この PC の設定(`env`)。**読み取り専用。書くのは `.handoff/mojibake/` だけ** |
 | `doc-convert` | Word・Excel・PowerPoint・PDF・CSV・メール(`.msg` `.eml` winmail.dat)・RTF を Markdown に変換する(スクリプト)。Obsidian のノートが埋め込む・リンクする文書の場所も調べる(`links`)。Office 文書の中の画像の取り出し(`images`)と、ほかのスクリプト向けの `--json`(1.10.0)。**読み取り専用。書くのは `.handoff/converted/` だけ** |
 | `office-pdf` | **Word・PowerPoint を、会社の Office で PDF にする**(スクリプト。Windows 専用。1.10.0)。PowerPoint はスライドを PNG にもする(`--slides-png`)。元のファイルは開かず、作業用のコピーを読み取り専用で開く。別のプロセスで動かし、ダイアログで止まったら時間切れで打ち切る。PDF の形・ページ数・文字の量・元が変わっていないことを機械的に確かめる。**書くのは `.handoff/pdf/` だけ** |
 | `vault-notes` | Obsidian のノートの保存(今日のフォルダーに新規作成)と修正(バックアップ → 最小の変更 → **`mark-edit` で「AI が直した・未レビュー」の印**)。日付・時刻は `today` で取る。人のレビューが済んでいない AI のノートと、印の付け忘れの疑いの一覧(`unreviewed`)。**削除はしない。Vault の中だけに書く**。**会議のメモを議事録にする手順**(`/meeting-notes`。1.1.1 で `meeting-notes` を統合) |
@@ -700,7 +700,7 @@ Set-Location $cfg
 - `researcher` から、`doc-convert` の `run.bat` が `shell` の許可のパターンで動くか。
 - `redmine`: 会社の Redmine(版は不明)で、絞り込みの書き方(`f[]`・`op[]`・`v[]`)、`/search.json`、プロジェクトのカスタムフィールドの一覧(`include=issue_custom_fields`)が使えるか。会社の証明書・プロキシで、標準ライブラリの通信がつながるか。Windows 認証(NTLM)の Redmine で、`requests-negotiate-sspi` の通信がつながるか(利用者が会社で `requests` と `HttpNegotiateAuth()` で通ることは確かめた。スキルからは未確認)。書式(`text_formatting`)。Mac では偽のサーバーでだけ確かめた。
 - 自作の Web アプリ: 会社の Windows でのアプリの版(古いと `/api/ecosystem` が無い)、`app-ecosystem` の動作、会社の LAN での待ち受けの扱い([docs/apps.md](docs/apps.md) の 4・5)。
-- 会社の Windows で、OpenCode がどのシェル(cmd / PowerShell / Git Bash)を使うか。公式に記載がない。許可の判定(`PermissionBehaviorTests`)は、Mac の v2.2.6 のコードを写したもので、Windows の版では確かめていない。
+- 会社の Windows で、OpenCode がどのシェル(cmd / PowerShell / Git Bash)を使うか(v2.2.6 は `pwsh` → `powershell` → Git Bash → `cmd` の順に探す。[docs/operations.md](docs/operations.md) の 4)。許可の判定(`PermissionBehaviorTests`)は、Mac の v2.2.6 のコードを写したもので、Windows の版では確かめていない。
 - `/init-project`: 会社の Windows での動作。Mac の OpenCode v2.2.6 と無料モデルでは、コマンド → スキル → `run.sh` の `check`・`plan` が確認なしで動き、`apply` の前で承認待ちになることを確認した。`apply` の確認の画面(対話式)は未確認([docs/project-init.md](docs/project-init.md) の 7)。
 - `calc-check`・`doc-writing`: GPT-5.4 mini が、計算書の JSON と、節ごとの Markdown を、手順書どおりに書けるか。検算の例を、自分で作らずに原典から取るか(Mac の無料モデルでは、手順書どおりに書けた。CHANGELOG の 0.13.0)。
 - `browser-session`: 会社の Edge で、デバッグの口と専用のプロファイルで起動できるか(会社のポリシーで、リモートデバッグが禁止されていないか)。社内のサイトのログイン(シングルサインオン)が、専用のプロファイルで通るか。

@@ -15,6 +15,17 @@ myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。この�
 - **パッケージの決まりを 1 通りに:** 「システムの Python に入れる前に確認」と「入れない」、「確認なしに入れる」と設定の確認(1.16.0)が食い違っていた。`requirements` にあるものと名前を指定されたものは会話では聞かず(OpenCode の確認は出る)、ほかは聞く。
 - **AI_work のひな形:** 自動化のテストが、`dataclass` を使うと全部エラーになる読み込み方だったのを直した(`python-coding` は `dataclass` を勧めている)。画面を操作する自動化にも、テスト付きの `scripts/plan.py`(指示の読み取り・日付の計算)を置く。直すときは、症状を再現するテストから始める。
 
+### 文字は必ず UTF-8
+
+利用者「すべての文字は UTF-8 になるようにしてほしい。特に Windows の Shift-JIS に関しては気をつけて」。日本語の Windows の既定は Shift-JIS で、OpenCode はどこでも UTF-8 として読む。詳しくは [docs/operations.md](docs/operations.md) の「文字コード」。
+
+- **Shift-JIS のファイルを直すと壊れる:** OpenCode の編集の道具は、どのファイルも UTF-8 として読み、全体を UTF-8 で書き直す。会社の CSV などをそのまま直すと、日本語が全部「�」になる。`mojibake` に `utf8` を足し(元の写しを `.handoff/backup/` に残して、UTF-8 に変える。CSV は Excel が読めるように BOM つき)、共通 `AGENTS.md` に「文字は必ず UTF-8。…Shift-JIS は必ず、先に `mojibake` で UTF-8 に変えて直す」を足した。バッチと VBA は、Windows と Office が Shift-JIS として読むので変えない。
+- **スクリプトの出力:** `yomiyasu` の使い方と、`skill-creator`・`env-check` の引数の誤りの文が、Shift-JIS で出ていた。全部の `run.bat`・`run.sh` で Python を UTF-8 で動かす(スキルと自動化のひな形も)。
+- **PowerShell のパイプ:** `vault-notes` の「タグを `findstr` で絞る」は、PowerShell では日本語が化けて、あるタグも必ず「無い」になっていた。パイプに通す手順をやめた。
+- **道具の名前:** 会社のモデル(名前に `gpt-` を含む)では、OpenCode が `edit`・`write` を外して `patch` だけにする。手順書の「`edit` で直す」を「直す」に変えた。
+- 子の返答の「詳細を読む目安」は、共通 `AGENTS.md` から、子の返答の形(`詳細:` の行)へ移した。
+- Haiku の低に、Shift-JIS のファイルを直す依頼を 5 件: 文字が壊れたものは無い。最初の文面では、CSV を Shift-JIS のまま直した(1 件)。「必ず、先に」「UTF-8 に」と書いた文面では、2 件とも UTF-8 に変えてから直した。メモは UTF-8 に、バッチは Shift-JIS のまま。
+
 ### 指示の食い違い・迷う表現
 
 - 「読んでよい場所の外」: `doc-convert`・`diagram-reader`・`mojibake`・`office-pdf` は「回避せず報告」、共通ルールは「`local-copy` で写す」だった。利用者が示したファイルなら写す、にそろえた(スクリプトのメッセージも)。
@@ -60,7 +71,8 @@ myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。この�
 
 1. 1.21.5 の「会社で手で行うこと」がまだなら、先に行う(`policies` の 2 行)。今回、`opencode.json` の変更は無い。
 2. AI_work を使っていれば、`templates\ai_work\AGENTS.md` と `templates\ai_work\.opencode\skills\automation-builder\` を、AI_work の同じ場所へ写し直す(自分で書き足した行があれば残す)。`.opencode\commands\auto-fix.md` も同じ。作ってある自動化は、そのまま動く。
-3. OpenCode を起動し直し、[docs/company-checklist.md](docs/company-checklist.md) の 5 の「CSV の数量を合計するスクリプト」を試す。
+3. AI_work に作ってある自動化の `run.bat` に、`setlocal` の次の行で `set "PYTHONUTF8=1"` を足すと、エラーの文も化けない(足さなくても動く。AI に「自動化の run.bat に PYTHONUTF8=1 を足して」と頼んでもよい)。
+4. OpenCode を起動し直し、[docs/company-checklist.md](docs/company-checklist.md) の 5 の「CSV の数量を合計するスクリプト」を試す。
 
 ## 1.21.5 (2026-12-23)
 

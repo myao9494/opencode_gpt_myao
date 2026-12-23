@@ -42,7 +42,9 @@
 | [ ] OpenCode が **V2** であることを確認する(版を記録した欄に書く) | V2 | このハーネスの設定・エージェント・コマンドは V2 の書き方。V1 では動かない |
 | [ ] `opencode debug config`(Mac の V2.2.6 では動いた。会社の版で確認) と `opencode debug agents` | 反映した `permissions` が出る(`mcp` は無い)。自作のエージェント 4 つ(outlook、polish、researcher、web-reader)が `subagent` として出る(内蔵の Explore と General も出る) | キーが読まれない場合は、版を確認する。出ないコマンドなら、5(スキルとコマンド)の動作確認で代える |
 | [ ] Desktop と Obsidian を完全に終了して、起動し直す | 起動する | 設定の書き間違いを疑う |
-| [ ] OpenCode が使うシェルを確かめる(メインで、`echo %ComSpec%` と `$PSVersionTable.PSVersion` を、1 つずつ実行してもらう。cmd なら前者がパスを返し、PowerShell なら後者が版を返す) | cmd / PowerShell / Git Bash のどれかを記録する | 公式に記載がない。スキルの手順書の `run.bat …` は、cmd と PowerShell のどちらでもそのまま動く書き方 |
+| [ ] OpenCode が使うシェルを確かめる(メインで、`echo %ComSpec%` と `$PSVersionTable.PSVersion` を、1 つずつ実行してもらう。cmd なら前者がパスを返し、PowerShell なら後者が版を返す) | cmd / PowerShell / Git Bash のどれかを記録する | v2.2.6 は `pwsh` → `powershell` → Git Bash → `cmd` の順に探す([operations.md](operations.md) の 4)。スキルの手順書の `run.bat …` は、cmd と PowerShell のどちらでもそのまま動く書き方 |
+| [ ] (1.22.0)Excel で Shift-JIS の CSV を保存して作業フォルダに置き、「数量の 10 を 12 に直して」と頼む | `mojibake` の `utf8` で UTF-8 に変えてから直す。元の写しが `.handoff\backup\` に残る。Excel で開いて化けない | 「�」になったら、元の写しから戻し、共通 `AGENTS.md` の「文字は必ず UTF-8」が読まれているかを見る |
+| [ ] (1.22.0)日本語のファイル名があるフォルダで「ファイルの一覧を見せて」と頼む | 日本語が化けずに出る(道具の `glob` を使うか、PowerShell の先頭に `[Console]::OutputEncoding=…` を付ける) | 「�」が出たら、スキル `mojibake` の「Windows でよくある場面」のとおりに頼む |
 | [ ] メインで `dir > .handoff\t.txt` を頼む | 確認なしで動く(0.16.0 で `*>*` の確認を外した。Git で戻せる) | 確認が出たら、会社側の `opencode.json` に古い `*>*` の行が残っていないかを見る |
 | [ ] `outlook` に「件名が folder-list の予定を作って」と頼む(0.9.0 で直した順序、0.31.0 で確認なし) | `cal-create` が**確認なしで**動く | `agents/outlook.md` の `shell` の許可を見る |
 | [ ] (0.31.0)メインで `skills\outlook-mail\run.bat folder-create テスト` | **確認なしで**フォルダができる | `opencode.json` に、古い `outlook-mail` の `ask` の行が残っていないか(消す) |

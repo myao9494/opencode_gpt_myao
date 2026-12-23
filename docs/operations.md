@@ -227,13 +227,30 @@ V1 から変えたところ(公式の移行ページと設定ページに基づ�
   - パターンは、コマンドのどこに一致してもよい。書き込みの `ask` は、読み取りの `allow` より**後ろ**に置く(先に置くと、件名やファイル名に `mail-list` などを含むだけで、確認が打ち消される)。` --dry-run` の許可は、前に空白を入れる。
   - スキルのパスを引用符で囲む(`"C:\…\run.bat" today`)と、`run.bat today` の形の許可に一致しない。そのときは確認になる(危険側には倒れない)。
 - **0.10.1 で足した許可:** メインも `.handoff/**` には確認なしで書ける(下書きと仕様の置き場。使い捨て)。スキルのフォルダ `~/.config/opencode/skills/**` は確認なしで読める(`~` は、設定の読み込み時にホームへ展開される)。`run.bat … --help` は、末尾が `--help` のときだけ確認なし。`opencode run`(対話なし)では、確認が要る操作はすべて自動で拒否されるので、書き込みは対話の画面で行う。
-- **会社の Windows で、OpenCode がどのシェルを使うかは未確認。** 公式の V2 ドキュメントに記載がない(解析できるのは Bash・Zsh・POSIX sh・PowerShell と書かれている。cmd の記載はない)。チェックリストの 2 で確かめる。
+- **OpenCode が Windows で使うシェル**(公式に記載がない。2026-12-24 に、v2.2.6 の実行ファイルの中のコードで確かめた): 環境変数 `SHELL` があればそれ。無ければ `pwsh`(PowerShell 7)→ `powershell`(5.1)→ Git Bash → `cmd` の順で、最初に見つかったもの。PowerShell は `-NoLogo -NoProfile -NonInteractive -Command` で起動し、文字コードの設定はしない(下の「文字コード」)。会社でどれになるかは、チェックリストの 2 で確かめる。
+- **編集の道具はモデルで変わる**(同じく v2.2.6 のコード): モデルの名前に `gpt-` を含み、`gpt-4`・`oss` を含まないとき(会社の `gpt-5.4-mini`)は、`edit`・`write` が外れて `patch` だけになる。ほかのモデルは逆。権限の名前はどれも `edit`。このため、手順書には道具の名前を書かず、「直す」「書く」とだけ書く(テストが見張る)。
 - `share` は、公開スキーマで `manual` / `auto` / `disabled` を確認した(`disabled` で共有を無効にできる)。
 - **GPT-5.4 mini 版の 1.0.0 で、権限を使い勝手優先に変えた**(利用者の依頼「ローカルで使うので、セキュリティは気にしなくてよい。使い勝手を優先」。この節の上の 0.16.0〜0.31.0 の説明のうち、メインの拒否と確認は、元のハーネスのもの)。メインは、`read`・`edit`・`skill`・`external_directory`・`shell` を、すべて許可。社内で使えない `webfetch`・`websearch` のみツール誤選択を防ぐため `deny`(2026-12-06)。確認は、取り返しのつかないシェルの操作だけ(消す、未コミットの変更を捨てる、履歴の書き換え、`git push`、ディスクの初期化)。`.env` の読み取りは、基本ポリシーでは確認だが、雛形の `read` の許可が後ろにあるので、確認なしになる。サブエージェントの絞り(`shell` の既定の拒否など)は、役割とコンテキストの節約のためなので、変えていない。
 - **同じ 1.0.0 で足した設定(公開スキーマと、Mac の v2.2.6 の `opencode debug config` で、読み込まれることを確かめた):** `model`・`providers.azure.models`(モデルと、その定義。5.4)、`experimental.todo`(作業の手順を示す `todowrite` の道具。実験的で、更新で変わりうる)。
 - **`policies` に、OpenCode の内蔵ブラウザを止める 2 行を入れてある**(1.21.5): `skill.use` の `browser`(内蔵スキルが一覧から消える)と、`tool.use` の `browser:*`(道具を呼んでも拒否)。Desktop アプリは、セッションの権限に `browser` の「許可」を足し、これは `permissions` より後ろに並ぶので、`permissions` の `deny` では止まらない。v2.2.6 の権限の判定(`POST /api/session/{id}/permission`)で、許可を足したセッションが、2 行の無いときは `allow`、有るときは `deny` になることを確かめた。スキル `browser-session` には影響しない。
 - **`policies` は、使える接続先を `company` だけにする 2 行も入れてある**(2026-12-04。`opencode models` に `company/gpt-5.4-mini` だけが出て、許していない接続先のモデルは「Model unavailable」で止まり、送られないことを確かめた)。道具を制限したい環境では、ここに足す(5.6)。以前に確かめたこと: `provider.use` で Azure だけを許可すると、`opencode models` に `azure/…` だけが出る(無料のモデルが消える)。v2.2.6 のコードでは、`tool.use` は「`<action>:<値>`」を、権限と同じ全体一致で比べ、最後に一致したものが `deny` なら止める。Code Mode(`execute`)の中の `fetch` は、`webfetch` の権限を検査する。モデルの一覧の取得は、環境変数 `OPENCODE_DISABLE_MODELS_FETCH=1` で止められ、止めても同梱のカタログから `azure/gpt-5.4-mini` が出る。
 - ドキュメントで確認できなかった項目: テレメトリの停止方法。
+
+### 文字コード(必ず UTF-8。2026-12-24)
+
+利用者の決定「すべての文字は UTF-8 に。特に Windows の Shift-JIS には気をつけて」。日本語の Windows の既定は Shift-JIS で、OpenCode はどこでも UTF-8 として読む。食い違うと、次のことが起きる(自宅の Windows 11 で、OpenCode と同じ起動のしかたで確かめた)。
+
+| 場面 | 起きること | ハーネスの対処 |
+|---|---|---|
+| Shift-JIS のファイルを、AI がそのまま直す | OpenCode の編集の道具は、UTF-8 として読んで全体を書き直す。日本語が全部「�」になって壊れる | 共通 `AGENTS.md` の「文字は必ず UTF-8」。先に `mojibake` の `utf8` で変える(元の写しは `.handoff/backup/`) |
+| `.bat`・`.vbs`・VBA | Windows と Office が Shift-JIS として読むので、UTF-8 にすると化ける・動かない | `mojibake` の `utf8` は変えずに、直し方を示す |
+| ハーネスのスクリプトの出力 | Python の標準出力・標準エラーの既定が Shift-JIS | `run.bat`・`run.sh` が `PYTHONUTF8=1` で動かす(テストが、Windows の既定のまま全部動かして確かめる) |
+| AI が書いた Python | 同じ | `python-coding`: `encoding="utf-8"` と `python -X utf8` |
+| PowerShell の `Get-ChildItem` など | 5.1 も 7 も、OpenCode の中では Shift-JIS で出る | ファイル名は `glob`、中身は `read`。要るときは、先頭に `[Console]::OutputEncoding=[Text.Encoding]::UTF8;` |
+| `run.bat …` の出力を `findstr`・`Select-Object` などのパイプに通す | PowerShell が Shift-JIS として読み直すので、文字が失われる。日本語の語は、あっても見つからない | パイプに通さない(手順書から外した。テストが見張る) |
+| PowerShell の `>`・`Out-File`・`Set-Content` でファイルを書く | 5.1 では UTF-16・UTF-16・Shift-JIS。7 は UTF-8 | 使わない。編集の道具か Python で書く |
+
+自宅の OpenCode の記録では、シェルの実行 451 回のうち 12 回で出力に「�」があった(2026-12-24)。
 
 ## 5. ハーネスの育て方(2026-11-07 の調査に基づく)
 
