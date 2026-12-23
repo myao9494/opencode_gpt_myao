@@ -1,6 +1,6 @@
 # opencode ハーネス(Azure の GPT-5.4 mini 版)
 
-**Azure 上の GPT-5.4 mini(画像と PDF を入力できる)を、ローカルで、Claude Code に近い使用感で使う**ためのハーネスです。元のハーネス(社内 LLM の Inkling-Small 用。0.31.0)から分岐し、モデルの設定、画像を見られる前提の手順、**使い勝手を優先した権限**(Web・`curl`・`npm` などを確認なしで使える。確認は、取り返しのつかない操作だけ)に直しました(経緯は 6.38、変更点は [CHANGELOG.md](CHANGELOG.md) の 1.0.0)。**2026-11-22 から、このハーネス(GPT-5.4 mini 版)だけを使う。** 元のハーネスと社内 LLM は使わない(利用者の決定)。以下の「元のハーネス」「社内 LLM」は、経緯の記録。
+**Azure 上の GPT-5.4 mini(画像を入力できる。PDF は `doc-convert` で変換して読む)を、ローカルで、Claude Code に近い使用感で使う**ためのハーネスです。元のハーネス(社内 LLM の Inkling-Small 用。0.31.0)から分岐し、モデルの設定、画像を見られる前提の手順、**使い勝手を優先した権限**(確認は、取り返しのつかない操作と `pip install` だけ。社内で使えない `webfetch`・`websearch` は拒否)に直しました(経緯は 6.38、変更点は [CHANGELOG.md](CHANGELOG.md) の 1.0.0)。**2026-11-22 から、このハーネス(GPT-5.4 mini 版)だけを使う。** 元のハーネスと社内 LLM は使わない(利用者の決定)。以下の「元のハーネス」「社内 LLM」は、経緯の記録。
 
 会社の PC の `C:\Users\<ユーザー>\.config\opencode\` にそのまま反映する、OpenCode(CLI / Desktop / Obsidian の Claudian)用のハーネスです。このリポジトリのルートが、`.config\opencode\` の中身に対応します。会社へは、myao-patch-bridge で運びます。
 
@@ -12,7 +12,7 @@
 **総トークン数をできるだけ減らしながら、最善の回答を得る。**(GPT-5.4 mini 版の 1.1.0 で変えた。元のハーネスは「メインのコンテキストを節約する」ために、サブエージェントを積極的に使っていた。経緯は 6.39)
 
 - **基本は、メインが自分でやる。** 子セッションは、起動のたびに、システムプロンプト・共通 `AGENTS.md`・道具の定義を読み込む(数千トークン)。軽い作業を子に任せると、総トークンは増える。
-- **子に任せるのは、読む量が多く、答えが要約で足りる重い作業だけ:** Word・Excel・PowerPoint の中身の分析、画像 4 枚以上や 10 ページを超える PDF、10 以上のファイルを読む調査(`researcher`)、メールを何通も読む(`outlook`)、何枚もの Web ページの閲覧(`web-reader`)、長い文書の推敲(`polish`)、図を作る(`diagram`)。重いものは、メインで読むと、その後の毎回の要求に乗り続けるので、子に任せた方が総トークンも少ない。
+- **子に任せるのは、読む量が多く、答えが要約で足りる重い作業だけ:** 1,000 行を超える Office 文書、画像 4 枚以上、10 ページを超える PDF、10 以上のファイルを読む調査(`researcher`)、メールを何通も読む(`outlook`)、何枚もの Web ページの閲覧(`web-reader`)、長い文書の推敲(`polish`)。重いものは、メインで読むと、その後の毎回の要求に乗り続けるので、子に任せた方が総トークンも少ない。
 - 子の返答は、「結論・根拠(パス:行)・確信度・未確認」を必ず含める。メインが根拠を読み直すのは、確信度が中・低か、答えに関わる未確認があるときだけ。
 - 常に読み込まれるもの(共通 `AGENTS.md`、各部品の説明文)は、小さく保つ。上限は整合性テストが検査する。
 - 設定でも最適化: 思考の深さは `medium`(ツール選択と手順の安定性優先)、自動圧縮は早め(約 10.9 万トークン)、道具の出力は 1,000 行・30 KiB で切る(6.39)。社内で使えない `webfetch`・`websearch` は `deny` にして誤選択を防ぐ。
@@ -23,20 +23,22 @@
       メイン (AGENTS.md、判断、確認)
            │ 任せる             ▲ 結論・根拠・確信度・未確認 (長いときは .handoff/ のファイル)
    ┌───────┼────────┬──────────┬──────────┐
- researcher  outlook   web-reader finder    obsidian  reviewer   ← 子セッション (読んだ量はメインに入らない)
-   │           │         │          │
- スキル     スキル      スキル          スキル
- doc-convert outlook-mail browser-session file-finder
-   │           │         │               │
- Word/Excel/  クラシック版  Edge・Chrome   Local-fulltext-search
- PowerPoint/PDF  Outlook    (CDP)          / Everything
+ researcher  outlook   web-reader  polish   ← 子セッション (読んだ量はメインに入らない)
+   │           │          │          │
+ スキル      スキル     スキル      スキル
+ doc-convert outlook-mail browser-session yomiyasu
+ file-finder
+   │           │          │
+ Word/Excel/  クラシック版  専用の Edge・Chrome
+ PowerPoint/PDF Outlook    (CDP)
+ Local-fulltext-search / Everything
 ```
 
 ## 2. 構成
 
 | パス | 役割 | OpenCode が読むか |
 |---|---|---|
-| `AGENTS.md` | 全セッションに効く共通ルール(約 2,500 文字。すべての作業に共通することだけ。使い分けの表などはプロジェクトの `AGENTS.md`) | 読む |
+| `AGENTS.md` | 全セッションに効く共通ルール(約 2,950 文字。すべての作業に共通することだけ。使い分けの表などはプロジェクトの `AGENTS.md`) | 読む |
 | `sample_opencode.json` | 設定のひな形。会社の `opencode.json` と見比べて、人間が反映する | 読まない(名前が違う) |
 | `agents/` | サブエージェント(下の表) | 読む |
 | `commands/` | スラッシュコマンド(下の表) | 読む |
@@ -109,14 +111,14 @@
 | `/save-note` 題名や内容 | 検討した内容を、Obsidian の今日のフォルダーにノートとして保存する |
 | `/fix-note` ノート名 修正の内容 | 既存のノートを、バックアップ → 最小の変更で直す |
 | `/read-diagram` ファイル名 | 図(Excalidraw・draw.io・画像)を読んで、文章で説明する |
-| `/init-project` フォルダ | プロジェクトのフォルダを初期設定する。中身を見てテンプレート(coding / csharp / 一般資料)を選び、中身から分かることで `AGENTS.md` の下書きを埋め、分からないことだけを質問する。`plan` で下書きを見せて承認を得てから `apply`(`AGENTS.md`・`.handoff/`・`.gitignore` の行)。`.git` が無ければ、承認の後に `git init` |
+| `/init-project` フォルダ | プロジェクトのフォルダを初期設定する。中身を見てテンプレート(coding / csharp / 一般資料)を選び、中身から分かることで `AGENTS.md` の下書きを埋め、分からないことだけを質問する。`plan` で確かめ、続けて `apply`(`AGENTS.md`・`.handoff/`・`.gitignore` の行。既存のファイルは上書きしない)。`.git` が無ければ `git init` も行う |
 | `/grill-me` 話題 | スキル `interview` で、計画や考えを質問で詰める。共通の理解になったと確かめるまで、作業を始めない |
 | `/polish` ファイル | 下書きを、子セッション(`polish`)で yomiyasu で推敲する。最終稿のパスと、変えたところ・確かめたい点が返る |
 | `/handoff-clean` [日数] | `.handoff/` の状況を見せ、続けて、古いファイルを `_trash` へ退避する |
 | `/apps` 依頼 | スキル `app-ecosystem` で、自作の Web アプリを使う(タスク、差分、開く URL)。最初に起動を確かめる |
-| `/people` [名前・自分] | スキル `people` で、登場人物をインタビューして人物ノートを作る・直す。省略すると、自分のノートが無ければ自分から、あればやり取りが多いのに未登録の人から。メールの集計を先に調べ、おすすめの答えつきで聞き、まとめの承認の後に保存する |
+| `/people` [名前・自分] | スキル `people` で、登場人物をインタビューして人物ノートを作る・直す。省略すると、自分のノートが無ければ自分から、あればやり取りが多いのに未登録の人から。メールの集計を先に調べ、おすすめの答えつきで聞き、答えをもらったら保存して報告する |
 | `/wiki` 依頼 | スキル `llm-wiki` で、資料を wiki に取り込む・wiki を整理する・wiki で答える。空なら目次と点検の結果を見せる |
-| `/remember` 内容 | スキル `memory` で、環境・立場・好みをプロフィールに覚える(「忘れて」なら消す)。省略すると、この会話で何度も伝えた前提から候補を挙げる。書く内容の承認の後に保存する |
+| `/remember` 内容 | スキル `memory` で、環境・立場・好みをプロフィールに覚える(「忘れて」なら消す)。省略すると、この会話で何度も伝えた前提から候補を挙げる。言われた内容は聞き直さずに保存し、足した行を報告する(推測で挙げた候補だけは、どれを覚えるかを聞く) |
 
 ### ドキュメント(`docs/`)
 
@@ -156,7 +158,7 @@ OpenCode v2.2.6 に同梱のカタログと models.dev(2026-11-16 に確認)、O
 
 | 分かったこと | このハーネスでの扱い |
 |---|---|
-| 会社の URL は `…/deployments/<デプロイ名>/chat/completions?api-version=2025-02-01-preview`。この api-version は `prompt_cache_key` と PDF の部品(`file`)を受け付けない | `sample_opencode.json` に自前の接続先 `company`(Azure の chat の部品)を置き、モデル `company/gpt-5.4-mini` を 1 つだけ定義した。`policies` で接続先を `company` だけにした(2026-12-04)。`capabilities.input` は `text`・`image`。共通 `AGENTS.md` とスキルは、**画像と PDF を `read` で開いて見る**前提(`read` は、PNG・JPEG・GIF・WebP・PDF を 20 MiB までモデルに渡す。公式の tools ページ) |
+| 会社の URL は `…/deployments/<デプロイ名>/chat/completions?api-version=2025-02-01-preview`。この api-version は `prompt_cache_key` と PDF の部品(`file`)を受け付けない | `sample_opencode.json` に自前の接続先 `company`(Azure の chat の部品)を置き、モデル `company/gpt-5.4-mini` を 1 つだけ定義した。`policies` で接続先を `company` だけにした(2026-12-04)。`capabilities.input` は `text`・`image`。共通 `AGENTS.md` とスキルは、**画像は `read` で開いて見て、PDF は `doc-convert` で変換して読む**前提(`read` は、PNG・JPEG・GIF・WebP を 20 MiB までモデルに渡す。公式の tools ページ) |
 | コンテキスト 40 万(入力 27.2 万、出力 12.8 万) | `limit` を明示した。窓は元のハーネス(約 13 万)の 2 倍以上だが、**小さいモデルは、長い会話で質が落ちやすい**ので、子セッションへの隔離、`.handoff/`、変換して部分的に読む設計は、そのまま残した |
 | 思考の深さ(effort)は `none`・`low`・`medium`・`high`・`xhigh`。OpenCode では、モデル名の後ろに `#high` などを付けて選ぶ(variant) | 既定を `medium` に固定した(`settings.reasoningEffort`。指定しないときの既定が何になるかを、API に任せないため)。難しい作業だけ、`/models` で `high` を選ぶ。**設定のルートの `model` は variant を覚えない**(公式の models ページ)ので、`#high` は雛形に書いていない |
 | Azure は、デプロイを通してだけモデルを出す。OpenCode は、リソースのデプロイの一覧を読み、デプロイ名をモデルの ID にする。モデルと同じ名前のデプロイは、カタログの ID のまま(公式の providers ページ) | **デプロイ名が `gpt-5.4-mini` なら、そのまま動く。** 違う名前のときは、会社側の `opencode.json` に `"modelID": "<デプロイ名>"` を 1 行足す([クイックスタート.md](クイックスタート.md) の 3)。デプロイ名は、リポジトリに入れない |
@@ -167,7 +169,7 @@ OpenCode v2.2.6 に同梱のカタログと models.dev(2026-11-16 に確認)、O
 
 **画像を見られることで、変わったこと:**
 
-- 画像(PNG・JPEG・GIF・WebP)の図や写真、スキャンした PDF を、`read` で開いて読める。
+- 画像(PNG・JPEG・GIF・WebP)の図や写真を、`read` で開いて読める。スキャンした PDF は、`doc-convert` の `images` でページを画像にして読む。
 - ブラウザの画面は、文字(`snapshot`・`text`)で読むのが基本のまま。グラフや配置など、文字で分からない見た目だけ、スクリーンショットを保存して `read` で見る。
 - Excalidraw・draw.io の図は、**画像ではなく、構造のデータ**。これまでどおり `diagram-reader` の `describe` で読む(矢印のつながりを、画像より正確に読める)。図の見た目の最終確認(重なり、はみ出し)は、Excalidraw を画像にする手段がハーネスに無いので、いまも人が行う。
 
@@ -177,7 +179,7 @@ OpenCode v2.2.6 に同梱のカタログと models.dev(2026-11-16 に確認)、O
 
 1. 自宅で `python3 run_tests.py` を通し、myao-patch-bridge の公開前検証とリハーサルを通して、パッチを公開する。
 2. 会社で、ZIP を検証・適用する。最初の 1 回だけ準備が要る(それまでは GitHub の ZIP で運ぶ。切り替え方は [docs/operations.md](docs/operations.md) の 1)。
-3. `sample_opencode.json` と、会社側の `opencode.json` を見比べて、人間が反映する(**OpenCode V2 の書き方。V1 では動かない**。モデルの `limit` も書く: [docs/operations.md](docs/operations.md) の 5.4)。**会社側の `opencode.json` はリポジトリに入れず、パッチでも上書きされない。** Azure のリソース名と API キーは、環境変数 `AZURE_RESOURCE_NAME`・`AZURE_API_KEY` に置く(ファイルに書かない)。
+3. `sample_opencode.json` と、会社側の `opencode.json` を見比べて、人間が反映する(**OpenCode V2 の書き方。V1 では動かない**。モデルの `limit` も書く: [docs/operations.md](docs/operations.md) の 5.4)。**会社側の `opencode.json` はリポジトリに入れず、パッチでも上書きされない。** ゲートウェイの URL と API キーは、会社側の `opencode.json`(Git に入らない)の `baseURL`・`apiKey` に書く(キーを環境変数に置くなら `{env:AZURE_API_KEY}`。[クイックスタート.md](クイックスタート.md) の 3 と 5)。
 4. ハーネスのフォルダに `.venv` を作り、`requirements.lock` を入れる。
 5. `skills\file-finder\config.local.json` を作る。ブラウザの操作(`browser-session`)は、Edge が見つからないときだけ `skills\browser-session\config.local.json` を作る。Obsidian 連携を使うなら、Obsidian の CLI を有効にする([クイックスタート.md](クイックスタート.md) の 7)。
 6. [docs/company-checklist.md](docs/company-checklist.md) の順に確認する。
@@ -236,7 +238,7 @@ if (-not (Test-Path "$dst\.venv")) {
 #### 手順 3: `opencode.json` と `config.local.json` の反映
 
 1. `C:\Users\<ユーザー名>\.config\opencode\opencode.json`(実ファイル)を開く。
-   - `sample_opencode.json` を、そのままコピーして `opencode.json` にする(`model`・`providers`・`permissions` が入っている。キーとリソース名は入っていない)。デプロイ名が `gpt-5.4-mini` でないときだけ、`providers.azure.models.gpt-5.4-mini` に `"modelID": "<デプロイ名>"` を足す。
+   - `sample_opencode.json` を、そのままコピーして `opencode.json` にする(`model`・`providers`・`policies`・`permissions` が入っている)。`providers.company` の `baseURL` と `apiKey` を書き換える。デプロイ名が `gpt-5.4-mini-002` でないときだけ、`modelID` も直す。
 2. スキルのローカル設定ファイルを作る(`.gitignore` で除外済み)。
    - `skills\file-finder\config.sample.json` → `skills\file-finder\config.local.json` にコピーし、検索対象の `roots` や URL を書く。
    - Obsidian 連携を使う場合は、Obsidian の CLI を有効にする([クイックスタート.md](クイックスタート.md) の 7。設定ファイルは要らない)。
@@ -251,13 +253,13 @@ opencode debug config
 
 # 2. サブエージェントの認識確認
 #    自作の 4 個 (outlook, polish, researcher, web-reader) が "mode": "subagent" で出ること。
-#    内蔵の Explore と General も subagent として出るので、subagent は全部で 7 個に見える
+#    内蔵の Explore と General も subagent として出るので、subagent は全部で 6 個に見える
 # ※ 初回実行時に "ServiceUnavailableError: Location plugins did not finish activating" が出た場合は、
 #    内蔵プラグインの初期化中なので 10〜15 秒待ってからもう一度実行する
 opencode debug agents
 
-# 3. run.bat がある 16 スキルの起動確認 (すべて exit=0 になること)
-#    スキルは全部で 20 個。create-subagent、memory、obsidian-cli、python-coding の 4 個には run.bat がない
+# 3. run.bat があるスキルの起動確認 (すべて exit=0 になること)
+#    run.bat が無いのは python-coding だけ (手順書だけのスキル)
 $cfg = "$env:USERPROFILE\.config\opencode"
 foreach ($bat in Get-ChildItem "$cfg\skills\*\run.bat") {
     $out = & $bat.FullName --help 2>&1
@@ -274,7 +276,7 @@ obsidian version   # Obsidian を使うとき (クイックスタートの 7)
 & "$cfg\skills\app-ecosystem\run.bat" status
 & "$cfg\skills\browser-session\run.bat" status
 
-# 5. ハーネス全体のテスト実行 (全 28 スイート・977 テスト。AI_work のひな形のスキルを含む)
+# 5. ハーネス全体のテスト実行 (tests/、各スキルの tests/、AI_work のひな形のスキル。最後に「全テスト成功」)
 #    相対パスで動かすので、ハーネスのフォルダに移ってから実行する (B の場合は、$cfg ではなくリポジトリのルートへ移る)
 Set-Location $cfg
 .\.venv\Scripts\python.exe run_tests.py
@@ -286,13 +288,13 @@ Set-Location $cfg
 
 - **インストール(実施済み: 2026-11-07):** OpenCode **V2** を、公式の導入ページにある Homebrew の方法で入れた(`brew install anomalyco/tap/opencode-v2` → `opencode v2.2.6`)。ほかの方法は、`curl -fsSL https://opencode.ai/v2/install | bash`、`npm install -g @opencode/cli`。このハーネスは V2 の書き方(V1 では動かない)。
 - **置き場所:** 実際のフォルダ `~/.config/opencode` を作り、中に**部品ごとのリンク**を置く(`AGENTS.md`、`agents`、`commands`、`skills`、`templates` を、このリポジトリへ)。**リポジトリ全体を `~/.config/opencode` にリンクしない。** OpenCode が自動生成するファイルや、会社ごとの `opencode.json` が、リポジトリに混ざるため(整合性テストが、`opencode.json` がリポジトリにないことを検査する)。`opencode.json` は、リンクではなく、`~/.config/opencode/` に置く実ファイル。
-- **確認の方法(V2.2.6 で動作を確認):** `opencode debug config`(設定の読み込み元と内容)、`opencode debug agents`(認識されたエージェントと、マージ後の権限)、`opencode debug paths`(データ・設定・ログの場所)、`opencode auth list`(認証の状態)。**自作のエージェント(当時 7 つ、いまは 5 つ)すべてが、V2 のサブエージェントとして認識され、`steps` と `run.sh` の許可パターンも読まれた。** スキルとコマンドの認識(呼び出し)は、実際に使って確かめる。
+- **確認の方法(V2.2.6 で動作を確認):** `opencode debug config`(設定の読み込み元と内容)、`opencode debug agents`(認識されたエージェントと、マージ後の権限)、`opencode debug paths`(データ・設定・ログの場所)、`opencode auth list`(認証の状態)。**自作のエージェント(当時 7 つ、いまは 4 つ)すべてが、V2 のサブエージェントとして認識され、`steps` と `run.sh` の許可パターンも読まれた。** スキルとコマンドの認識(呼び出し)は、実際に使って確かめる。
 - **認証(Claude):** **Claude のサブスクリプション(Pro/Max)でのログインは、使わない。** Anthropic の規約が、サブスクリプションの OAuth トークンをサードパーティのツールで使うことを許可していない(2026-02 の更新。検索で確認: [The Register](https://www.theregister.com/software/2026/02/20/anthropic-clarifies-ban-on-third-party-tool-access-to-claude/5014546) ほか)。OpenCode の公式ドキュメントにも、Anthropic のサブスクリプションでのログインの記載はない。Claude を使うなら、**Anthropic の API キー**(従量課金)を使う。`opencode auth login anthropic --method key`(対話式。キーは自分で入力する。リポジトリや設定ファイルには書かない)。モデルは `provider/model` の形(例: `anthropic/claude-sonnet-5-5`)で、`opencode.json` の `model` に書く。
 - **モデルは `company/gpt-5.4-mini` だけ。** `opencode.json` の `baseURL` と `apiKey` を書くと使える([クイックスタート.md](クイックスタート.md) の 3)。雛形の `policies` で、ほかのプロバイダーと OpenCode の無料のモデル(`opencode/…-free`。送った内容が保持され、学習に使われる可能性がある。公式の記載)は止めてある(2026-12-04)。
 - **Google の AI Pro などのサブスクリプションでのログインも、使わない。** OpenCode のプラグインでログインして、有料契約者のアカウントが停止された報告がある([Google AI Developers Forum](https://discuss.ai.google.dev/t/paid-pro-subscriber-banned-instantly-for-testing-opencode-oauth/124403) ほか。Google の規約の原文は未確認)。Gemini を使うなら、AI Studio の API キー(無料枠あり)。ただし無料枠は、Google の製品改善に使われ、人が読む場合がある。制限の数値は、資料ごとに食い違うので、AI Studio の画面で確認する。
 - **`opencode.json`:** `sample_opencode.json` をコピーして、`~/.config/opencode/opencode.json` に置く(リポジトリには入れない)。`mcp` の項目は無い(MCP は使わない)。モデルの `limit` は、雛形に書いてある([docs/operations.md](docs/operations.md) の 5.4)。
-- **起動スクリプト:** Windows は `run.bat`、**Mac・Linux は `run.sh`**(引数は同じ。標準ライブラリだけ。ハーネスの `.venv/bin/python` があればそれを、なければ `python3` を使う)。各スキルの手順書は、両方を案内している。許可のパターンも、`run.bat` と `run.sh` の両方がある(`sample_opencode.json` と、`researcher`・`diagram` など、スクリプトを使う子)。実行権限(`chmod +x`)は付けてある。付いていなければ、`sh skills/<スキル>/run.sh …` でよい。
-- **`run.sh` があるスキル(20 個):** `local-copy`、`memory`、`create-subagent`、`obsidian-cli`、`doc-convert`、`mojibake`、`vault-notes`、`diagram-reader`、`project-init`、`handoff-clean`、`app-ecosystem`、`redmine`、`browser-session`、`calc-check`、`doc-writing`、`interview`、`people`、`yomiyasu`、`skill-creator`、`file-finder`(**Mac では全文検索の `content` だけ**。Everything の `names` は Windows 専用)。**`run.sh` が無いのは、Windows 専用の `outlook-mail`・`office-pdf`(COM)と `onenote-cache`(32bit PowerShell と OneNote の COM)。** 整合性テストが、`run.sh` の形(ASCII、LF、`exec`、実行権限)、`run.bat` と同じスクリプトを呼ぶこと、許可パターンが `run.bat` と同じ効果であること、実際に動くこと(リンク経由も)を検査する。
+- **起動スクリプト:** Windows は `run.bat`、**Mac・Linux は `run.sh`**(引数は同じ。標準ライブラリだけ。ハーネスの `.venv/bin/python` があればそれを、なければ `python3` を使う)。各スキルの手順書は、両方を案内している。許可のパターンも、`run.bat` と `run.sh` の両方がある(`sample_opencode.json` と、`researcher`・`outlook` など、スクリプトを使う子)。実行権限(`chmod +x`)は付けてある。付いていなければ、`sh skills/<スキル>/run.sh …` でよい。
+- **`run.sh` があるスキル:** `local-copy`、`conflict-finder`、`feedback-rules`、`llm-wiki`、`memory`、`create-subagent`、`obsidian-cli`、`doc-convert`、`mojibake`、`vault-notes`、`diagram-reader`、`project-init`、`handoff-clean`、`app-ecosystem`、`redmine`、`browser-session`、`calc-check`、`doc-writing`、`interview`、`people`、`yomiyasu`、`skill-creator`、`file-finder`(**Mac では全文検索の `content` だけ**。Everything の `names` は Windows 専用)。**`run.sh` が無いのは、Windows 専用の `outlook-mail`・`office-pdf`(COM)と `onenote-cache`(32bit PowerShell と OneNote の COM)、手順書だけの `python-coding`。** 整合性テストが、`run.sh` の形(ASCII、LF、`exec`、実行権限)、`run.bat` と同じスクリプトを呼ぶこと、許可パターンが `run.bat` と同じ効果であること、実際に動くこと(リンク経由も)を検査する。
 - **Windows 前提の書き方:** スキル `python-coding` とテンプレート `templates/project/coding/AGENTS.md` の `.venv\Scripts\python` は、会社の環境(Windows)に合わせた書き方。Mac では `.venv/bin/python`(どちらにも、Mac の書き方を併記してある)。
 - **Mac では試せないもの:** Outlook(`outlook-mail`。COM は Windows 専用)、ファイル名の検索(`file-finder` の `names`。Everything は Windows 専用)、会社の Edge でのブラウザ操作(`browser-session`。Mac では Chrome で試せる)。**この 3 つは、会社の Windows でだけ確認する。** 全文検索(`file-finder` の `content`)は、Mac でも Local-fulltext-search で試せる(`skills/file-finder/config.local.json` を作る)。
 - **Mac で試せるもの:** 共通ルールと `CLAUDE.md` の読み込み、サブエージェントの分離(`researcher` など)、コマンド(`/summarize`、`/init-project` など)、`run.sh` のあるスキル。同じ Azure の GPT-5.4 mini につなげば、モデルは会社と同じになる(デプロイの設定や、コンテンツ フィルターの違いは残る)。
@@ -313,12 +315,12 @@ Set-Location $cfg
 - 「印刷用の HTML を書き出して」(`obsidian-cli` の `command`: 開いているノートに対してプラグインのコマンドを実行し、できたファイルを確かめる)
 - 「今週が期限のタスクを教えて。期限切れは来週の金曜まで延ばして」(`/apps`: `tasks --due-within 7` → `task-update …` でそのまま延ばす)
 - 「この 2 つの図面(PDF)の違いを教えて」(`app-ecosystem` の `diff`: 違いの量と位置(上左〜下右)を数値で返す。中身は人が画面で確かめる URL が返る)
-- 「このフォルダを、このハーネスで使えるようにして」(`/init-project C:\Work\橋梁計算`: `AGENTS.md`・`.handoff/`・`.gitignore` の行を、足りないものだけ置く。既存のファイルは上書きしない。`plan` を見て承認すると `apply`。`.git` が無いフォルダは、承認の後に `git init` も行う。リポジトリの途中のフォルダでは行わない)
+- 「このフォルダを、このハーネスで使えるようにして」(`/init-project C:\Work\橋梁計算`: `AGENTS.md`・`.handoff/`・`.gitignore` の行を、足りないものだけ置く。既存のファイルは上書きしない。`plan` で確かめてから、聞かずに `apply`。`.git` が無いフォルダは `git init` も行う。リポジトリの途中のフォルダでは行わない)
 - 「このボルトのせん断を、設計基準で確かめて」(`calc-check`: 入力の出典と、基準の例題での検算つきの計算書を書き、`check` が「合格」になってから答える)
 - 「この作業の手順書を作って」(`doc-writing`: 目次と用語の表を決めてから、節ごとに根拠つきで書き、検査してつなぐ。Vault に置くなら `vault-notes`)
 - 「このノートにタグを付けて」(`vault-notes` の「既存のノートにタグを足す」: `obsidian tags counts` で既存のタグから選び、バックアップ → frontmatter の `tags` だけを直す → `mark-edit`。新しいタグは提案して、了承の後に付ける)
 - 「レビューが残っている AI のノートは?」(`vault-notes` の `unreviewed`: AI が作った・直した、未レビューのノートと、印の付け忘れの疑い)
-- 「部品の検索画面で、ボルトを検索して、結果の表を JSON にする自動化を作って」(`browser-session`: ブラウザを開いたまま、`snapshot` で画面を調べ、段階ごとのスクリプトを `run` で試し、通しのスクリプトにまとめる。送信のボタンは、承認の後だけ)
+- 「部品の検索画面で、ボルトを検索して、結果の表を JSON にする自動化を作って」(`browser-session`: ブラウザを開いたまま、`snapshot` で画面を調べ、段階ごとのスクリプトを `run` で試し、通しのスクリプトにまとめる。送信のボタンは、依頼に申請・登録が書かれているときだけ)
 - `/grill-me 来月の締付作業の手順書を作りたい`(`interview`: 資料を先に調べ、目的・成功の条件・やらないことから聞き、おすすめの答えつきで回を重ねる。共通の理解になったら、`doc-writing` へ)
 - `/apps` 今日のタスク、`/summarize` 議事録.md、`/meeting-notes` メモ.md、`/convert-doc` 報告書.docx、`/save-note`、`/fix-note`、`/read-diagram`、`/init-project`、`/handoff-clean`
 
@@ -713,5 +715,6 @@ python3 run_tests.py
 
 - `tests/`: 整合性テスト(エージェントの形、返し方のブロックが原本と一致、スキルとコマンドの参照、設定の雛形、`AGENTS.md` の大きさの上限、Windows の名前・パスの制約、ドキュメントのリンク、README に全部品が載っていること、など)
 - `skills/*/tests/`: Outlook(偽の Outlook)、ファイル検索(偽のサーバー)、文書の変換(テストの中で組み立てた最小の docx / xlsx / pptx / PDF)、`.handoff/` の掃除、Obsidian の保存・修正(一時的な Vault)、Obsidian のコマンド実行(Local REST API を真似た偽のサーバー)、Excalidraw の図の生成・点検、プロジェクトの初期設定(一時フォルダ。上書き・削除・範囲外への書き込みをしないことの検査)、図の読み込み(Excalidraw と draw.io。実際の圧縮データ、手で描いた図の例、圧縮・SVG・複数ページの draw.io を含む)のテスト。PDF のテストは `pypdf` があるときだけ動く
+- **スクリプトも指示文も、先に失敗するテストを書き、失敗の理由を確かめてから直す**(実装中はテストを変えない)。スクリプトは `skills/<名前>/tests/`、指示文の決まりと食い違いは `tests/test_harness.py` に書く。
 - 部品を足したら、README の表と `CHANGELOG.md` を直す(テストが、載っていないものを見つける)。
 - エージェントの返し方の約束(`skills/create-subagent/handoff-block.md`)を変えたら、`agents/` の全ファイルに写す。テストが食い違いを検出する。

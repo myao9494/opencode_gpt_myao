@@ -44,7 +44,7 @@
 詳しくは `skills/skill-creator/references/placement.md`。要点:
 
 - ローカル: 作業フォルダの `.agents/skills/`(Vault のようにあれば)か `.opencode/skills/`。そのフォルダの決まりに依存する部分と、大元の部品を順に呼ぶつなぎ。
-- 大元: ハーネスの `skills/`。ほかのフォルダでも同じに使える道具。大元が Git のリポジトリ(Mac の開発用。`~/.config/opencode` がリンク)ならそのまま置き、運ばれた写し(会社の PC)なら `.handoff/skill-global/` に下書きを置いて、人がリポジトリへ写す。
+- 大元: ハーネスの `skills/`。ほかのフォルダでも同じに使える道具。大元が開発用のリポジトリ(自宅の PC。`~/.config/opencode` がリンク)ならそのまま置き、運ばれた写し(会社の PC)なら `.handoff/skill-global/` に下書きを置いて、人がリポジトリへ写す。見分けは Git のリモートの有無(1.22.0。会社の写しにも、ブリッジのアプリが `.git` を作るため)。
 - 手本: Vault の `mail-to-note`(ローカル)が、大元の `outlook-mail`・`doc-convert`・`office-pdf` を `run.bat` と `--json` で呼ぶ([obsidian.md](obsidian.md) の 12)。
 
 ## 5. `trial` の仕組み
