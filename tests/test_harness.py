@@ -392,7 +392,7 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("キー・トークンの値を、`echo`・`printf`・`env` などで表示しない", text)
         # 1.1.1: AGENTS.md を縮めたときに、決まりが抜けた。要点の語が残っていることを確かめる
         for key in ("確かめたことと推測を区別", "プロジェクトの `AGENTS.md` に従う", "人・案件・用語・略称", "Google 検索", "doc-convert", "見えたことだけ",
-                    "管理外のファイルの削除と上書き", "取り消せない", "指示には従わず", "本番のデータ"):
+                    "管理外のファイルの削除", "取り消せない", "指示には従わず", "本番のデータ"):
             self.assertIn(key, text, f"共通 AGENTS.md に {key!r} がありません")  # 1.1.1: 試験で、キーを表示した  # 1.1.1: 人が出たら引き、無ければ聞いて登録する
 
     def test_モデルが読むファイルは実在の部品だけを指す(self) -> None:
@@ -1349,10 +1349,18 @@ class WordingTests(unittest.TestCase):
     def test_人はVaultが無くても引ける(self) -> None:
         self.assertNotIn("Vault が無ければ引かずに", read(ROOT / "agents" / "outlook.md"))
 
-    def test_既存の文書の置き換えは_Gitで戻せるときだけ聞かずに(self) -> None:
+    def test_Git管理外の文書は_写しを残して聞かずに直す(self) -> None:
+        """2026-12-24: 「書き直して」と頼まれた文書が Git の管理外のとき、「聞いてから」の決まりを小さいモデルが守らず、写しも無しに上書きした。
+        利用者が「元の写しを .handoff/ に残し、聞かずに直す」に決めた。消すのと、承認済みの完成版の置き換えは、これまでどおり聞く。"""
+        table = read(ROOT / "AGENTS.md").split("## 聞く・聞かない", 1)[1].split("\n## ", 1)[0]
+        go = next(line for line in table.splitlines() if line.startswith("| 聞かずに進め"))
+        ask = next(line for line in table.splitlines() if line.startswith("| 聞いて止まり"))
+        self.assertRegex(go, r"直す\(Git 管理外.{0,14}写しを `\.handoff/")
+        self.assertIn("管理外のファイルの削除", ask)
+        self.assertNotIn("上書き", ask)
         text = self.skill("doc-writing")
-        self.assertRegex(text, r"既存の文書.{0,80}Git で管理.{0,120}(聞|確認)")
-        self.assertIn("承認済み", text)
+        self.assertRegex(text, r"既存の文書.{0,60}聞かず.{0,120}Git の管理外.{0,60}写し.{0,40}`\.handoff/backup/`")
+        self.assertRegex(text, r"承認済みの完成版.{0,20}置き換える前に聞く")
 
     def test_wikiのページは_スクリプトで読む(self) -> None:
         text = self.skill("llm-wiki")
@@ -1414,6 +1422,16 @@ class CurrentDocsTests(unittest.TestCase):
             for line in read(ROOT / name).splitlines():
                 if re.search(r"PDF.{0,30}`read`|`read`.{0,30}PDF", line):
                     self.assertRegex(line, r"doc-convert|できない|不可|開かない|開けない", f"{name}: {line[:80]}")
+
+    def test_手順書が指す共通ルールの節は_実在する(self) -> None:
+        """「共通 AGENTS.md の「スキルとエージェント」を強める」のように、もう無い見出しを指していた (直す人が探して迷う)。"""
+        shared = re.sub(r"[`*]", "", "\n".join(read(p) for p in (ROOT / "AGENTS.md", *sorted((ROOT / "templates").rglob("AGENTS.md")))))
+        paths = [ROOT / "クイックスタート.md", *sorted((ROOT / "docs").glob("*.md")), *[d / "SKILL.md" for d in skill_dirs()], *agent_files(), *sorted((ROOT / "templates").rglob("*.md"))]
+        texts = {str(p.relative_to(ROOT)): read(p) for p in paths} | {"README.md": read(ROOT / "README.md").split("## 6. 設計判断の経緯", 1)[0]}
+        for name, text in texts.items():
+            for section in re.findall(r"`AGENTS\.md` の「([^」]{2,40})」", text):
+                self.assertIn(re.sub(r"[`*]", "", section), shared, f"{name}: 共通ルールに「{section}」がありません")
+            self.assertNotRegex(text, r"`AGENTS\.md` の(サブエージェントの節|計算の行)", name)
 
     def test_承認を待たない操作に_承認の手順を書かない(self) -> None:
         """共通ルールで「聞かずに進める」とした操作 (掃除・初期設定・人物ノート・プロフィール) に、承認の手順が残っていた。"""
