@@ -114,8 +114,15 @@ class RepairTest(unittest.TestCase):
         windows = "\u9666\uff68\u9049\uff7a\u8700\u30fb\uff6e\uff79"  # Windows の変換の「表示内容」。前は、別の化け方と取り違えて、外字と半角カナにしていた
         self.assertEqual(core.repair_text(windows)[0], "表示��")  # 「内」の終わりと「容」の頭が失われている
 
+    def test_漢字が1文字だけの語を_別の化け方と取り違えない(self) -> None:
+        """前は、「200人」が化けた「200莠ｺ」を EUC-JP の化けと見て、「200霈室」と書き出していた。"""
+        for text in ("200人", "20代", "AI用", "`件`", "図_test", "sample_印"):
+            self.assertEqual(core.repair_text(garble(text, "utf-8", "cp932"))[0], text)
+        for garbled in (garble("β版", "utf-8", "cp932"), "ﾎｲ迚\u30fb"):  # 日本語が残らないほど失われたものは、変えない
+            self.assertEqual(core.repair_text(garbled), (garbled, ""))
+
     def test_人名などの旧字体を_化けたものとして扱わない(self) -> None:
-        for text in ("渡邊 様", "渡邊・齋藤", "渡邉邦彦、髙橋、濵田", "蠅と蟻", "蛋白質・澱粉", "讃岐・饂飩", "鑿と鉋", "齟齬・瑕疵・罹災", "籠・簾・簪", "繋ぎ・纏め・纜"):
+        for text in ("渡邊ｻﾝ", "高価､､､", "渡邊 様", "渡邊・齋藤", "渡邉邦彦、髙橋、濵田", "蠅と蟻", "蛋白質・澱粉", "讃岐・饂飩", "鑿と鉋", "齟齬・瑕疵・罹災", "籠・簾・簪", "繋ぎ・纏め・纜"):
             self.assertEqual(core.repair_text(text), (text, ""), text)
             self.assertEqual([i.kind for i in core.find_issues(text)[0]], [], text)
 
@@ -126,6 +133,7 @@ class RepairTest(unittest.TestCase):
     def test_仮名のある行に残った化けも_疑いとして知らせる(self) -> None:
         """「縺」「繧」「繝」は、仮名が化けたときにだけ出る。ほかに正しい仮名がある行でも、残っていれば知らせる。"""
         self.assertIn("文字化けの疑い (戻せない)", [i.kind for i in core.find_issues("トルクは 縺縺 です")[0]])
+        self.assertTrue(core.garbled_line("リアルトレード ➄ 24譌･ 髴 邨ｦ"))  # 仮名の無い語の残りも
 
     def test_見えない化け(self) -> None:
         text, counts = core.normalize_invisible("項⽬ 受⼊ がいと​う")
