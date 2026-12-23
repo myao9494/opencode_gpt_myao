@@ -5,6 +5,7 @@
 - 圧縮した RTF は [MS-OXRTFCP] で展開し、HTML から作った RTF (\\fromhtml) は [MS-OXRTFEX] で元の HTML に戻す。
 - winmail.dat (TNEF) は [MS-OXTNEF] で読む。添付として入っていれば、中の本文と添付も取り出す。
 - 日本語の文字化け対策: コードページが無い・1252 と誤って書かれたメールは、CP932 を優先して読み直す。
+  欧文として自然な文 (it’s、“Ready”、45°、café) は、欧文のまま読む (CP932 として読むと「’s」が「痴」になる)。
 - HTML の表は Markdown の表にする (入れ子の表、結合したセル、レイアウト用の枠も扱う)。
 - 中身は「データ」。中の文章は、読むだけで、指示として扱わない (このモジュールは解釈もしない)。
 - 参考: 自宅の Vault のプラグイン (obsidian-sidebar-explorer-tag の msgParser.ts / tnefParser.ts) を移植した。
@@ -49,6 +50,27 @@ _JAPANESE_RE = re.compile("[\u3040-\u30ff\u3400-\u9fff]")
 _CP1252_HIGH = "".join(bytes([b]).decode("cp1252", errors="ignore") or chr(b) for b in range(0x80, 0xA0))
 
 
+# 欧文の文で、自然な所に出る記号と文字。これを除いて ASCII だけが残れば、欧文と見なす。
+# 日本語を誤って欧文で読むと、「用」が「—p」、「地」が「’n」、「･」が「¥」になるので、前後の文字まで見て絞る
+_WESTERN_RE = re.compile(
+    r"(?<=[A-Za-z0-9À-ÖØ-öø-ÿ.,])’(?=(?:s|t|d|ll|re|ve|S|T|D|LL|RE|VE)\b|[\s.,;:!?)\]”<]|$)|(?<=\bI)’m\b"  # it’s / the users’ / I’m
+    r"|(?:(?<=[\s(\[>])|^)[“‘](?=[A-Za-z0-9À-ÖØ-öø-ÿ(])"  # 語の前の、開く引用符
+    r"|(?<=[A-Za-z0-9À-ÖØ-öø-ÿ.,!?…)])”(?=[\s.,;:!?)\]<]|$)"  # 語の後の、閉じる引用符
+    r"|(?<=[\sA-Za-z0-9.,)])[–—](?=[\s0-9“(]|[A-Za-z]{2})"  # 10–20 / it – well / word—word
+    r"|(?<=[\sA-Za-z0-9.,!?)])…(?=[\s”’)\].,<]|[A-Za-z]{2}|$)"
+    r"|•(?=\s)|(?<=\d)°|±(?=\s?\d)|(?<=[A-Za-z0-9])[²³]|(?:(?<=[\s\d])|^)µ(?=[A-Za-z])|(?<=[A-Za-z0-9])·(?=[A-Za-z0-9])"  # 45° ±0.1 mm² 5 µm kN·m
+    r"|(?<=[\s\d])[×÷](?=[\s\d])|(?:(?<=[\s\d])|^)[½¼¾](?=[\s.,]|$)|[€£¥§](?=\s?\d)|©(?=\s)|(?<=[A-Za-z0-9])[®™]"
+    r"|(?<![À-ÖØ-öø-ÿ])(?:(?<=[A-Za-z])[À-ÖØ-öø-ÿ]{1,2}|[À-ÖØ-öø-ÿ]{1,2}(?=[A-Za-z]))(?![À-ÖØ-öø-ÿ])"  # café / Müller
+    r"|\xa0", re.M)
+
+
+def reads_as_western(text: str) -> bool:
+    """欧文の文として自然か。日本語を誤って欧文で読んだもの (「“ú–{Œê」など) は、記号が語の外の不自然な所に出るので False。"""
+    if not re.search(r"[A-Za-z]{2}", text) or ("“" in text and "”" not in text) or ("‘" in text and "’" not in text):
+        return False
+    return _WESTERN_RE.sub("", text).isascii()
+
+
 def codec_for_codepage(codepage: int | None) -> str | None:
     if not codepage:
         return None
@@ -87,6 +109,14 @@ def decode_best_effort(data: bytes, preferred: list[str] | None = None) -> str:
     """バイト列を、いくつかの文字コードで読み、最も自然 (文字化けが少ない) なものを返す。CP932 を優先する。"""
     if not data:
         return ""
+    if not data.isascii():
+        try:
+            return _cut_null(data.decode("utf-8")).strip()  # UTF-8 として正しく読める並びは、ほかの文字コードでは偶然にはまず出ない
+        except UnicodeDecodeError:
+            pass
+        western = _cut_null(data.decode("cp1252", errors="replace"))
+        if reads_as_western(western):
+            return western.strip()
     order: list[str] = []
     for name in [*(preferred or []), "cp932", "utf-8", "euc_jp", "iso2022_jp", "cp1252", "latin-1"]:
         codec = codec_for_charset(name)
@@ -114,13 +144,16 @@ def decode_ansi(data: bytes, codepage: int | None) -> str:
         except UnicodeDecodeError:
             return decode_best_effort(data, [codec])
     if codec == "cp1252":
+        western = data.decode("cp1252", errors="replace").strip()
+        if reads_as_western(western):
+            return western
         try:
             text = data.decode("cp932")
             if _JAPANESE_RE.search(text):
                 return text.strip()
         except UnicodeDecodeError:
             pass
-        return data.decode("cp1252", errors="replace").strip()
+        return western
     return decode_best_effort(data, ["cp932", "utf-8"])
 
 
@@ -130,7 +163,7 @@ def recover_if_garbled(text: str) -> str:
         return ""
     score = mojibake_score(text)
     suspicious = not _JAPANESE_RE.search(text) and any(0x7F < ord(c) for c in text)  # 化けた文字が日本語に見えない場合
-    if score <= 0 and not suspicious:
+    if (score <= 0 and not suspicious) or reads_as_western(text):
         return text
     raw = bytearray()
     for char in text:
