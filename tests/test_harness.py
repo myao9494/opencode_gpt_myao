@@ -1240,6 +1240,183 @@ class InstructionConsistencyTests(unittest.TestCase):
         self.assertNotIn("**拒否(`deny`)は 1 つも無い。**", read(ROOT / "README.md"), "README 6.38 の当時の形が、今の形に見えます")
 
 
+class ProgrammingRuleTests(unittest.TestCase):
+    """1.22.0: 利用者「スクリプトを書く時、必ず TDD にして検証するなど、プログラムを書くときの決まりも確認して」。
+    テストを先に書く決まりが python-coding とコーディング用の雛形にしか無く、Vault・AI_work・資料のフォルダ・使い捨てのスクリプトには効いていなかった。"""
+
+    PYTHON = ROOT / "skills" / "python-coding" / "SKILL.md"
+    AI_WORK = ROOT / "templates" / "ai_work"
+
+    def test_共通ルールは_短いスクリプトでもテストを先に書かせる(self) -> None:
+        text = read(ROOT / "AGENTS.md")
+        self.assertRegex(text, r"コード.{0,30}短いスクリプトでも.{0,60}先に.{0,10}失敗するテスト.{0,60}`python-coding`")
+
+    def test_python_codingのテスト駆動は_順番と確かめ方まで書いてある(self) -> None:
+        text = read(self.PYTHON)
+        steps = text.split("## 進め方", 1)[1].split("\n## ", 1)[0]
+        for words in ("使い捨て", "失敗の理由", "テストを変えず", "全部のテスト", "1 回動かし", "テストの数と結果"):
+            self.assertIn(words, steps)
+        self.assertRegex(text, r"先頭に.{0,20}日本語.{0,20}仕様")  # 利用者の共通の決まり: 各ファイルの冒頭に日本語で仕様
+        self.assertIn('sys.stdout.reconfigure(encoding="utf-8")', text)  # Windows の print は cp932 で落ちる
+        self.assertIn("assertAlmostEqual", text)  # pytest が無い PC でも書ける形
+
+    def test_テストの無いコードを直すときは_先に今の動きをテストにする(self) -> None:
+        self.assertRegex(read(self.PYTHON), r"テストの無い.{0,40}先に.{0,30}テスト")
+
+    def test_雛形もテストを先に書く順番(self) -> None:
+        for path in (ROOT / "templates" / "project" / "coding" / "AGENTS.md", ROOT / "templates" / "project" / "csharp" / "AGENTS.md", self.AI_WORK / "AGENTS.md",
+                     self.AI_WORK / ".opencode" / "skills" / "automation-builder" / "SKILL.md", ROOT / "templates" / "obsidian" / "AGENTS.md"):
+            self.assertRegex(read(path), r"失敗するテスト.{0,20}先に|先に失敗するテスト|先に.{0,10}失敗するテスト", str(path.relative_to(ROOT)))
+        builder = read(self.AI_WORK / ".opencode" / "skills" / "automation-builder" / "SKILL.md")
+        fix = builder.split("## 直す", 1)[1].split("\n## ", 1)[0]
+        self.assertNotIn("テストがあれば", fix)
+        self.assertRegex(fix, r"再現するテスト.{0,40}無ければ作る")
+
+    def test_パッケージの導入の決まりは1通り(self) -> None:
+        """「システムの Python に入れる前に確認する」と「入れない」、「確認なしに入れる」と設定の確認 (1.16.0 の利用者の決定) が食い違っていた。"""
+        text = read(self.PYTHON)
+        for old in ("システムの Python に入れる前に", "確認なしに入れる"):
+            self.assertNotIn(old, text)
+        self.assertIn("システムの Python にパッケージを入れない", text)
+        self.assertRegex(text, r"ほかのパッケージが要るとき.{0,40}聞く")
+        coding = read(ROOT / "templates" / "project" / "coding" / "AGENTS.md")
+        self.assertRegex(coding, r"依存パッケージの追加・更新\(.{0,40}名前を指定.{0,30}除く\)")
+
+
+class WordingTests(unittest.TestCase):
+    """1.22.0: 全体の精査 (利用者「矛盾のある指示や、LLM が迷う表現をつぶさに確認して」) で見つかった食い違いが、また入らないことを確かめる。"""
+
+    def skill(self, name: str) -> str:
+        return read(ROOT / "skills" / name / "SKILL.md")
+
+    def test_読んでよい場所の外の扱いは_どのスキルもlocal_copy(self) -> None:
+        for name, words in (("doc-convert", "読んでよい場所の外です"), ("diagram-reader", "読んでよい場所の外です"), ("mojibake", "読んでよい場所の外です"), ("file-finder", "roots の外です")):
+            row = next(line for line in self.skill(name).splitlines() if line.startswith("| 「" + words))
+            self.assertIn("`local-copy`", row, name)
+        for script in ("doc-convert/scripts/convert_cli.py", "diagram-reader/scripts/diagram_cli.py", "mojibake/scripts/mojibake_cli.py", "office-pdf/scripts/office_pdf.py"):
+            text = read(ROOT / "skills" / script)
+            message = next(line for line in text.splitlines() if "読んでよい場所の外です" in line and "raise" in line)
+            self.assertIn("local-copy", message, script)
+
+    def test_手順書に_版の経緯を書かない(self) -> None:
+        """「1.7.1 で〇〇を外したので」のような経緯は、モデルには要らない (外した部品を探しに行く)。経緯は CHANGELOG に書く。"""
+        for path in [ROOT / "AGENTS.md", *agent_files(), *command_files(), *[d / "SKILL.md" for d in skill_dirs() if d.name != "yomiyasu"], *sorted((ROOT / "templates").rglob("*.md"))]:
+            self.assertNotRegex(read(path), r"(?<![\d.])[01]\.\d+\.\d+(?: で| から|\))", str(path.relative_to(ROOT)))
+
+    def test_頼まれない試行を_手順に入れない(self) -> None:
+        builder = read(ROOT / "templates" / "ai_work" / ".opencode" / "skills" / "automation-builder" / "SKILL.md")
+        make = builder.split("## 作る", 1)[1].split("\n## ", 1)[0]
+        self.assertNotIn("run.bat new kintai-input --title 勤怠入力 --kind browser --dry-run", make)
+
+    def test_申請の送信は_承認の後ではなく_指示に書かれているとき(self) -> None:
+        folder = ROOT / "templates" / "ai_work" / ".opencode" / "skills" / "automation-builder"
+        for path in (folder / "SKILL.md", folder / "scripts" / "new_automation.py"):
+            text = read(path)
+            for old in ("承認の後", "承認の前", "after approval", "After the user approves"):
+                self.assertNotIn(old, text, path.name)
+
+    def test_自動化が無い依頼も_ハーネスのスキルでできるなら聞かずに行う(self) -> None:
+        """例の「明日 10 時から設計レビューを予定に入れて」は、共通ルールでは聞かずに行う (Outlook の予定)。"""
+        ai_work = ROOT / "templates" / "ai_work"
+        for path in (ai_work / "AGENTS.md", ai_work / ".opencode" / "skills" / "automation-builder" / "SKILL.md"):
+            text = read(path)
+            self.assertNotIn("今回だけ手で行うか、自動化を作るかを聞く", text, path.name)
+            self.assertRegex(text, r"ハーネスのスキルで.{0,20}そのまま行", path.name)
+
+    def test_polishは_指定が無ければ種類と立場を決めない(self) -> None:
+        text = read(ROOT / "agents" / "polish.md")
+        code = text.split("```", 2)[1]
+        self.assertNotIn("--doc-type manual", code)
+        self.assertNotIn("--stance=説明", code)
+        self.assertRegex(text, r"`--doc-type`.{0,40}`--stance`.{0,40}(分かるときだけ|指定があるときだけ)")
+
+    def test_人物メモの案は_未登録の人だけ聞いてから(self) -> None:
+        text = self.skill("people")
+        self.assertRegex(text, r"人物メモの案.{0,60}登録済み.{0,40}`set`・`memo`.{0,60}未登録.{0,60}聞")
+
+    def test_人はVaultが無くても引ける(self) -> None:
+        self.assertNotIn("Vault が無ければ引かずに", read(ROOT / "agents" / "outlook.md"))
+
+    def test_既存の文書の置き換えは_Gitで戻せるときだけ聞かずに(self) -> None:
+        text = self.skill("doc-writing")
+        self.assertRegex(text, r"既存の文書.{0,80}Git で管理.{0,120}(聞|確認)")
+        self.assertIn("承認済み", text)
+
+    def test_wikiのページは_スクリプトで読む(self) -> None:
+        text = self.skill("llm-wiki")
+        self.assertIn('show --title "題名"', text)
+        self.assertNotRegex(text, r"ページ(は|を) ?`read`")
+
+    def test_自作アプリの例は_守ることと同じ(self) -> None:
+        text = self.skill("app-ecosystem")
+        self.assertNotIn("違いの中身は書かない", text)
+        self.assertNotIn("`diff`(下)", text)
+        self.assertRegex(text, r"ページは 1 から")
+
+    def test_食い違う資料の修正は_共通の表でも聞いてから(self) -> None:
+        table = read(ROOT / "AGENTS.md").split("## 聞く・聞かない", 1)[1].split("\n## ", 1)[0]
+        ask = next(line for line in table.splitlines() if line.startswith("| 聞いて止まり"))
+        self.assertRegex(ask, r"食い違う(古い|過去の)(資料|文書)")
+
+    def test_子に任せるOfficeの目安は_要約のコマンドと同じ(self) -> None:
+        """「Office分析」だけだと、小さな Excel 1 つも子に任せるのか分からない。/summarize の目安 (1,000 行) にそろえる。"""
+        for path in (ROOT / "agents" / "researcher.md", ROOT / "templates" / "obsidian" / "AGENTS.md", ROOT / "templates" / "project" / "document" / "AGENTS.md"):
+            self.assertNotIn("Office分析", read(path), str(path.relative_to(ROOT)))
+            self.assertRegex(read(path), r"1,000行超", str(path.relative_to(ROOT)))
+        self.assertIn("1,000 行を超える", read(ROOT / "commands" / "summarize.md"))
+
+    def test_くり返しの上限の目安は_実際の子と同じ範囲(self) -> None:
+        steps = [int(re.search(r"(?m)^steps: (\d+)", read(path)).group(1)) for path in agent_files()]
+        low, high = map(int, re.search(r"`steps`.{0,30}?(\d+)〜(\d+) を目安", self.skill("create-subagent")).groups())
+        self.assertTrue(all(low <= s <= high for s in steps), (low, high, steps))
+
+
+class CurrentDocsTests(unittest.TestCase):
+    """1.22.0: 人が読む手順書の「いまの形」が、設定・部品とずれていないこと (古い版の数や設定が残っていた)。"""
+
+    def test_思考の深さは_雛形と同じ(self) -> None:
+        effort = json.loads(read(ROOT / "sample_opencode.json"))["providers"]["company"]["models"]["gpt-5.4-mini"]["settings"]["reasoningEffort"]
+        for name in ("クイックスタート.md", "docs/operations.md", "docs/company-checklist.md", "README.md"):
+            for found in re.findall(r"思考の深さ[^\n]{0,12}既定[^\n]{0,6}`(\w+)`", read(ROOT / name)):
+                self.assertEqual(found, effort, name)
+        self.assertRegex(read(ROOT / "docs" / "operations.md"), r"思考の深さ[^\n]{0,12}既定[^\n]{0,6}`" + effort)
+
+    def test_上限の数は_テストの値と同じ(self) -> None:
+        text = read(ROOT / "docs" / "operations.md")
+        self.assertIn(f"`AGENTS.md` {AGENTS_MD_MAX_CHARS:,} 文字、description の合計 {DESCRIPTIONS_MAX_CHARS:,} 文字", text)
+        self.assertIn(f"約 {AGENTS_MD_MAX_CHARS:,} 文字", read(ROOT / "README.md").split("## 2. 構成", 1)[1][:3000])
+
+    def test_子の一覧は_実在の4つ(self) -> None:
+        names = {p.stem for p in agent_files()}
+        quick = read(ROOT / "クイックスタート.md")
+        self.assertIn(f"自作のエージェント {len(names)} つ", quick)
+        for name in names:
+            self.assertIn(f"`{name}`", quick)
+        head = read(ROOT / "README.md").split("## 2. 構成", 1)[0]
+        for gone in ("finder ", "reviewer", "`diagram`", "obsidian  "):
+            self.assertNotIn(gone, head)
+
+    def test_PDFはreadで開かず_doc_convertで読む(self) -> None:
+        """会社の接続先は PDF を受け付けない (1.5 台で決めた)。確認の手順に「read で PDF を開く」が残っていた。"""
+        for name in ("docs/company-checklist.md", "クイックスタート.md"):
+            for line in read(ROOT / name).splitlines():
+                if re.search(r"PDF.{0,30}`read`|`read`.{0,30}PDF", line):
+                    self.assertRegex(line, r"doc-convert|できない|不可|開かない|開けない", f"{name}: {line[:80]}")
+
+    def test_承認を待たない操作に_承認の手順を書かない(self) -> None:
+        """共通ルールで「聞かずに進める」とした操作 (掃除・初期設定・人物ノート・プロフィール) に、承認の手順が残っていた。"""
+        rows = {
+            "README.md": ("| `/remember`", "| `/init-project`", "| `/people`", "| `/handoff-clean`"),
+            "docs/company-checklist.md": ("| [ ] `/remember", "| [ ] `/people`", "| [ ] `/handoff-clean", "| [ ] `/init-project"),
+            "docs/operations.md": ("| `skills/handoff-clean/`", "| `skills/project-init/`"),
+        }
+        for name, heads in rows.items():
+            for line in read(ROOT / name).splitlines():
+                if line.startswith(heads):
+                    self.assertNotRegex(line, r"承認の後|承認を得て|承認の前|承認が要る", f"{name}: {line[:70]}")
+        self.assertNotIn("承認の後に**書く", read(ROOT / "docs" / "memory.md"))
+
+
 class AiWorkTemplateTests(unittest.TestCase):
     """templates/ai_work/ (ランチャーの AI_work 用のひな形)。人がコピーするので、名前が古くなると、置いた先で迷う。"""
 
