@@ -1412,6 +1412,51 @@ class Utf8Tests(unittest.TestCase):
         folders = [p for name in ("agents", "commands", "docs", "evals", "skills", "templates", "tests") for p in (ROOT / name).rglob("*")]
         return [p for p in [*ROOT.glob("*"), *folders] if p.is_file() and p.suffix.lower() in self.TEXT and "__pycache__" not in p.parts]
 
+    @staticmethod
+    def instructions() -> list[Path]:
+        """モデルが読む指示 (同梱の yomiyasu の本体は除く)。"""
+        skills = [d / "SKILL.md" for d in skill_dirs() if d.name not in VENDORED_SKILLS]
+        return [ROOT / "AGENTS.md", *agent_files(), *command_files(), *skills, *sorted((ROOT / "templates").rglob("*.md"))]
+
+    def test_共通ルールに_文字は必ずUTF8と_ShiftJISのファイルの直し方がある(self) -> None:
+        change = read(ROOT / "AGENTS.md").split("## 変更・実行・機密", 1)[1].split("\n## ", 1)[0]
+        line = next((line for line in change.splitlines() if "文字は必ず UTF-8" in line), "")
+        self.assertRegex(line, r"^- \*\*文字は必ず UTF-8。\*\*")
+        self.assertRegex(line, r"PowerShell の `>`・`Set-Content` (は不可|で書かない)")  # Windows PowerShell 5.1 では、UTF-16 と Shift-JIS になる
+        self.assertRegex(line, r"Shift-JIS.{0,12}先に `mojibake` で変えて")  # 編集の道具は全体を UTF-8 で書き直すので、そのまま直すと日本語が全部「�」になる
+
+    def test_mojibakeとpython_codingに_WindowsでUTF8にする方法がある(self) -> None:
+        text = read(ROOT / "skills" / "mojibake" / "SKILL.md")
+        self.assertRegex(text, r"(?m)^run\.bat utf8 ")
+        self.assertRegex(text, r"編集の道具.{0,60}UTF-8.{0,60}(壊れ|「�」)")
+        self.assertRegex(text, r"パイプ.{0,60}(化け|失われ)")
+        self.assertIn("[Console]::OutputEncoding=[Text.Encoding]::UTF8;", text)
+        self.assertRegex(split_frontmatter(text)[0], r"description: .*Shift-JIS.{0,12}直す前")  # スキルは説明文で選ばれる
+        python = read(ROOT / "skills" / "python-coding" / "SKILL.md")
+        self.assertIn("python -X utf8", python)
+        self.assertRegex(python, r"Shift-JIS.{0,40}`mojibake` の `utf8`")
+
+    def test_会社のモデルに無い道具の名前を_手順に書かない(self) -> None:
+        """OpenCode 2.2.6 は、名前に gpt- を含むモデル (会社の GPT-5.4 mini。gpt-4 と oss を除く) から edit・write を外し、patch だけにする。
+        「`edit` で直す」と書くと、無い道具を探して迷う。どのモデルでも通じるように「直す」「書く」とだけ書く。"""
+        for path in self.instructions():
+            text = read(path)
+            body = split_frontmatter(text)[1] if text.startswith("---\n") else text
+            for number, line in enumerate(body.splitlines(), 1):
+                self.assertNotRegex(line, r"`(edit|write|patch|apply_patch)`", f"{path.relative_to(ROOT)} の本文 {number} 行目")
+
+    def test_日本語を_PowerShellのパイプに通す手順を書かない(self) -> None:
+        """PowerShell (5.1 も 7 も) は、パイプに通したコマンドの出力を Shift-JIS として読む。`obsidian tags … | findstr 語` は、日本語の語が必ず見つからず、
+        既にあるタグを「無い」と思って新しいタグを作ることになっていた。"""
+        for path in self.instructions():
+            for line in read(path).splitlines():
+                if re.search(r"\|\s*(findstr|Select-String|Select-Object|more)\b", line):
+                    self.assertRegex(line, r"通さない|付けない|使わない", f"{path.relative_to(ROOT)}: {line[:90]}")
+
+    def test_子の返答の形に_詳細を読む目安がある(self) -> None:
+        """共通ルールにあった「確信度が中・低のときだけ詳細を読む」を、読む場面 (子の返答) に移した。"""
+        self.assertRegex(HANDOFF_BLOCK, r"(?m)^詳細: \.handoff/.*確信度が高なら、読まなくてよい")
+
     def test_run_batとrun_shは_PythonをUTF8で動かす(self) -> None:
         for suffix, setting, call in ((".bat", 'set "PYTHONUTF8=1"', '"%PY%" '), (".sh", "export PYTHONUTF8=1", 'exec "$PY"')):
             for path in self.run_files(suffix):
