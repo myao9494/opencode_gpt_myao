@@ -15,6 +15,7 @@ myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。この�
 - **専用のプロファイルが使えないとき**(操作の口が無いまま開かれている)は、予備のプロファイル(`edge-profile-2`)で起動し、ログインが引き継がれないことを知らせる。人に「閉じて」と頼まない。
 - **OpenCode の内蔵ブラウザを止める(`sample_opencode.json` の `policies` に 2 行):** Desktop アプリは内蔵ブラウザの「許可」を自分で足すので、`permissions` の拒否では止まらない。`policies` なら止まる。
 - **子 `browser` を `web-reader` に改名:** OpenCode の内蔵スキル `browser`(アプリ内のブラウザ)と同じ名前で、取り違えやすかった。
+- **Google 検索を開いたときの、誤った「渡し方の不具合」を直した:** Google のページは、開いた後に自分で URL へ `&sei=…` を付け足す。これを渡し方の誤りと見なし、モデルが読むのをやめていた。
 - **指示:** 共通 `AGENTS.md` の Web の行を「ツールの選び方」の先頭へ移し、内蔵ブラウザ・普段のブラウザを使わない、起動を人に頼まない、を足した(上限は上げていない)。`browser-session`・`web-reader`・テンプレート(AI_work・Obsidian・文書)・`automation-builder` も合わせた。
 
 ### 確かめたこと(自宅の Windows、Edge 159、Chrome、OpenCode 2.2.6)

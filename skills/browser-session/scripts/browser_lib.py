@@ -97,6 +97,21 @@ def same_url(a: str, b: str) -> bool:
     return normalize_url(a) == normalize_url(b)
 
 
+def opened_as_requested(requested: str, current: str) -> bool:
+    """渡した URL のとおりに開いたか。Google 検索だけは、ページが後から付け足す項目 (&sei=… など) を違いと見なさない。
+
+    ほかのサイトの付け足しは、?error=login のように意味があることがあるので、違いとして知らせる。
+    """
+    from urllib.parse import parse_qsl, urlsplit
+    if same_url(requested, current):
+        return True
+    asked, opened = urlsplit(normalize_url(requested)), urlsplit(normalize_url(current))
+    if asked[:3] != opened[:3] or asked.path != "/search" or not re.fullmatch(r"www\.google\.(com|co\.jp)", asked.hostname or ""):
+        return False
+    rest = parse_qsl(opened.query, keep_blank_values=True)
+    return all(pair in rest for pair in parse_qsl(asked.query, keep_blank_values=True))
+
+
 def safe_filename(name: str) -> str:
     cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name).strip(" .")
     return cleaned[:120] or "download"
@@ -384,7 +399,10 @@ class Page:
         self.wait_load(timeout)
 
     def navigation_urls(self) -> tuple[str, str]:
-        """(ブラウザが受け取った URL, いま開いている URL)。受け取った URL は、転送される前のもの (分からなければ空)。"""
+        """(ブラウザが受け取った URL, いま開いている URL)。受け取った URL は、転送される前のもの (分からなければ空)。
+
+        ページが自分で移動した後 (履歴の transitionType が typed でない) は、渡した URL の記録ではないので、空にする。
+        """
         history = self._cdp.call("Page.getNavigationHistory")
         entries = history.get("entries") or []
         entry = entries[history.get("currentIndex", len(entries) - 1)] if entries else {}
@@ -392,7 +410,8 @@ class Page:
             current = self.url
         except CdpError:
             current = entry.get("url", "")
-        return entry.get("userTypedURL") or "", current or entry.get("url", "")
+        received = entry.get("userTypedURL") if entry.get("transitionType") == "typed" else ""
+        return received or "", current or entry.get("url", "")
 
     def check_url(self, requested: str) -> dict[str, Any]:
         """渡した URL と、ブラウザが受け取った URL・いま開いている URL を比べる。
@@ -402,7 +421,7 @@ class Page:
         """
         received, current = self.navigation_urls()
         return {"requested": requested, "received": received, "current": current,
-                "sent_ok": (not received) or same_url(received, requested), "match": same_url(current, requested)}
+                "sent_ok": (not received) or same_url(received, requested), "match": opened_as_requested(requested, current)}
 
     def wait_load(self, timeout: float = 30.0) -> None:
         deadline = time.monotonic() + timeout
