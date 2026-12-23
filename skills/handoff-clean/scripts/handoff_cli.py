@@ -20,6 +20,7 @@ from typing import TextIO
 
 BASE_NAME = ".handoff"
 TRASH_NAME = "_trash"
+ORIGINALS_NAME = "backup"  # 直す前の元の写しを入れるフォルダの名前 (共通ルール、vault-notes、feedback-rules、skill-creator で同じ)
 DEFAULT_DAYS = 7
 MAX_SWEEP_FILES = 1000
 LIST_LINES = 30
@@ -144,6 +145,14 @@ def select(entries: list[Entry], days: int | None) -> list[Entry]:
     return list(entries) if days is None else [e for e in entries if e.age_days >= days]
 
 
+def originals_note(entries: list[Entry]) -> str:
+    """直す前の元の写しが混ざっていれば、知らせる文を返す。Git の管理外のファイルは、これが唯一の元になる。"""
+    count = sum(1 for e in entries if ORIGINALS_NAME in e.rel.split("/")[:-1])
+    if not count:
+        return ""
+    return f"注意: このうち {count} 個は、直す前の元の写し ({ORIGINALS_NAME}/) です。Git に無いファイルは、{TRASH_NAME} を消すと元に戻せません\n"
+
+
 def top_folder(rel: str) -> str:
     return rel.split("/", 1)[0] if "/" in rel else "(直下)"
 
@@ -170,6 +179,7 @@ def cmd_list(cwd: Path, days: int, now: float, out: TextIO) -> int:
         out.write(f"  {int(entry.age_days):>4} 日  {human_size(entry.size):>9}  {entry.rel}\n")
     if len(old) > LIST_LINES:
         out.write(f"  … ほか {len(old) - LIST_LINES} ファイル\n")
+    out.write(originals_note(old))
     if result.skipped_links:
         out.write(f"注意: シンボリックリンク {result.skipped_links} 個は、対象外です\n")
     warning = gitignore_warning(cwd)
@@ -221,6 +231,7 @@ def cmd_sweep(cwd: Path, days: int | None, dry_run: bool, now: float, out: TextI
             out.write(f"  {int(entry.age_days):>4} 日  {human_size(entry.size):>9}  {entry.rel}\n")
         if len(chosen) > LIST_LINES:
             out.write(f"  … ほか {len(chosen) - LIST_LINES} ファイル\n")
+        out.write(originals_note(chosen))
         if over:
             out.write(f"注意: 一度に移動できるのは {MAX_SWEEP_FILES} 個までです (残り {over} 個)\n")
         return 0
@@ -247,6 +258,7 @@ def cmd_sweep(cwd: Path, days: int | None, dry_run: bool, now: float, out: TextI
     out.write("削除はしていません。戻すときは、そこから元の場所へ移してください。不要なら、人間が _trash を削除します\n")
     if moved:
         out.write(f"移動の記録: {BASE_NAME}/{TRASH_NAME}/{batch.name}.manifest.txt\n")
+    out.write(originals_note([entry for entry, _ in moved]))
     for entry, reason in failed[:10]:
         out.write(f"移動できませんでした: {entry.rel} ({reason})\n")
     if len(failed) > 10:
