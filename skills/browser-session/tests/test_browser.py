@@ -14,6 +14,7 @@ import os
 import socket
 import socketserver
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -109,6 +110,32 @@ class FakeCdpServer:
                 conn.sendall(frame(0x1, json.dumps({"id": mid, "result": {"echo": message["params"]}}).encode()))
 
 
+class FakeVersionServer:
+    """/json/version に、決まった ID のブラウザとして答える、偽のデバッグの口。"""
+
+    def __init__(self, guid: str) -> None:
+        test = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                body = json.dumps({"Browser": "Fake/1", "webSocketDebuggerUrl": f"ws://127.0.0.1:{test.port}/devtools/browser/{guid}"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args) -> None:  # noqa: ANN002
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
 class WebSocketTests(unittest.TestCase):
     def test_応答_イベント_ping_長い応答_断片_エラー(self) -> None:
         server = FakeCdpServer()
@@ -182,27 +209,66 @@ class CliTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.cwd = Path(self._tmp.name).resolve()
         self.config = self.cwd / "cfg.json"
-        self.config.write_text(json.dumps({"browser": "chrome", "port": free_port()}), encoding="utf-8")
+        self.profile = self.cwd / "profile"
+        self.config.write_text(json.dumps({"browser": "chrome", "executable": "/無い/chrome", "profile_dir": str(self.profile)}), encoding="utf-8")
 
     def run_cli(self, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         code = cli.main(list(argv), stdout=out, stderr=err, cwd=self.cwd, config_path=self.config)
         return code, out.getvalue(), err.getvalue()
 
-    def test_ブラウザが無ければ案内する(self) -> None:
+    def test_ブラウザが無ければ自分で起動しようとし_人に起動を頼まない(self) -> None:
         code, out, _ = self.run_cli("status")
         self.assertEqual(code, 3)
-        self.assertIn("start で起動する", out)
-        for command in (["tabs"], ["snapshot"], ["open", "http://127.0.0.1/"], ["run", "a.py"]):
+        self.assertIn("自動で起動", out)
+        (self.cwd / "a.py").write_text("print(1)", encoding="utf-8")
+        for command in (["start"], ["tabs"], ["open", "http://127.0.0.1/"], ["download", "http://127.0.0.1/a.pdf"], ["run", "a.py"]):
+            code, _, err = self.run_cli(*command)  # 起動しようとして、設定の誤り (実行ファイルが無い) で止まる
+            self.assertEqual(code, 2, command)
+            self.assertIn("executable", err, command)
+        for command in (["snapshot"], ["text"], ["use", "1"], ["close"]):  # 読むタブが無いので、起動しても意味が無い
             code, _, err = self.run_cli(*command)
             self.assertEqual(code, 2, command)
-            self.assertIn("エラー:", err)
+            self.assertIn("open <URL>", err, command)
+            self.assertNotIn("先に start", err, command)
 
     def test_設定の検査(self) -> None:
-        for bad in ({"browser": "firefox"}, {"port": 80}, {"executable": "/無い/chrome"}):
-            self.config.write_text(json.dumps(bad), encoding="utf-8")
+        for bad in ({"browser": "firefox"}, {"executable": "/無い/chrome"}):
+            self.config.write_text(json.dumps({"profile_dir": str(self.profile), **bad}), encoding="utf-8")
             code = self.run_cli("start")[0]
             self.assertEqual(code, 2, bad)
+
+    def write_port_file(self, profile: Path, port: int, guid: str) -> None:
+        profile.mkdir(parents=True, exist_ok=True)
+        (profile / "DevToolsActivePort").write_text(f"{port}\n/devtools/browser/{guid}", encoding="utf-8")
+
+    def test_ほかのブラウザがポートで答えても_専用ブラウザとは見なさない(self) -> None:
+        # 1.21.5: 以前は、9222 番で答えるものなら何でも「起動済み」として使い、普段のブラウザを操作しようとして失敗した
+        server = FakeVersionServer("other")
+        self.addCleanup(server.close)
+        config = {"browser": "chrome", "port": server.port, "profile_dir": str(self.profile)}  # 以前の設定の port は、読むだけで使わない
+        self.config.write_text(json.dumps({**config, "executable": "/無い/chrome"}), encoding="utf-8")
+        self.assertIsNone(cli.running_port(cli.load_config(self.config)))
+        self.assertEqual(self.run_cli("status")[0], 3)
+        self.write_port_file(self.profile, server.port, "mine")  # 前の専用ブラウザの記録。同じポートを、いまは別のブラウザが使っている
+        self.assertIsNone(cli.running_port(cli.load_config(self.config)))
+        self.write_port_file(self.profile, server.port, "other")
+        self.assertEqual(cli.running_port(cli.load_config(self.config)), server.port)
+
+    def test_予備のプロファイルで動いていれば_それを使う(self) -> None:
+        server = FakeVersionServer("spare")
+        self.addCleanup(server.close)
+        base, spare = cli.profile_candidates({"browser": "chrome", "profile_dir": str(self.profile)})[:2]
+        self.assertEqual((base, spare), (self.profile, self.cwd / "profile-2"))
+        self.write_port_file(base, free_port(), "stale")
+        self.write_port_file(spare, server.port, "spare")
+        self.assertEqual(cli.running_port(cli.load_config(self.config)), server.port)
+
+    def test_起動の引数は_専用のプロファイルと空きポート(self) -> None:
+        args = cli.launch_args("msedge.exe", self.profile, headless=False)
+        self.assertIn("--remote-debugging-port=0", args)  # 0 のときだけ、ブラウザは DevToolsActivePort に印を書く
+        self.assertIn("--remote-debugging-address=127.0.0.1", args)
+        self.assertIn(f"--user-data-dir={self.profile}", args)
 
     def test_スクリプトは作業フォルダの中の_py_だけ(self) -> None:
         outside = Path(tempfile.mkdtemp()) / "a.py"
@@ -233,6 +299,21 @@ def chrome_path() -> str | None:
         except cli.CliError:
             continue
     return None
+
+
+def close_browser(port: int | None) -> None:
+    if port is None:
+        return
+    try:
+        browser = cdp.Cdp(cdp.http_json(port, "/json/version")["webSocketDebuggerUrl"])
+    except cdp.CdpError:
+        return
+    try:
+        browser.call("Browser.close", timeout=3)
+    except cdp.CdpError:
+        pass
+    finally:
+        browser.close()
 
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>試験の検索</title></head><body>
@@ -295,26 +376,16 @@ class RealBrowserTests(unittest.TestCase):
         cls.site = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
         cls.work = root / "work"
         cls.work.mkdir()
-        cls.port = free_port()
         cls.config = root / "cfg.json"
         browser = "chrome" if "Chrome" in chrome_path() or "chrome" in chrome_path() else "edge"
-        cls.config.write_text(json.dumps({"browser": browser, "port": cls.port, "profile_dir": str(root / "profile")}), encoding="utf-8")
+        cls.config.write_text(json.dumps({"browser": browser, "profile_dir": str(root / "profile")}), encoding="utf-8")
         code, out, err = cls.run_cli("start", "--headless")
         assert code == 0, out + err
+        cls.port = cli.running_port(cli.load_config(cls.config))
 
     @classmethod
     def tearDownClass(cls) -> None:
-        try:
-            version = cdp.http_json(cls.port, "/json/version")
-            browser = cdp.Cdp(version["webSocketDebuggerUrl"])
-            try:
-                browser.call("Browser.close", timeout=3)
-            except cdp.CdpError:
-                pass
-            finally:
-                browser.close()
-        except cdp.CdpError:
-            pass
+        close_browser(cls.port)
         cls.httpd.shutdown()
         cls.httpd.server_close()
         time.sleep(0.5)
@@ -358,6 +429,88 @@ class RealBrowserTests(unittest.TestCase):
         self.assertFalse((self.work / "外.txt").exists())
         self.assertEqual(self.run_cli("close")[0], 0)
         self.assertEqual(self.run_cli("snapshot")[0], 2)
+
+
+@unittest.skipUnless(chrome_path() and os.environ.get("BROWSER_SESSION_SKIP_REAL") != "1", "Chrome / Edge が無い")
+class RealDedicatedTests(unittest.TestCase):
+    """どんな状態からでも、専用ブラウザを自分で起動して使う (利用者「どのような状態であっても必ず専用ブラウザを立ち上げて」)。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(time.sleep, 0.5)
+        self.root = Path(self._tmp.name).resolve()
+        (self.root / "index.html").write_text(PAGE, encoding="utf-8")
+        http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
+        self.httpd = socketserver.TCPServer(("127.0.0.1", 0), lambda *a, **k: http.server.SimpleHTTPRequestHandler(*a, directory=str(self.root), **k))
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/index.html"
+        self.work = self.root / "work"
+        self.work.mkdir()
+        self.exe = chrome_path()
+        self.config = self.root / "cfg.json"
+        self.write_config()
+        self.addCleanup(lambda: close_browser(cli.running_port(cli.load_config(self.config))))
+
+    def write_config(self, **extra) -> None:  # noqa: ANN003
+        self.config.write_text(json.dumps({"browser": "edge", "executable": self.exe, "profile_dir": str(self.root / "profile"), "headless": True, **extra}), encoding="utf-8")
+
+    def run_cli(self, *argv: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        code = cli.main(list(argv), stdout=out, stderr=err, cwd=self.work, config_path=self.config)
+        return code, out.getvalue(), err.getvalue()
+
+    def start_other(self, profile: str, *flags: str) -> subprocess.Popen:
+        """利用者の普段のブラウザの代わり (別のプロファイル)。"""
+        other = subprocess.Popen([self.exe, f"--user-data-dir={self.root / profile}", "--no-first-run", "--headless=new", *flags, "about:blank"],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(other.wait, 10)
+        self.addCleanup(other.terminate)
+        return other
+
+    def test_startをしなくても_openだけで専用ブラウザが起動する(self) -> None:
+        code, out, err = self.run_cli("open", self.url)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("専用ブラウザを起動しました", out)
+        self.assertIn("検索語", self.run_cli("snapshot")[1])
+        code, out, err = self.run_cli("open", self.url)
+        self.assertNotIn("起動しました", out)  # 2 回目は、同じ専用ブラウザ
+        self.assertIn("起動しています", self.run_cli("start")[1])
+
+    def test_普段のブラウザがデバッグの口を開けて動いていても_触らず専用ブラウザを使う(self) -> None:
+        port = free_port()
+        self.start_other("normal", f"--remote-debugging-port={port}")
+        deadline = time.monotonic() + 30
+        while cli.browser_version(port) is None and time.monotonic() < deadline:
+            time.sleep(0.2)
+        self.assertIsNotNone(cli.browser_version(port))
+        before = [t["id"] for t in cli.page_targets(port)]
+        self.write_config(port=port)  # 以前の版で、このポートを使う設定だった
+        code, out, err = self.run_cli("open", self.url)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("専用ブラウザを起動しました", out)
+        self.assertNotEqual(cli.running_port(cli.load_config(self.config)), port)
+        self.assertEqual([t["id"] for t in cli.page_targets(port)], before)
+
+    def test_作業中のタブが無くても_runは専用ブラウザを起動して空のタブで動く(self) -> None:
+        (self.work / "a.py").write_text(f"page.goto('{self.url}')\nprint(page.exists(selector='#kw'))\n", encoding="utf-8")
+        code, out, err = self.run_cli("run", "a.py")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("空のタブを開きました", out)
+        self.assertIn("True", out)
+
+    def test_専用のプロファイルが_口の無いまま開かれていれば_予備で起動する(self) -> None:
+        other = self.start_other("profile")
+        time.sleep(3)
+        self.assertIsNone(other.poll())
+        with mock.patch.object(cli, "EXITED_WAIT_SEC", 3):
+            code, out, err = self.run_cli("open", self.url)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("予備のプロファイル", out)
+        self.assertIn("ログインは引き継がれません", out)
+        self.assertIsNone(other.poll())  # 開いていたものは、閉じない
 
 
 class RealDownloadTests(RealBrowserTests):

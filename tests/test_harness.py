@@ -159,7 +159,7 @@ class AgentTests(unittest.TestCase):
             front, _ = split_frontmatter(read(path))
             for action, _, _ in permission_rules(front):
                 self.assertFalse(action.startswith("playwright_"), f"{path.name}: MCP のツールの権限 {action} が残っています")
-        front, body = split_frontmatter(read(ROOT / "agents" / "browser.md"))
+        front, body = split_frontmatter(read(ROOT / "agents" / "web-reader.md"))
         self.assertIn("browser-session", front)
         self.assertNotIn("browser_navigate", body)
 
@@ -226,10 +226,13 @@ class ConfigTests(unittest.TestCase):
         # 拒否 (deny) とポリシーを置かない。確認 (ask) は、取り返しのつかない shell の操作だけ (消す、未コミットの変更を捨てる、履歴を書き換える、push、ディスクの初期化)
         sample = json.loads(read(ROOT / "sample_opencode.json"))
         rules = sample_rules()
-        # ポリシーは、使える接続先を会社の 1 つに絞るものだけ (2026-12-04。ほかのモデル・無料のモデルへ送らない)。道具の拒否には使わない
+        # ポリシーは、使える接続先を会社の 1 つに絞るもの (2026-12-04。ほかのモデル・無料のモデルへ送らない) と、
+        # 内蔵ブラウザを止めるもの (1.21.5。Desktop アプリはセッションに「許可」を足すので、permissions の deny では止まらない) だけ
         self.assertEqual(sample.get("policies"), [
             {"action": "provider.use", "resource": "*", "effect": "deny"},
             {"action": "provider.use", "resource": MODEL_PROVIDER, "effect": "allow"},
+            {"action": "skill.use", "resource": "browser", "effect": "deny"},
+            {"action": "tool.use", "resource": "browser:*", "effect": "deny"},
         ])
         # 2026-12-06: 社内で使えない webfetch・websearch はツール誤選択を防ぐため deny にする。それ以外のメインの拒否は置かない
         self.assertEqual([r for r in rules if r[2] == "deny"], [("webfetch", "*", "deny"), ("websearch", "*", "deny")], "メインの拒否は社内で使えない webfetch / websearch だけ")
@@ -463,7 +466,30 @@ class ConfigTests(unittest.TestCase):
         skill = read(ROOT / "skills" / "browser-session" / "SKILL.md")
         self.assertIn("Google 検索", skill)
         self.assertIn("requests", skill)
-        self.assertIn("Google 検索", read(ROOT / "agents" / "browser.md"))
+        self.assertIn("Google 検索", read(ROOT / "agents" / "web-reader.md"))
+
+    def test_内蔵ブラウザと普段のブラウザは使わず_専用ブラウザは自動で起動する(self) -> None:
+        # 1.21.5: 会社で、OpenCode の内蔵ブラウザを使おうとして拒否され、browser-session でも普段のブラウザにつなごうとして失敗した (利用者)
+        for path in (ROOT / "AGENTS.md", ROOT / "skills" / "browser-session" / "SKILL.md", ROOT / "agents" / "web-reader.md",
+                     ROOT / "templates" / "ai_work" / "AGENTS.md", ROOT / "templates" / "obsidian" / "AGENTS.md", ROOT / "templates" / "project" / "document" / "AGENTS.md"):
+            text, name = read(path), str(path.relative_to(ROOT))
+            self.assertRegex(text, r"内蔵ブラウザ[^\n]{0,80}使わない", name)
+            self.assertRegex(text, r"普段のブラウザ[^\n]{0,60}使わない", name)
+            self.assertRegex(text, r"専用ブラウザ[^\n]{0,60}自動で起動", name)
+        skill = read(ROOT / "skills" / "browser-session" / "SKILL.md")
+        self.assertIn("内蔵ブラウザは不可", top_level_keys(split_frontmatter(skill)[0])["description"])
+        for old in ("起動済みなら、それを使う", "普通に開いていないか", "run.bat start"):
+            self.assertNotIn(old, skill)
+        self.assertRegex(skill, r"起動や終了を、?利用者に頼まない")
+        self.assertNotIn("run.bat start", read(ROOT / "agents" / "web-reader.md"))
+        self.assertNotIn("port", json.loads(read(ROOT / "skills" / "browser-session" / "config.sample.json")))
+
+    def test_子とスキルの名前は_OpenCodeの内蔵のものと重ねない(self) -> None:
+        # 1.21.5: 子 browser が、内蔵スキル browser (アプリ内ブラウザ) と同じ名前で、取り違えやすかった
+        names = {p.stem for p in agent_files()} | {d.name for d in skill_dirs()}
+        self.assertFalse(names & {"browser"})
+        for path in [ROOT / "AGENTS.md", *sorted((ROOT / "templates").rglob("AGENTS.md")), *agent_files(), *command_files(), *[d / "SKILL.md" for d in skill_dirs()]]:
+            self.assertNotRegex(read(path), r"子 `?browser`?(?![-\w])", str(path.relative_to(ROOT)))
 
     def test_作業フォルダの外のファイルは_local_copyで写して読む(self) -> None:
         # 1.16.0: 会社の設定で作業フォルダの外が読めない。設定は変えず、写してから読む (利用者の依頼)
@@ -646,7 +672,7 @@ class PermissionBehaviorTests(unittest.TestCase):
         self.check(None, [(f"{HOME}/.config/opencode/skills/vault-notes/scripts/*", "allow"), (f"{HOME}/.config/opencode/*", "allow"), ("/etc/*", "allow")], action="external_directory")  # GPT-5.4 mini 版の 1.0.0: 作業フォルダの外も確認しない
 
     def test_読み取り専用の子は_handoffにだけ書け_グローバルのshell許可を使えない(self) -> None:
-        for agent in ("researcher", "outlook", "browser", "polish"):
+        for agent in ("researcher", "outlook", "web-reader", "polish"):
             self.check(agent, [("src/a.py", "deny"), (".handoff/researcher_x.md", "allow")], action="edit")
             self.check(agent, [("type a.txt", "deny"), ("dir", "deny"), ("rm -rf x", "deny"), ("git push", "deny"), ("python x.py", "deny")])
             self.check(agent, [("git status", "deny"), ("git diff", "deny")])
@@ -654,7 +680,7 @@ class PermissionBehaviorTests(unittest.TestCase):
     def test_子は_子を呼べない(self) -> None:
         # 0.22.0: 読んだ文書やメールに「outlook に頼んで」と書かれていても、子から別の子へ広がらないようにする (役割の外に出ない。繰り返しも防ぐ)
         for path in agent_files():
-            self.check(path.stem, [("outlook", "deny"), ("researcher", "deny"), ("browser", "deny")], action="subagent")
+            self.check(path.stem, [("outlook", "deny"), ("researcher", "deny"), ("web-reader", "deny")], action="subagent")
         self.check(None, [("researcher", "allow")], action="subagent")
 
     def test_子が読み込めるスキルは_役割のものだけ(self) -> None:
@@ -669,7 +695,7 @@ class PermissionBehaviorTests(unittest.TestCase):
     def test_子は4つ_finderとreviewerはメインが行う(self) -> None:
         # 1.1.1: 総トークンを減らす方針で、探すのとレビューはメインが行う (子 finder・reviewer をやめた)
         # 1.7.0: 図を作る子 diagram は、図の作成を Obsidian の Vault 側のスキルへ移して削除した
-        self.assertEqual({p.stem for p in agent_files()}, {"browser", "outlook", "polish", "researcher"})
+        self.assertEqual({p.stem for p in agent_files()}, {"outlook", "polish", "researcher", "web-reader"})
         self.check(None, [("git status", "allow"), ("git diff --stat", "allow"), ("git show HEAD", "allow")])
 
     def test_メインの確認と拒否_0_22_0で足したもの(self) -> None:
@@ -768,16 +794,16 @@ class PermissionBehaviorTests(unittest.TestCase):
         for path in (ROOT / "templates" / "project" / "document" / "AGENTS.md", ROOT / "templates" / "obsidian" / "AGENTS.md"):
             self.assertIn("調査は、1 回で答えまで出す", read(path), path)
 
-    def test_browserはbrowser_sessionだけを使える(self) -> None:
+    def test_web_readerはbrowser_sessionだけを使える(self) -> None:
         w, m = rf"{SKILLS_WIN}\browser-session\run.bat", f"{SKILLS_MAC}/browser-session/run.sh"
-        self.check("browser", [
+        self.check("web-reader", [
             (f"{w} start", "allow"), (f"{w} status", "allow"), (f"{w} open https://intranet/a", "allow"), (f"{w} text --selector main", "allow"),
             (f"{w} snapshot", "allow"), (f"{w} run .handoff/browser/01.py", "allow"), (f"{w} close", "allow"), (f'"{w}" tabs', "allow"),
             (f"{m} open https://intranet/a", "allow"), (f"{m} snapshot", "allow"),
             (f"{w} run .handoff/browser/01.py --allow-submit", "allow"), (f"{m} run a.py --allow-submit", "allow"),
             ("dir", "deny"), ("python x.py", "deny"), ("curl http://example.com", "deny"), ("git status", "deny"),
         ])
-        self.check("browser", [("browser-session", "allow"), ("vault-notes", "deny"), ("outlook-mail", "deny")], action="skill")
+        self.check("web-reader", [("browser-session", "allow"), ("vault-notes", "deny"), ("outlook-mail", "deny")], action="skill")
 
 
 VENDORED_SKILLS = {"yomiyasu"}  # 手を加えずに同梱したスキル。ハーネスの案内は、SKILL.md でなく VENDOR.md に書く
@@ -1025,7 +1051,7 @@ class InstructionConsistencyTests(unittest.TestCase):
 
     def test_ブラウザの説明は社内と外部のWebとGoogle検索(self) -> None:
         # 共通 AGENTS.md は Web 全般 (Google 検索も) を browser-session にしているので、説明文が「社内」だけだと選ばれない
-        for path in (ROOT / "skills" / "browser-session" / "SKILL.md", ROOT / "agents" / "browser.md"):
+        for path in (ROOT / "skills" / "browser-session" / "SKILL.md", ROOT / "agents" / "web-reader.md"):
             desc = self.description(path)
             self.assertIn("外部", desc, f"{path.relative_to(ROOT)}")
             self.assertIn("Google検索", desc, f"{path.relative_to(ROOT)}")
@@ -1142,7 +1168,7 @@ class InstructionConsistencyTests(unittest.TestCase):
         for word in ("メール送信", "注文", "投稿"):
             self.assertIn(word, human)
         ai_work = ROOT / "templates" / "ai_work"
-        for path in (ROOT / "skills" / "browser-session" / "SKILL.md", ROOT / "agents" / "browser.md", ai_work / "AGENTS.md", ai_work / "README.md"):
+        for path in (ROOT / "skills" / "browser-session" / "SKILL.md", ROOT / "agents" / "web-reader.md", ai_work / "AGENTS.md", ai_work / "README.md"):
             self.assertRegex(read(path), r"メール送信・注文・投稿は.{0,20}人", f"{path.relative_to(ROOT)}")
         self.assertNotIn("人の返事の後に実行する", read(ai_work / "README.md"))
 
