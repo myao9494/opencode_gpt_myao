@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -14,8 +16,8 @@ sys.path.insert(0, str(SKILL_DIR / "scripts"))
 
 import handoff_cli as cli  # noqa: E402
 
-NOW = 1_800_000_000.0  # 固定の「いま」
 DAY = 86400
+NOW = time.time() + 400 * DAY  # テストの「いま」。いま作ったファイルを古く見せるために、先の日付にする (作った日時は、後から変えられない)
 
 
 class Base(unittest.TestCase):
@@ -136,6 +138,21 @@ class SweepTests(Base):
         self.run_cli("sweep", "--older-than-days", "1")
         after = {p.name: p.read_text(encoding="utf-8") for p in self.base.rglob("*.md")}
         self.assertEqual(before, after)
+
+    def test_更新日時が古い写しは_写した日から数える(self) -> None:
+        """local-copy や控え (shutil.copy2) は、元の更新日時を写す。今日写したものを、古いファイルとして片付けない。"""
+        source = self.work / "仕様書.txt"
+        source.write_text("x", encoding="utf-8")
+        os.utime(source, (time.time() - 2500 * DAY, time.time() - 2500 * DAY))
+        copied = self.base / "local-copy" / "仕様" / "仕様書.txt"
+        copied.parent.mkdir(parents=True)
+        shutil.copy2(source, copied)
+        out = io.StringIO()
+        cli.main(["sweep", "--older-than-days", "7"], stdout=out, stderr=out, cwd=self.work, now=time.time() + DAY)
+        self.assertTrue(copied.exists(), out.getvalue())
+        self.assertIn("7 日以上前のファイルはありません", out.getvalue())
+        cli.main(["sweep", "--older-than-days", "7"], stdout=out, stderr=out, cwd=self.work, now=time.time() + 8 * DAY)
+        self.assertFalse(copied.exists(), out.getvalue())  # 写してから 8 日たてば、片付ける
 
     def test_dry_runは何も動かさない(self) -> None:
         self.make("a.md", 20)

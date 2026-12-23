@@ -71,12 +71,21 @@ class TodayTests(Base):
         self.assertTrue((self.vault / "01_data/2026/11/07").is_dir())  # サブフォルダーの下には作らない
         self.assertFalse((sub / "01_data").exists())
 
-    def test_Vaultの外では動かない(self) -> None:
+    def test_Vaultの外では_日付と曜日だけを出す(self) -> None:
+        """日付はどのフォルダの作業でも要る (ガントの期限、予定)。今日のフォルダーと、書くコマンドだけが Vault を要る。"""
         outside = self.tmp / "plain"
         outside.mkdir()
-        code, _, err = self.run_cli("today", cwd=outside)
-        self.assertEqual(code, 2)
-        self.assertIn("Vault が見つかりません", err)
+        code, out, err = self.run_cli("today", cwd=outside)
+        self.assertEqual(code, 0, err)
+        self.assertIn("日付: 2026-11-07 (土) / いま: 2026-11-07 09:05:03", out)
+        self.assertIn("これから 14 日: 11/07(土)", out)
+        self.assertNotIn("01_data", out)
+        self.assertIn("Vault の外", out)
+        for argv in (("today", "--create"), ("unreviewed",), ("related", "語")):
+            code, _, err = self.run_cli(*argv, cwd=outside)
+            self.assertEqual(code, 2, argv)
+            self.assertIn("Vault が見つかりません", err)
+        self.assertEqual(list(outside.iterdir()), [])
 
     def test_設定でフォルダーの形を変える(self) -> None:
         config = self.tmp / "c.json"

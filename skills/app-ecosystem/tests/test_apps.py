@@ -11,14 +11,17 @@ from __future__ import annotations
 import copy
 import io
 import json
+import os
 import re
 import sys
 import tempfile
 import threading
 import unittest
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "scripts"))
@@ -556,11 +559,11 @@ class DiffAndRecentTests(AppsTestCase):
                   "alignment": {"success": True, "method": "not moved", "warning": None}, "diff_pixels": 4639, "diff_ratio": 0.0096, "threshold": 0.1, "rect_count": 3,
                   "rects": [{"x": 224, "y": 214, "width": 223, "height": 172, "area": 2065, "area_ratio": 0.0043, "position": "中中"}], "warnings": ["フォントを置き換えました"]}
         self.apps["diff"].routes[("POST", "/api/ecosystem/diff")] = lambda q, b: (200, result)
-        code, out, _ = self.run_cli("diff", "a.png", "b.png", "--page-b", "1", "--max-rects", "1")
+        code, out, _ = self.run_cli("diff", "a.png", "b.png", "--page-b", "2", "--max-rects", "1")  # ページは人と同じ 1 から (アプリへは 0 からで送る)
         self.assertEqual(code, 0)
         body = self.apps["diff"].writes()[-1][3]
         self.assertEqual(body["path_a"], str(self.tmp / "a.png"))
-        self.assertEqual((body["page_b"], body["max_rects"], body["open_browser"]), (1, 1, False))
+        self.assertEqual((body["page_a"], body["page_b"], body["max_rects"], body["open_browser"]), (0, 1, 1, False))
         self.assertIn("a.png (p.1) ↔ b.png (p.2) / 800×600 / 位置合わせ: 成功 (not moved)", out)
         self.assertIn("4,639 画素 (0.96%)、領域 3 個 (大きい順に 1 個)", out)
         self.assertIn("1. 中中  x=224 y=214 223×172 (画像の 0.43%)", out)
@@ -573,6 +576,19 @@ class DiffAndRecentTests(AppsTestCase):
         _, out, _ = self.run_cli("diff", "a.png", "a.png")
         self.assertIn("見つかりませんでした", out)
         self.assertEqual(self.run_cli("diff", "a.png", "none.png")[0], 2)
+        code, _, err = self.run_cli("diff", "a.png", "a.png", "--page-a", "0")
+        self.assertEqual(code, 2)
+        self.assertIn("ページは 1 から", err)
+
+    def test_使い方の説明は_頼まれない試行を勧めない(self) -> None:
+        """共通ルール: `--dry-run` や承認は頼まれなければ挟まない。--help が逆を言うと、モデルが 2 回ずつ実行する。"""
+        self.assertNotIn("先に --dry-run", cli.build_parser().format_help() + (cli.__doc__ or ""))
+
+    def test_プロキシの環境変数があっても_この_PC_のアプリへ直接つなぐ(self) -> None:
+        with mock.patch.dict(os.environ, {"HTTP_PROXY": "http://127.0.0.1:9", "http_proxy": "http://127.0.0.1:9", "NO_PROXY": "", "no_proxy": ""}), mock.patch.object(urllib.request, "_opener", None):  # _opener: 前の接続の設定を使い回さない
+            code, out, err = self.run_cli("task", "2")
+        self.assertEqual(code, 0, err)
+        self.assertIn("図面のチェック", out)
 
     def test_接続できなければ終了コード3(self) -> None:
         self.write_config({**{n: a.url for n, a in self.apps.items()}, "files": unused_url()})

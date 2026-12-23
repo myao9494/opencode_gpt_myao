@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -119,6 +120,36 @@ class CopyTests(LocalCopyTestCase):
         code, _, err = self.run_cli("copy", str(self.share / "無い.txt"))
         self.assertEqual(code, 2)
         self.assertIn("見つかりません", err)
+
+    def fail_copy(self, *names: str):  # type: ignore[no-untyped-def]
+        """names のファイルだけ写せない (ほかのアプリが使用中・権限が無い) ことにする。"""
+        original = shutil.copy2
+
+        def copy2(src, dst, **kwargs):  # type: ignore[no-untyped-def]
+            if Path(src).name in names:
+                raise PermissionError(13, "使用中です", str(src))
+            return original(src, dst, **kwargs)
+
+        return mock.patch.object(cli.shutil, "copy2", copy2)
+
+    def test_写せないファイルがあっても_残りを写して知らせる(self) -> None:
+        with self.fail_copy("一覧.csv"):
+            code, out, err = self.run_cli("copy", str(self.share), "--name", "設計")
+        self.assertEqual(code, 4, err)
+        self.assertTrue((self.copies() / "設計" / "設計" / "仕様書.txt").exists())
+        self.assertIn("写せなかったもの: 1 個", out)
+        self.assertIn(str(self.share / "図面" / "一覧.csv"), out)
+        self.assertIn("使用中です", out)
+        data = json.loads((self.copies() / "設計" / "_sources.json").read_text(encoding="utf-8"))
+        self.assertEqual([f["copy"] for f in data["files"]], ["設計/仕様書.txt"])  # 控えには、写せたものだけを書く
+
+    def test_1つも写せなければエラーにして_空のフォルダを残さない(self) -> None:
+        with self.fail_copy("仕様書.txt"):
+            code, _, err = self.run_cli("copy", str(self.share / "仕様書.txt"), "--name", "仕様")
+        self.assertEqual(code, 2)
+        self.assertIn("1 つも写せませんでした", err)
+        self.assertIn("使用中です", err)
+        self.assertFalse((self.copies() / "仕様").exists())
 
     def test_認証情報らしいファイルは指定されても写さない(self) -> None:
         code, _, err = self.run_cli("copy", str(self.share / "図面" / ".env"))

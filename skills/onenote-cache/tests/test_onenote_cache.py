@@ -300,6 +300,18 @@ class SyncTests(OneNoteTestCase):
         self.assertIn("追加 4", out.getvalue())
 
 
+    def test_書き出しの一覧が無くても_落ちずに失敗として数える(self) -> None:
+        export = self.tmp / "export"
+        export.mkdir()
+        (export / "known.tsv").write_text("", encoding="utf-8")
+        self.nb.export(export, export / "known.tsv", True, 60)
+        (export / "exported.tsv").unlink()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["sync", "--export-dir", str(export)]), 0)
+        self.assertIn("失敗 4", out.getvalue())
+
+
 class SearchTests(OneNoteTestCase):
     def setUp(self) -> None:
         super().setUp()

@@ -127,11 +127,23 @@ class InitTests(Base):
         self.assertTrue((self.work / ".agents" / "skills" / "cost-report" / "SKILL.md").is_file())
 
     def test_大元はGitのハーネスのskillsへ(self) -> None:
-        (self.harness / ".git").mkdir()
+        self.git_config('[core]\n\tbare = false\n[remote "origin"]\n\turl = https://example.com/h.git\n')
         code, out = self.run_cli("init", "cost-report", "--scope", "global")
         self.assertEqual(code, 0, out)
         self.assertTrue((self.harness / "skills" / "cost-report" / "SKILL.md").is_file())
         self.assertIn("README", out)  # ハーネスの決まり: README の表と CHANGELOG に書く
+
+    def git_config(self, text: str) -> None:
+        (self.harness / ".git").mkdir()
+        (self.harness / ".git" / "config").write_text(text, encoding="utf-8")
+
+    def test_リモートの無いGitは_運ばれた写しとして扱う(self) -> None:
+        """会社の PC では、ブリッジのアプリが写しに Git の管理を作る (リモートは無い)。直接置くと、次のパッチとぶつかる。"""
+        self.git_config("[core]\n\tbare = false\n")
+        code, out = self.run_cli("init", "cost-report", "--scope", "global")
+        self.assertEqual(code, 0, out)
+        self.assertTrue((self.work / ".handoff" / "skill-global" / "cost-report" / "SKILL.md").is_file())
+        self.assertFalse((self.harness / "skills" / "cost-report").exists())
 
     def test_大元が運ばれた写しなら_下書きの場所に置き_写し方を伝える(self) -> None:
         code, out = self.run_cli("init", "cost-report", "--scope", "global")
@@ -187,6 +199,14 @@ class InitTests(Base):
             self.assertEqual(code, 1, name)
             self.assertIn("使えません", out)
         self.assertFalse((self.work / ".opencode").exists())
+
+    def test_OpenCodeの内蔵スキルと同じ名前は使えない(self) -> None:
+        code, out = self.run_cli("init", "browser", "--scope", "local")
+        self.assertEqual(code, 1)
+        self.assertIn("OpenCode の内蔵スキルと同じ名前", out)
+        code, out = self.run_cli("check", str(self.make("name: browser\ndescription: 例。「例」のとき", name="browser")))
+        self.assertEqual(code, 1)
+        self.assertIn("OpenCode の内蔵スキルと同じ名前", out)
 
     def test_scriptつきの雛形は_書き終えると点検とテストを通る(self) -> None:
         code, _ = self.run_cli("init", "cost-report", "--script", "--dir", "s")
@@ -373,6 +393,14 @@ class TestCommandTests(Base):
         self.assertEqual(code, 1)
         self.assertIn("検査: NG", out)
         self.assertIn("単体テスト", out)
+
+    def test_前からあるスキルは_evalsを見ずに試せる(self) -> None:
+        """evals を付ける前に作ったスキルに注意点・検査を足したとき、evals が無いことを NG にしない。"""
+        folder = self.make("name: demo\ndescription: 例。「例」のとき", evals=False)
+        self.assertEqual(self.run_cli("test", str(folder))[0], 1)
+        code, out = self.run_cli("test", str(folder), "--no-evals")
+        self.assertEqual(code, 0, out)
+        self.assertIn("検査: OK", out)
 
     def test_スクリプトの無いスキルは点検だけで_OK(self) -> None:
         folder = self.make("name: demo\ndescription: 例。「例」のとき")

@@ -102,6 +102,13 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(cli.main(["check", str(path)], stdout=out, stderr=io.StringIO()), cli.VERIFY_FAILED)
         self.assertIn("共通の設定のフォルダ", out.getvalue())
 
+    def test_OpenCodeの内蔵の名前は使えない(self) -> None:
+        """1.21.5: 子 `browser` が内蔵スキル `browser` と取り違えられた。内蔵のエージェントとも、名前を重ねない。"""
+        for name in ("browser", "explore", "general", "build", "plan"):
+            code, out = self.check(GOOD, name=f"{name}.md")
+            self.assertEqual(code, cli.VERIFY_FAILED, name)
+            self.assertIn("OpenCode の内蔵と同じ名前", out)
+
     def test_ハーネスのエージェントは全部通る(self) -> None:
         for path in sorted((SKILL_DIR.parent.parent / "agents").glob("*.md")):
             out = io.StringIO()

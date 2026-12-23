@@ -2,10 +2,13 @@
 本物の全文検索のサーバーには触れない (偽の検索の関数・偽のセッションを使う)。"""
 from __future__ import annotations
 
+import http.server
 import io
 import json
+import os
 import sys
 import tempfile
+import threading
 import unittest
 import urllib.error
 from pathlib import Path
@@ -172,6 +175,30 @@ class HttpTests(Base):
         self.assertTrue(sent["url"].endswith("/api/search/indexed"))
         self.assertIn("verify", sent)
         self.assertEqual(sent["json"]["search_type"], "hybrid")
+
+    def test_プロキシの環境変数があっても_この_PC_のアプリへ直接つなぐ(self) -> None:
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                self.rfile.read(int(self.headers["Content-Length"]))
+                body = json.dumps({"items": [{"full_path": "C:/x.md"}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args) -> None:  # noqa: ANN002
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.config.write_text(json.dumps({"fulltext": {"url": f"http://127.0.0.1:{server.server_address[1]}"}}), encoding="utf-8")
+        with mock.patch.dict(os.environ, {"HTTP_PROXY": "http://127.0.0.1:9", "http_proxy": "http://127.0.0.1:9", "NO_PROXY": "", "no_proxy": ""}):
+            with mock.patch.object(cli.windows_http, "_HttpNegotiateAuth", None):
+                self.assertEqual(cli.search_rag(cli.load_config(self.config), "手数料", Path("C:/notes"), 5), [{"full_path": "C:/x.md"}])
+            conf = cli.load_config(self.config)
+            self.assertFalse(conf.use_system_proxy)  # requests で送るとき (Windows 認証) も同じ
 
     def test_401でWindows認証を求められたら理由を出す(self) -> None:
         conf = cli.load_config(self.config)

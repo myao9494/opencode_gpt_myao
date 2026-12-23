@@ -431,6 +431,22 @@ class ReadTests(RedmineTestCase):
         code, out, _ = self.run_cli("issue", "1234", "--max-chars", "100")
         self.assertIn("ここで切りました", out)
 
+    def test_保存先は_handoffの中だけで_前の結果を上書きしない(self) -> None:
+        self.run_cli("issue", "1234", "--out", ".handoff/redmine_1234.md")
+        first = self.tmp / ".handoff/redmine_1234.md"
+        first.write_text("前に保存したもの", encoding="utf-8")
+        code, out, _ = self.run_cli("issue", "1234", "--out", ".handoff/redmine_1234.md")
+        self.assertEqual(code, 0)
+        self.assertEqual(first.read_text(encoding="utf-8"), "前に保存したもの")
+        self.assertIn("redmine_1234_2.md", out)
+        self.assertIn("足場図面の再提出", (self.tmp / ".handoff/redmine_1234_2.md").read_text(encoding="utf-8"))
+        (self.tmp / "README.md").write_text("大事な文書", encoding="utf-8")
+        for bad in ("README.md", ".handoff/../README.md", str(self.tmp.parent / "x.md"), ".handoff"):
+            code, _, err = self.run_cli("issue", "1234", "--out", bad)
+            self.assertEqual(code, 2, bad)
+            self.assertIn(".handoff/ の中だけ", err)
+        self.assertEqual((self.tmp / "README.md").read_text(encoding="utf-8"), "大事な文書")
+
     def test_検索と_無効なとき(self) -> None:
         code, out, _ = self.run_cli("search", "足場", "--project", "橋梁A")
         self.assertEqual(code, 0)

@@ -120,9 +120,12 @@ class AddTests(Base):
         self.assertEqual(code, 2)
         self.assertIn("運ばれた写し", err)
         self.assertEqual(self.text(), SKILL)
-        (self.root / ".git").mkdir()  # Git のリポジトリ (Mac の開発用) なら書ける
+        self.write(".git/config", "[core]\n\tbare = false\n")  # 会社の PC で、ブリッジのアプリが作った Git の管理 (リモートが無い)
+        code, _, err = self.run_cli("add", "skills/report-writer", "結論を先に書く。")
+        self.assertEqual(code, 2)
+        self.assertIn("運ばれた写し", err)
+        self.write(".git/config", '[core]\n\tbare = false\n[remote "origin"]\n\turl = https://example.com/h.git\n')  # 開発用のリポジトリなら書ける
         self.assertEqual(self.run_cli("add", "skills/report-writer", "結論を先に書く。")[0], 0)
-
 
     def test_SKILL_md以外の手順書のmdも渡せる(self) -> None:
         self.write("見本/report-writer.md", SKILL)

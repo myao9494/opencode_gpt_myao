@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.request
 import urllib.parse
 from pathlib import Path
 from unittest.mock import patch
@@ -324,6 +325,12 @@ class ContentTests(FinderTestCase):
         self.assertNotIn(".git", out)           # 除外
         self.assertNotIn("gantt://", out)       # ローカル以外
         self.assertEqual(out.count("議事録.md"), 1)  # 重複
+
+    def test_プロキシの環境変数があっても_この_PC_のアプリへ直接つなぐ(self) -> None:
+        with patch.dict(os.environ, {"HTTP_PROXY": "http://127.0.0.1:9", "http_proxy": "http://127.0.0.1:9", "NO_PROXY": "", "no_proxy": ""}), patch.object(urllib.request, "_opener", None):  # _opener: 前の接続の設定を使い回さない
+            code, out, err = self.run_cli(["content", "見積"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("C:/Docs/案件A/議事録.md", out)
 
     def test_空のfolder_pathを送らず_rootsごとに検索する(self) -> None:
         self.run_cli(["content", "見積"])

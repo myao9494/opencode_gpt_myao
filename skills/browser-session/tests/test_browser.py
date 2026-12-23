@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.request
 from unittest import mock
 from pathlib import Path
 
@@ -133,6 +134,14 @@ class FakeVersionServer:
     def close(self) -> None:
         self.server.shutdown()
         self.server.server_close()
+
+
+class HttpTests(unittest.TestCase):
+    def test_プロキシの環境変数があっても_専用ブラウザへ直接つなぐ(self) -> None:
+        server = FakeVersionServer("abc")
+        self.addCleanup(server.close)
+        with mock.patch.dict(os.environ, {"HTTP_PROXY": "http://127.0.0.1:9", "http_proxy": "http://127.0.0.1:9", "NO_PROXY": "", "no_proxy": ""}), mock.patch.object(urllib.request, "_opener", None):  # _opener: 前の接続の設定を使い回さない
+            self.assertEqual(cdp.http_json(server.port, "/json/version")["Browser"], "Fake/1")
 
 
 class WebSocketTests(unittest.TestCase):

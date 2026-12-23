@@ -220,6 +220,22 @@ class WhoTests(Base):
         self.assertIn("最近の件: B 案の図面 / RE: 見積の件\n", out)  # 同じ件は 1 つ (最新の件名)
         self.assertIn("ノート: people/山田太郎.md", out)
 
+    def test_要点が多いときは_続きをallで見られる(self) -> None:
+        """人物ノートは read で直接読まない決まりなので、省いた分も who で見られるようにする。"""
+        self.add_yamada()
+        for number in range(2, 9):
+            self.run_cli("set", "山田さん", "--point", f"要点その{number}")
+            self.run_cli("memo", "山田さん", f"メモその{number}", "--source", "件名")
+        _, out, _ = self.run_cli("who", "山田")
+        self.assertNotIn("要点その8", out)
+        self.assertNotIn("ノートを読む", out)
+        self.assertIn("who 名前 --all", out)
+        code, out, _ = self.run_cli("who", "山田", "--all")
+        self.assertEqual(code, 0)
+        for number in range(2, 9):
+            self.assertIn(f"要点その{number}", out)
+            self.assertIn(f"メモその{number}", out)
+
     def test_レビュー済みは印が無い(self) -> None:
         self.add_yamada()
         path = self.people / "山田太郎.md"

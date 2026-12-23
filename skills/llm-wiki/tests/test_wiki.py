@@ -218,6 +218,23 @@ class ReadTests(Base):
         self.assertIn("wiki に入れます", out, "show の最後に、答えた後に聞く形を出す (答える直前まで残る)")
         self.assertIn("この内容で入れてよいですか", out)
 
+    def test_showでページの中身を読める(self) -> None:
+        """会社の設定では、作業フォルダの外 (コンフィグの wiki/) を read で開けないので、スクリプトで中身を出す。"""
+        self.put()
+        code, out, err = self.run_cli("show", "--title", "B橋の点検", cwd=self.outside)
+        self.assertEqual(code, 0, err)
+        self.assertIn("周期は「5 年に 1 回」", out)
+        self.assertIn("## 出典", out)
+        self.assertIn("種類: テーマ", out)
+        self.assertIn("出典の原典", out)  # 根拠は原典。wiki を根拠にしない
+        code, _, err = self.run_cli("show", "--title", "B橋の点")
+        self.assertEqual(code, 2)
+        self.assertIn("近い名前: B橋の点検", err)
+        for argv in (("show",), ("search", "周期")):
+            _, out, _ = self.run_cli(*argv)
+            self.assertIn('show --title "題名"', out)
+            self.assertNotIn("read で", out)
+
     def test_search(self) -> None:
         self.put()
         code, out, _ = self.run_cli("search", "周期")
