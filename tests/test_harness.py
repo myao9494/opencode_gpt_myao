@@ -1121,7 +1121,7 @@ class InstructionConsistencyTests(unittest.TestCase):
         # 初めは入れるべきと言っていたのに、後からやっぱり入れない方がいいとなった。忖度を少なく。口調は今のままで」
         text = read(ROOT / "AGENTS.md")
         basics = text.split("## 基本", 1)[1].split("\n## ", 1)[0]
-        self.assertRegex(basics, r"判断を聞かれたら.{0,20}結論・理由・結論が変わる条件")
+        self.assertRegex(basics, r"判断を聞かれたら.{0,180}最初に結論・理由・結論が変わる条件")
         self.assertRegex(basics, r"押し返されても.{0,10}新しい事実が無ければ.{0,10}結論を変えず")
         self.assertRegex(basics, r"変えるときは.{0,10}どの新しい事実で前提が変わったか")
         for tone in ("丁寧でやわらかく(です・ます)", "相手を受け止めてから答え", "命令口調にしない"):
@@ -1146,6 +1146,13 @@ class InstructionConsistencyTests(unittest.TestCase):
         self.assertNotIn("逆の聞き方でも", basics)
         self.assertRegex(basics, r"明らかなら言い切")
         self.assertRegex(basics, r"前提 1 つで逆になるなら、どちらも勧めず.{0,30}で書き始め.{0,10}1 問聞く")
+
+    def test_前提を考えるのは_結論を書くより先(self) -> None:
+        # 1.22.0: 「最初に結論」が先に書いてあると、小さいモデル (Haiku の低) は「出図予定を入れるべきですよね?」に 4 件中 2 件「お勧めします」と答え、
+        # その後で「どこで管理していますか」と聞いた。前提を考える指示を先に置くと、6 件とも場合分けになった。明らかな質問は言い切ったまま
+        basics = read(ROOT / "AGENTS.md").split("## 基本", 1)[1].split("\n## ", 1)[0]
+        self.assertRegex(basics, r"判断を聞かれたら、まず「最後に聞きたくなる前提」を考える")
+        self.assertLess(basics.index("最後に聞きたくなる前提"), basics.index("最初に結論"))
 
     def test_判断の相談はfile_finderで見つからなくても止めない_検索の失敗は1行(self) -> None:
         # 1.21.0: 「見つからなければ、そこで止める」が、共通ルールの「一般論と断って勧めを言う」とぶつかっていた
