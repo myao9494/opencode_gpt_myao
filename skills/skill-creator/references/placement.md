@@ -9,8 +9,8 @@
 | ローカル | 作業フォルダの `.agents/skills/`(Vault のようにあれば)か `.opencode/skills/` | そのフォルダで OpenCode を起動したときだけ |
 | 大元 | OpenCode のハーネスの `skills/`(`~/.config/opencode/skills/`) | どのフォルダの作業でも |
 
-- 大元が Git のリポジトリ(Mac の開発用)なら、そこへそのまま置く。ハーネスの決まり(README のスキルの表、CHANGELOG、`python run_tests.py`)に従う。
-- 大元が運ばれた写し(会社の PC。Git でない)なら、`init` は作業フォルダの `.handoff/skill-global/<名前>/` に下書きを置く。運び直すと写しは置き換わるので、直接書かない。仕上がったら、人がハーネスのリポジトリへ写す。
+- 大元が開発用のリポジトリ(Git のリモートがある自宅の PC)なら、そこへそのまま置く。ハーネスの決まり(README のスキルの表、CHANGELOG、`python run_tests.py`)に従う。
+- 大元が運ばれた写し(会社の PC。ブリッジのアプリで Git の管理を始めていても、リモートが無ければ写し)なら、`init` は作業フォルダの `.handoff/skill-global/<名前>/` に下書きを置く。運び直すと写しは置き換わるので、直接書かない。仕上がったら、人がハーネスのリポジトリへ写す。
 - 同じ名前のスキルを両方に置かない。OpenCode は `.opencode/skills/` のものを大元より優先し、`.agents/skills/`・`.claude/skills/` のものは大元に負ける(どちらか一方しか使われない)。
 
 ## 目安

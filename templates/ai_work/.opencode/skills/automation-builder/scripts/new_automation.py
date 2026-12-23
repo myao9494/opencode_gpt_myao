@@ -64,20 +64,14 @@ def skill_md(name: str, title: str, kind: str) -> str:
     run = f"<このスキルのフォルダ>\\run.bat"
     steps = {
         "python": f"""1. 指示から入力を読み取る。足りない項目は、上の表の「無いとき」を使う。表に無い曖昧さがあるときだけ、1 回にまとめて聞く。
-2. 確認の実行(何も変えない)。何をするかが表示される。
-
-   ```
-   {run} 【引数】 --dry-run
-   ```
-
-3. 【取り消せない操作(送信・申請・確定)があるときだけ: 指示に書かれていれば実行する。書かれていなければ、2 の結果を報告して止まる。無ければ、この行を消す】
-4. 実行する。
+2. 【取り消せない操作(送信・申請・確定)があるときだけ: 指示に書かれていなければ、`{run} 【引数】 --dry-run` の結果(何をするか)を報告して止まる。無ければ、この行を消す】
+3. 実行する。
 
    ```
    {run} 【引数】
    ```
 
-5. 報告する: したこと、しなかったこと、出力したファイル。""",
+4. 報告する: したこと、しなかったこと、出力したファイル。""",
         "outlook": f"""1. 指示から入力を読み取る。足りない項目は、上の表の「無いとき」を使う。表に無い曖昧さがあるときだけ、1 回にまとめて聞く。
 2. 予定の案を作る(何も変えない)。件名・開始・長さ・場所が表示される。
 
@@ -86,8 +80,7 @@ def skill_md(name: str, title: str, kind: str) -> str:
    ```
 
 3. スキル `outlook-mail` を読み込み、案の 1 件ずつを `cal-create` で作る。
-4. 作った予定の一覧を報告する。
-6. 報告する: 作った予定、作らなかった予定と理由。""",
+4. 報告する: 作った予定(件名・日時・場所)、作らなかった予定と理由。""",
         "browser": f"""1. 指示から入力を読み取る。足りない項目は、上の表の「無いとき」を使う。表に無い曖昧さがあるときだけ、1 回にまとめて聞く。
 2. スキル `browser-session` を読み込む(専用ブラウザは、次の実行で自動で起動する。普段のブラウザや内蔵ブラウザは使わない)。ログインが要る画面なら、人に専用ブラウザでログインしてもらう(パスワードは入力しない)。
 3. 送信の直前まで進める(何も確定しない)。最後に、何を送るかが表示される。
@@ -145,7 +138,7 @@ description: {title}。【いつ使うかと、何が起きるかを 1 文で。
 
 | 日付 | 内容 | 結果 |
 |---|---|---|
-| 【YYYY-MM-DD】 | 【dry-run / 本番 1 回】 | 【】 |
+| 【YYYY-MM-DD】 | 【テスト N 件 / 実際に 1 回】 | 【】 |
 """
 
 
@@ -155,7 +148,7 @@ def run_bat(kind: str) -> str:
         return "\r\n".join([
             "@echo off",
             "rem Run scripts\\flow.py in the working browser tab through the harness skill browser-session.",
-            "rem --allow-submit is refused here. After the user approves, call browser-session run.bat directly.",
+            "rem --allow-submit is refused here. Only when the request says to submit, call browser-session run.bat directly.",
             "rem This file must stay ASCII only (cmd.exe on Japanese Windows may misread other characters).",
             "setlocal",
             'set "BS=%USERPROFILE%\\.config\\opencode\\skills\\browser-session\\run.bat"',
@@ -165,7 +158,7 @@ def run_bat(kind: str) -> str:
             ")",
             'echo %* | findstr /i /c:"--allow-submit" >nul',
             "if not errorlevel 1 (",
-            "  echo Refused: after approval, run browser-session run.bat directly with --allow-submit. 1>&2",
+            "  echo Refused: only when the request says to submit, run browser-session run.bat directly with --allow-submit. 1>&2",
             "  exit /b 2",
             ")",
             'call "%BS%" run "%~dp0scripts\\flow.py" %*',
@@ -191,13 +184,13 @@ def run_sh(kind: str) -> str:
         return "\n".join([
             "#!/bin/sh",
             "# Run scripts/flow.py through the harness skill browser-session (Mac / Linux). Same arguments as run.bat.",
-            "# --allow-submit is refused here. After the user approves, call browser-session run.sh directly.",
+            "# --allow-submit is refused here. Only when the request says to submit, call browser-session run.sh directly.",
             "# This file must stay ASCII only, with LF line endings.",
             'here=$(cd "$(dirname "$0")" && pwd -P)',
             'BS="$HOME/.config/opencode/skills/browser-session/run.sh"',
             '[ -f "$BS" ] || { echo "browser-session not found: $BS" >&2; exit 2; }',
             'for a in "$@"; do',
-            '  [ "$a" = "--allow-submit" ] && { echo "Refused: after approval, run browser-session run.sh directly with --allow-submit." >&2; exit 2; }',
+            '  [ "$a" = "--allow-submit" ] && { echo "Refused: only when the request says to submit, run browser-session run.sh directly with --allow-submit." >&2; exit 2; }',
             "done",
             'exec sh "$BS" run "$here/scripts/flow.py" "$@"',
             "",
@@ -286,7 +279,7 @@ if __name__ == "__main__":
 
 def test_py(name: str) -> str:
     """tests/test_main.py。build_plan を、日付を固定して確かめる。"""
-    return f'''"""scripts/main.py のテスト。AI_work で実行する:
+    return f'''"""scripts/main.py のテスト。先にここへ例を足し、失敗を確かめてから main.py を直す。AI_work で実行する:
     python -m unittest discover -s .opencode/skills/{name}/tests
 """
 from __future__ import annotations
@@ -315,34 +308,92 @@ if __name__ == "__main__":
 '''
 
 
+def plan_py(title: str) -> str:
+    """scripts/plan.py (browser)。指示の読み取りと計算だけを行う。画面に触らないので、テストできる。"""
+    return f'''"""{title}の、指示の読み取りと計算 (画面には触らない。画面の操作は flow.py)。
+
+入力:   args (run.bat の後ろに書いた引数)、config (config.local.json)、today (今日の日付)
+出力:   画面に入れる値の辞書。【項目の意味と単位を書く】
+"""
+from __future__ import annotations
+
+from datetime import date
+
+
+def build_plan(args: list[str], config: dict, today: date) -> dict:
+    """指示から、画面に入れる値を決める (テストはここを確かめる)。
+
+    today: 今日の日付 (テストで固定できるように、引数で受け取る)。
+    """
+    # 【「明日」「9:00-18:00」のような指示の読み取りは、先に tests/test_plan.py に例を書いてから、ここに書く】
+    return {{"日付": today.isoformat(), "指示": " ".join(args)}}
+'''
+
+
+def test_plan_py(name: str) -> str:
+    """tests/test_plan.py。build_plan を、日付を固定して確かめる。"""
+    return f'''"""scripts/plan.py のテスト。先にここへ例を足し、失敗を確かめてから plan.py を直す。AI_work で実行する:
+    python -m unittest discover -s .opencode/skills/{name}/tests
+"""
+from __future__ import annotations
+
+import importlib.util
+import unittest
+from datetime import date
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "plan.py"
+spec = importlib.util.spec_from_file_location("{name.replace("-", "_")}_plan", SCRIPT)
+plan = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(plan)
+
+
+class BuildPlanTests(unittest.TestCase):
+    def test_今日の日付で決める(self) -> None:
+        self.assertEqual(plan.build_plan(["今日"], {{}}, date(2026, 1, 5))["日付"], "2026-01-05")
+
+    # 【指示の読み取りの例を足す。「明日」「9:00-18:00」、書かれていないとき、読み取れないとき】
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+
 def flow_py(title: str) -> str:
     """scripts/flow.py (browser)。browser-session の run の中で動き、page と args が渡される。"""
     return f'''"""{title} (browser-session の run で、作業中のタブで動く。page と args が渡される)。
 
-入力:   args (run.bat の後ろに書いた引数。先頭に - を付けない)
+入力:   args (run.bat の後ろに書いた引数。先頭に - を付けない)。画面に入れる値は plan.py の build_plan が決める
 出力:   最後に、何を送るかを print する。【取り込んだデータは page.save_json(..., "名前.json") で .handoff/browser/ へ】
-送信:   このスクリプトの送信のボタンは、見張りが止める。人の承認の後に、browser-session の run.bat を
+送信:   このスクリプトの送信のボタンは、見張りが止める。指示に送信・申請が書かれているときに、browser-session の run.bat を
         --allow-submit 付きで直接実行したときだけ押される。
 書き方: スキル browser-session の「page でできること」。作るときは .handoff/browser/ に段階ごとのスクリプトを書いて試し、
-        通しで動くようになったら、ここへまとめる。
+        通しで動くようになったら、ここへまとめる。計算や日付はここに書かず、plan.py に書いてテストする。
 """
 import json
+import sys
+from datetime import date
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SKILL_DIR / "scripts"))
+from plan import build_plan  # noqa: E402
+
 config = {{}}
 for name in ("config.local.json", "config.sample.json"):
     if (SKILL_DIR / name).is_file():
         config = json.loads((SKILL_DIR / name).read_text(encoding="utf-8-sig"))
         break
 
+plan = build_plan(args, config, date.today())  # noqa: F821 (args は run から渡される)
 page.goto(config.get("url") or "【開始のページの URL】")  # noqa: F821 (page は run から渡される)
 page.wait_for(text="【画面に必ず出る文字】")  # noqa: F821
 print(page.snapshot())  # noqa: F821  【画面を調べ終えたら消す】
 
-# 【入力する】 page.fill("#date", args[0]) など
-# 【送信】 page.click(text="【送信のボタンの文字】")  ← 承認の前は、見張りが止める (終了コード 4)
-print("送る内容:", args)  # noqa: F821
+# 【入力する】 page.fill("#date", plan["日付"]) など
+# 【送信】 page.click(text="【送信のボタンの文字】")  ← --allow-submit が無ければ、見張りが止める (終了コード 4)
+print("送る内容:", json.dumps(plan, ensure_ascii=False))
 '''
 
 
@@ -363,6 +414,8 @@ def scaffold(name: str, title: str, kind: str) -> dict[str, str]:
     }
     if kind == "browser":
         files["scripts/flow.py"] = flow_py(title)
+        files["scripts/plan.py"] = plan_py(title)
+        files["tests/test_plan.py"] = test_plan_py(name)
     else:
         files["scripts/main.py"] = main_py(title, kind)
         files["tests/test_main.py"] = test_py(name)
@@ -460,7 +513,7 @@ def problems_of(folder: Path, index_text: str) -> list[str]:
         found.append("SKILL.md に【 】が残っている")
     if not (folder / "run.bat").is_file():
         found.append("run.bat が無い")
-    if (folder / "scripts" / "main.py").is_file() and not any((folder / "tests").glob("test_*.py")):
+    if any(p.name != "flow.py" for p in (folder / "scripts").glob("*.py")) and not any((folder / "tests").glob("test_*.py")):
         found.append("tests/ にテストが無い")
     if (folder / "config.sample.json").is_file() and not (folder / "config.local.json").is_file():
         found.append("config.local.json が無い (人が config.sample.json から作る。要らなければ無視)")

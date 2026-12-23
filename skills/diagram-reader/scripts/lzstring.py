@@ -1,7 +1,7 @@
 """LZ-String の decompressFromBase64 の、Python (標準ライブラリだけ) での実装。
 
 Obsidian の Excalidraw プラグインは、図のデータを ```compressed-json に、LZString.compressToBase64 で圧縮して保存することがある。
-読み込み側 (excalidraw_read.py) が、これを展開するために使う。圧縮 (書き込み) は実装しない。
+読み込み側 (load_excalidraw.py) が、これを展開するために使う。圧縮 (書き込み) は実装しない。
 
 アルゴリズムは、lz-string (MIT, pieroxy) の _decompress を、そのまま移したもの。
 JavaScript の文字列は UTF-16 のコード単位の列なので、展開結果も、コード単位として組み立てたあとで UTF-16 として解釈する。

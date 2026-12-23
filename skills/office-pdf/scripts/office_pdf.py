@@ -86,7 +86,7 @@ def check_input(raw: str, cwd: Path, roots: list[str]) -> Path:
     if not path.is_file():
         raise OfficePdfError(f"ファイルがありません: {raw}")
     if not any(is_within(str(path), root) for root in [str(cwd), *roots]):
-        raise ScopeError(f"'{raw}' は、読んでよい場所の外です (作業フォルダ {cwd} と、設定の roots の中だけ)。回避せずに、そのまま報告してください")
+        raise ScopeError(f"'{raw}' は、読んでよい場所の外です (作業フォルダ {cwd} と、設定の roots の中だけ)。利用者が示したファイルなら、スキル local-copy で写し、写しのパスを渡してください。それ以外は、そのまま報告してください")
     suffix = path.suffix.lower()
     if suffix not in WORD_SUFFIXES + POWERPOINT_SUFFIXES:
         raise OfficePdfError(f"PDF にできるのは Word ({' '.join(WORD_SUFFIXES)}) と PowerPoint ({' '.join(POWERPOINT_SUFFIXES)}) だけです: '{path.name}'。"

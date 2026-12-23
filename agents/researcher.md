@@ -1,5 +1,5 @@
 ---
-description: 【大量資料の調査】Office分析、10ページ超のPDF、画像4枚以上、10 以上のファイルの調査を代行し、根拠つきで短く返す。ファイル変更はしない
+description: 【大量資料の調査】1,000行超のOffice文書、10ページ超のPDF、画像4枚以上、10 以上のファイルの調査を代行し、根拠つきで短く返す。変更はしない
 mode: subagent
 steps: 30
 permissions:

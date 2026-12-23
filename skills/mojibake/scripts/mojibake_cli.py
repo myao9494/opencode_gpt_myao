@@ -78,7 +78,7 @@ def check_path(raw: str, cwd: Path, roots: list[str], folder: bool = False) -> P
     if folder != path.is_dir():
         raise core.MojibakeError(f"{'フォルダ' if folder else 'ファイル'}を指定してください: {raw}")
     if not any(is_within(path, root) for root in [cwd, *roots]):
-        raise ScopeError(f"'{raw}' は、読んでよい場所の外です (作業フォルダと、file-finder の roots の中だけ)。回避せずに、そのまま報告してください")
+        raise ScopeError(f"'{raw}' は、読んでよい場所の外です (作業フォルダと、file-finder の roots の中だけ)。利用者が示したファイルなら、スキル local-copy で写し、写しのパスを渡してください。それ以外は、そのまま報告してください")
     return path
 
 

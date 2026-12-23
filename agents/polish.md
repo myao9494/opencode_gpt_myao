@@ -41,11 +41,11 @@ permissions:
 3. 下書きを読み、最終稿を `.handoff/polish_<下書きの名前>.md`(下書きが `.handoff/` 内なら同じフォルダ。同名があれば `_2`)に書く。元の下書きは書き換えない。
 4. 検査を `run.bat`(Mac・Linux は `run.sh`)で順に実行する(`--stdin`・リダイレクトは使わない、`scripts/` のソースは読まない)。
    ```
-   run.bat lint <下書き> --doc-type manual
-   run.bat check run --source <下書き> --final <最終稿> --stance=説明 --doc-type manual --fact-gaps
+   run.bat lint <下書き>
+   run.bat check run --source <下書き> --final <最終稿> --fact-gaps
    run.bat check verify --final <最終稿>
    ```
-   資料があれば `--material 資料のパス` を足す。修正は 1 回までとし、最後に `verify` で「ハッシュが記録と合いました」を確認する。
+   文書の種類 `--doc-type`(手順書は `manual` など)と、立場 `--stance`(`check run` だけ。`決まり`・`説明`・`勧め`)は、分かるときだけ足す。資料があれば `--material 資料のパス` を足す。修正は 1 回までとし、最後に `verify` で「ハッシュが記録と合いました」を確認する。
 5. 下の「結果の返し方」に従って返す。
 
 ## 守ること

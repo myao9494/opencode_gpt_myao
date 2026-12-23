@@ -13,8 +13,8 @@ description: AI_work に自動化(スキル + Python)を作る・直す・一覧
 | 種類 | 向いているもの | 置かれるもの |
 |---|---|---|
 | `python` | ファイル・表の処理、計算、文書や報告の作成 | `scripts/main.py`、`tests/test_main.py` |
-| `browser` | Web の画面の操作(勤怠、社内システムへの入力・取り込み) | `scripts/flow.py`(スキル `browser-session` の `run` の中で動く) |
-| `outlook` | Outlook の予定の作成、メールからの取り出し | `scripts/main.py`(予定の案を作る)。作成はスキル `outlook-mail` |
+| `browser` | Web の画面の操作(勤怠、社内システムへの入力・取り込み) | `scripts/plan.py`(指示の読み取り・日付の計算)、`tests/test_plan.py`、`scripts/flow.py`(画面の操作。スキル `browser-session` の `run` の中で動く) |
+| `outlook` | Outlook の予定の作成、メールからの取り出し | `scripts/main.py`(予定の案を作る)、`tests/test_main.py`。作成はスキル `outlook-mail` |
 
 どれにも `SKILL.md`、`run.bat`、`run.sh`、`config.sample.json` が付く。
 
@@ -22,7 +22,7 @@ description: AI_work に自動化(スキル + Python)を作る・直す・一覧
 
 1. `run.bat list` で、自動化の一覧と説明を見る。
 2. 合うものを `skill` で読み込み、その「手順」どおりに動かす。
-3. 合うものが無ければ「自動化はまだ無い」と答え、今回だけ手で行うか、自動化を作るかを聞く。
+3. 合うものが無ければ、ハーネスのスキルでできることなら、聞かずにそのまま行い、報告の最後に「自動化はまだ無いので、作りますか」と添える。できないときだけ、自動化を作るかを聞く。
 
 ## 作る
 
@@ -31,16 +31,15 @@ description: AI_work に自動化(スキル + Python)を作る・直す・一覧
 3. **ひな形を置く。**
 
    ```
-   run.bat new kintai-input --title 勤怠入力 --kind browser --dry-run
    run.bat new kintai-input --title 勤怠入力 --kind browser
    ```
 
    出力の最後の行の「検査: OK / NG」を見る。スクリプトが置いたファイルを読み直し、雛形と同じか、`SKILL.md` の `name` が合っているかを、機械的に確かめた結果。NG(終了コード 6)なら、やり直さずに、その行をそのまま報告する。
 
-4. **中身を書く。**
-   - `python`・`outlook`: Python を書く前に、スキル `python-coding` を読み込む。`build_plan`(何をするかを返すだけで、何も変えない)のテストを先に書き、実装する。日付は `date.today()` で取り、引数で渡す(テストで固定できるように)。テストは AI_work で `python -m unittest discover -s .opencode\skills\<名前>\tests`。
-   - `browser`: スキル `browser-session` を読み込み、その手順で、`.handoff/browser/` に段階ごとのスクリプトを書いて試す(`open` → `snapshot` → 段階を `run`)。通しで動いたら `scripts/flow.py` にまとめる。**flow.py は、送信の直前まで進めて、何を送るかを print して終わる形にする**(送信のボタンは、承認の後に `--allow-submit` で押す)。
-   - 取り消せない操作(送信、申請、予定の作成)を、自分のスクリプトで直接行わない(Outlook の COM、`requests` の POST、`sync_playwright()`)。ハーネスのスキルの道具を通す。
+4. **中身を書く。必ず、先に失敗するテストを書く**(どの種類でも。書く前に、スキル `python-coding` を読み込む)。
+   - 指示の読み取り・日付・計算・データの組み立ては、`build_plan`(何をするかを返すだけで、何も変えない)に書く。**`build_plan` のテストを書いて失敗を確かめてから**、実装する。日付は `date.today()` で取り、引数で渡す(テストで固定できるように)。テストは AI_work で `python -m unittest discover -s .opencode\skills\<名前>\tests`。
+   - `browser`: `build_plan` は `scripts/plan.py`。画面の操作は、スキル `browser-session` の手順で、`.handoff/browser/` に段階ごとのスクリプトを書いて試し(`open` → `snapshot` → 段階を `run`)、通しで動いたら `scripts/flow.py` にまとめる(テストの代わりに、実際に動かして確かめる)。**flow.py は、送信の直前まで進めて、何を送るかを print して終わる形にする**(送信のボタンは、指示に申請・登録が書かれているときだけ `--allow-submit` で押す)。
+   - 外に影響する操作(送信、申請、予定の作成)を、自分のスクリプトで直接行わない(Outlook の COM、`requests` の POST、`sync_playwright()`)。ハーネスのスキルの道具を通す。
    - 社内の Web・API から読むときは、`python-coding` の「社内への HTTP 通信」に従う(Windows 認証を付ける。共通部品 `windows_http.py` を使う)。
    - 設定が要るなら、`config.sample.json` に項目を足し、人に `config.local.json` を作ってもらう。パスワードは項目にしない。
 5. **`SKILL.md` の【 】を埋める。** `description` は「いつ使うか」が分かる 1 文にする(モデルは、これを見て自動化を選ぶ)。入力の表の「無いとき」を必ず埋める(ランチャーから 1 回で動かすため)。
@@ -58,8 +57,8 @@ description: AI_work に自動化(スキル + Python)を作る・直す・一覧
 
 1. 症状を確かめる: どのコマンドで、どんなエラーが、どこまで進んで出たか。動かして再現する。
 2. `browser` なら、`snapshot` で、画面が変わっていないか(ボタンの文字、入力欄の名前)を先に見る。社内システムの画面の変更が、止まる原因として多い。
-3. テストがあれば、症状を再現するテストを先に足す。
-4. 直したら、もう一度動かして確かめる。`SKILL.md` の「確かめたこと」と、`自動化一覧.md` の「最後に確かめた日」を直す。
+3. 症状を再現するテストを先に足し、失敗を確かめてから直す(テストのファイルが無ければ作る。画面が変わっただけなら、`snapshot` で見た違いを記録してから直す)。
+4. 直したら、全部のテストを通し、もう一度動かして確かめる。`SKILL.md` の「確かめたこと」と、`自動化一覧.md` の「最後に確かめた日」を直す。
 
 ## 守ること
 

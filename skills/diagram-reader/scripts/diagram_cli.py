@@ -50,7 +50,7 @@ def resolve_input(raw: str, cwd: Path) -> Path:
     resolved = path.resolve()
     roots = [cwd.resolve()] + ([find_vault(cwd).resolve()] if find_vault(cwd) else [])
     if not any(is_within(resolved, root) for root in roots):
-        raise CliError(f"'{raw}' は、読んでよい場所の外です (いまのフォルダと、Vault の中だけ)。回避せずに、そのまま報告してください")
+        raise CliError(f"'{raw}' は、読んでよい場所の外です (いまのフォルダと、Vault の中だけ)。利用者が示したファイルなら、スキル local-copy で写し、写しのパスを渡してください。それ以外は、そのまま報告してください")
     if resolved.stat().st_size > MAX_FILE_BYTES:
         raise CliError("ファイルが大きすぎます")
     return resolved

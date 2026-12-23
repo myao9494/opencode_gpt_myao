@@ -23,7 +23,7 @@ LLM wiki(質問の前に目次を見る・答えた後に入れるかを聞く)�
 |---|---|
 | **Outlook のメール・予定を見る・探す・返信の下書き・予定の作成・フォルダ整理**(「メールを見て」はこれ) | `outlook` |
 | ノート・資料を探す / 1 か所で答えが出る問い | `file-finder` |
-| 大量調査(Office分析、10 以上のファイル、10ページ超PDF、画像4枚以上) | `researcher` |
+| 大量調査(1,000行超のOffice文書、10 以上のファイル、10ページ超PDF、画像4枚以上) | `researcher` |
 | ノート保存・修正・議事録 | `vault-notes` |
 | LLM wiki(資料の取り込み・整理、`/wiki`) | `llm-wiki` |
 | 既存ノートへのタグ付け | `vault-notes`(「既存のノートにタグを足す」) |
@@ -77,5 +77,5 @@ LLM wiki(質問の前に目次を見る・答えた後に入れるかを聞く)�
 
 - 仕様書(`docs/`)と実装が食い違っていたら実装を正として仕様書を直す。
 - `80_script/register_custom_commands/` を追加・改名したら `00_templates/RegisterCustomCommands.md` も更新する。
-- プラグイン(`.ts`)変更後は `npm test` と `npm run build` で確認(`npm install` はしない。ビルド済み `main.js` は直接編集しない)。
+- 先に失敗するテストを書いてから直す。プラグイン(`.ts`)変更後は `npm test` と `npm run build` で確認(`npm install` はしない。`node_modules` が無くて動かないなら「未実行」と報告する。ビルド済み `main.js` は直接編集しない)。
 - `*.excalidraw.md` の仕様コメントは frontmatter の直後に書く。
