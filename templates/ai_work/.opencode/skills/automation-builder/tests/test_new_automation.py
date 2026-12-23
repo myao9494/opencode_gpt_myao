@@ -3,19 +3,23 @@
 
 【仕様】
 - new: 名前の決まり (英小文字・数字・ハイフン) を守り、AI_work とハーネスの既存のスキルと重ならないときだけ置く。上書きしない。
-  --dry-run は何も書かない。置いたひな形の main.py とテストは、そのまま動く。.bat は ASCII と CRLF。
+  --dry-run は何も書かない。置いたひな形のスクリプトとテストは、そのまま動く。.bat は ASCII と CRLF。
+  どの種類にも、先に書くテストのひな形 (tests/) が付く。browser は、指示の読み取りを plan.py に分けてテストする。
 - list: 一覧と、足りないもの (【 】の残り、一覧への記載、テスト、設定) を出す。
 - slash: ランチャーの決まり (名前に空白・/ を含まない) に合う JSON を出す。登録はしない。
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -45,11 +49,12 @@ class Base(unittest.TestCase):
 
 class NewTests(Base):
     def test_種類ごとのファイルを置く(self) -> None:
-        for name, kind, extra in (("calc-a", "python", "tests/test_main.py"), ("yotei-b", "outlook", "scripts/main.py"), ("kintai-c", "browser", "scripts/flow.py")):
+        for name, kind, extra in (("calc-a", "python", ("scripts/main.py", "tests/test_main.py")), ("yotei-b", "outlook", ("scripts/main.py", "tests/test_main.py")),
+                                  ("kintai-c", "browser", ("scripts/flow.py", "scripts/plan.py", "tests/test_plan.py"))):
             code, out, _ = self.run_cli("new", name, "--title", "題名", "--kind", kind)
             self.assertEqual(code, 0)
             self.assertTrue(out.rstrip().splitlines()[-1].startswith("検査: OK — 読み直し、"), out)
-            for rel in ("SKILL.md", "run.bat", "run.sh", "config.sample.json", extra):
+            for rel in ("SKILL.md", "run.bat", "run.sh", "config.sample.json", *extra):
                 self.assertTrue((self.skill(name) / rel).is_file(), f"{name}/{rel}")
             meta = na.read_frontmatter(self.skill(name) / "SKILL.md")
             self.assertEqual(meta["name"], name)
@@ -57,7 +62,6 @@ class NewTests(Base):
             bat.decode("ascii")
             self.assertIn(b"\r\n", bat)
             self.assertNotIn(b"\r", (self.skill(name) / "run.sh").read_bytes())
-        self.assertFalse((self.skill("kintai-c") / "tests").exists())
         self.assertIn("--allow-submit", (self.skill("kintai-c") / "SKILL.md").read_text(encoding="utf-8"))
 
     def test_ひな形が途中で切れていたら_検査NG(self) -> None:
@@ -97,12 +101,37 @@ class NewTests(Base):
         result = subprocess.run([sys.executable, "-B", str(main_py), "例", "--dry-run"], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("日付", json.loads(result.stdout)[0])
-        tests = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(self.skill("calc-a") / "tests")], capture_output=True, text=True, encoding="utf-8")
-        self.assertEqual(tests.returncode, 0, tests.stderr)
+        self.run_cli("new", "kintai-c", "--title", "題名", "--kind", "browser")
+        for name in ("calc-a", "kintai-c"):
+            tests = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(self.skill(name) / "tests")], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(tests.returncode, 0, tests.stderr)
+            self.assertIn("Ran 1 test", tests.stderr)
 
     def test_flowは構文として正しい(self) -> None:
         self.run_cli("new", "kintai-c", "--title", "題名", "--kind", "browser")
         compile((self.skill("kintai-c") / "scripts" / "flow.py").read_text(encoding="utf-8"), "flow.py", "exec")
+
+    def test_flowは_planで決めた内容を_送る前に表示する(self) -> None:
+        """browser-session の run と同じ形 (page と args を渡す) で動かす。"""
+        self.run_cli("new", "kintai-c", "--title", "題名", "--kind", "browser")
+        flow = self.skill("kintai-c") / "scripts" / "flow.py"
+        out, before = io.StringIO(), list(sys.path)
+        with contextlib.redirect_stdout(out):
+            exec(compile(flow.read_text(encoding="utf-8"), str(flow), "exec"), {"__file__": str(flow), "__name__": "__main__", "page": mock.MagicMock(), "args": ["今日"]})
+        self.addCleanup(sys.modules.pop, "plan", None)
+        sys.path[:] = before
+        self.assertIn("送る内容:", out.getvalue())
+        self.assertIn(date.today().isoformat(), out.getvalue())
+
+    def test_手順のひな形は_番号が続き_頼まれない試行を挟まない(self) -> None:
+        for name, kind in (("calc-a", "python"), ("yotei-b", "outlook"), ("kintai-c", "browser")):
+            steps = na.skill_md(name, "題名", kind).split("## 手順", 1)[1].split("\n## ", 1)[0]
+            numbers = [int(n) for n in re.findall(r"(?m)^(\d+)\. ", steps)]
+            self.assertEqual(numbers, list(range(1, len(numbers) + 1)), kind)
+        steps = na.skill_md("calc-a", "題名", "python").split("## 手順", 1)[1].split("\n## ", 1)[0]
+        for number, body in re.findall(r"(?ms)^(\d+)\. (.*?)(?=^\d+\. |\Z)", steps):
+            if "--dry-run" in body:
+                self.assertIn("取り消せない操作", body, "試行は、取り消せない操作があるときだけ")
 
 
 class ListTests(Base):
