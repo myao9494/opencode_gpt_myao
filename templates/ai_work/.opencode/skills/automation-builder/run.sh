@@ -7,4 +7,5 @@ if [ ! -x "$PY" ]; then
   PY=python3
   command -v "$PY" >/dev/null 2>&1 || PY=python
 fi
+export PYTHONUTF8=1
 exec "$PY" "$here/scripts/new_automation.py" "$@"

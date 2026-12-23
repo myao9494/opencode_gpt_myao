@@ -1197,7 +1197,7 @@ class InstructionConsistencyTests(unittest.TestCase):
             self.assertIn(words, guide)
         self.assertRegex(read(ROOT / ".gitattributes"), r"(?m)^\*\.exe binary$")
         if os.name == "nt":
-            shown = subprocess.run([str(folder / "rg.exe"), "--version"], capture_output=True, text=True, timeout=30).stdout
+            shown = subprocess.run([str(folder / "rg.exe"), "--version"], capture_output=True, text=True, encoding="utf-8", timeout=30).stdout
             version = re.search(r"ripgrep (\d+\.\d+\.\d+)", shown).group(1)
             self.assertIn(f"ripgrep {version}", guide)
 

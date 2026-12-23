@@ -15,4 +15,5 @@ if [ ! -x "$PY" ]; then
     exit 1
   fi
 fi
+export PYTHONUTF8=1
 exec "$PY" "$here/scripts/browser_cli.py" "$@"

@@ -80,6 +80,8 @@ RUN_BAT = """@echo off
 rem Run {module}.py. It needs only the standard library, so it works without the venv too.
 rem This file must stay ASCII only (cmd.exe on Japanese Windows may misread other characters).
 setlocal
+rem Python on Japanese Windows writes Shift-JIS by default. opencode reads UTF-8.
+set "PYTHONUTF8=1"
 set "PY=%~dp0..\\..\\.venv\\Scripts\\python.exe"
 if not exist "%PY%" set "PY=python"
 "%PY%" "%~dp0scripts\\{module}.py" %*
@@ -103,6 +105,7 @@ if [ ! -x "$PY" ]; then
     exit 1
   fi
 fi
+export PYTHONUTF8=1
 exec "$PY" "$here/scripts/{module}.py" "$@"
 """
 
@@ -130,8 +133,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    for stream in (sys.stdout, sys.stderr):  # 引数の誤りの文 (標準エラー) も UTF-8 にする
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
     return args.func(args)
 
@@ -595,6 +599,8 @@ def check_run_files(folder: Path, body: str) -> tuple[list[str], list[str]]:
         raw = path.read_bytes()
         if not is_ascii(raw):
             errors.append(f"{path.name} に ASCII 以外の文字があります(日本語の Windows の cmd.exe が読み違える。コメントも英語にする)")
+        if b"PYTHONUTF8=1" not in raw:
+            notes.append(f"{path.name} に PYTHONUTF8=1 がありません(日本語の Windows では、Python の出力が Shift-JIS になり、OpenCode で化ける)")
         m = re.search(r"scripts[\\/]([\w-]+\.py)", raw.decode("utf-8", "replace"))
         if m:
             scripts[path.name] = m.group(1)
@@ -924,8 +930,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    for stream in (sys.stdout, sys.stderr):  # 引数の誤りの文 (標準エラー) も UTF-8 にする
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     out = out or sys.stdout
     args = build_parser().parse_args(argv)
     try:

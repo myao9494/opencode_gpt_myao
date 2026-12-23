@@ -170,6 +170,8 @@ def run_bat(kind: str) -> str:
         "rem Run scripts\\main.py with the AI_work .venv (or python when there is no .venv).",
         "rem This file must stay ASCII only (cmd.exe on Japanese Windows may misread other characters).",
         "setlocal",
+        "rem Python on Japanese Windows writes Shift-JIS by default. opencode reads UTF-8.",
+        'set "PYTHONUTF8=1"',
         'set "PY=%~dp0..\\..\\..\\.venv\\Scripts\\python.exe"',
         'if not exist "%PY%" set "PY=python"',
         '"%PY%" "%~dp0scripts\\main.py" %*',
@@ -205,6 +207,7 @@ def run_sh(kind: str) -> str:
         "  PY=python3",
         '  command -v "$PY" >/dev/null 2>&1 || PY=python',
         "fi",
+        "export PYTHONUTF8=1",
         'exec "$PY" "$here/scripts/main.py" "$@"',
         "",
     ])
@@ -258,8 +261,9 @@ def execute(plan: list[dict]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    for stream in (sys.stdout, sys.stderr):  # 引数の誤りの文 (標準エラー) も UTF-8 にする
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="{title}")
     parser.add_argument("target", nargs="?", default="", help="【引数の説明】")
     parser.add_argument("--dry-run", action="store_true", help="何をするかを表示するだけ")

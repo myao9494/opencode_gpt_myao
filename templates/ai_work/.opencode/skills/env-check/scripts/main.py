@@ -53,8 +53,9 @@ def render(info: dict) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    for stream in (sys.stdout, sys.stderr):  # 引数の誤りの文 (標準エラー) も UTF-8 にする
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="AI_work の動作確認と、今日の日付")
     parser.add_argument("--json", action="store_true", help="JSON で出す")
     args = parser.parse_args(argv)

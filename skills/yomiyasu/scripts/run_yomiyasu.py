@@ -19,6 +19,9 @@ TOOLS = {"lint": "yomiyasu_lint.py", "check": "yomiyasu_check.py", "diff": "yomi
 
 
 def main(argv: list[str]) -> int:
+    for stream in (sys.stdout, sys.stderr):  # 日本語の Windows の既定は Shift-JIS で、OpenCode (UTF-8 として読む) で化ける
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     usage = "usage: run.bat lint|check|diff [yomiyasu の引数]   (例: run.bat check run --source 元.md --final 最終稿.md。Mac・Linux は run.sh)\n"
     if argv[:1] in (["--help"], ["-h"]):
         sys.stdout.write(usage)
