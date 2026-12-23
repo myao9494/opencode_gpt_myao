@@ -18,8 +18,13 @@ MAX_BYTES = 50 * 1024 * 1024
 
 # 化けた文字の目印 (日本語では使わない、化けたときにだけ現れやすい文字)
 _GARBLED_UTF8_AS_CP932 = re.compile("[縺繧繝譁遉驕荳蜷螟謌讀邨髢迚莨蠖菫]")  # UTF-8 を Shift-JIS で読んだ (「縺ゅ」など)
-_GARBLED_LATIN = re.compile("[ÃÂâ€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ¢£¤¥¦§¨©ª«¬®¯°±²³´µ¶·¸¹º»¼½¾¿ãåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ]")
+_GARBLED_LATIN = re.compile("[\x80-\x9fÃÂâ€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ¢£¤¥¦§¨©ª«¬®¯°±²³´µ¶·¸¹º»¼½¾¿ãåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ]")
+# 化けたときにしか出ない印: 制御文字 (C1)、欧文の特殊な記号、「UTF-8 を欧文で読んだ」並び (「Ã©」「ã\x81‚」など)。
+# 「±」「°」「…」「“”」「²」や é・ü は、寸法・普通の文・外国の名前にも出るので、これだけでは化けたと言わない (1.22.0)
+_UTF8_TAIL = "".join(re.escape(bytes([b]).decode("cp1252", errors="ignore") or chr(b)) for b in range(0x80, 0xC0))
+_SURELY_LATIN = re.compile(f"[\x80-\x9f‚ƒ„ˆŠ‹ŒŽ˜š›œžŸ¤¦¸]|[Â-ß][{_UTF8_TAIL}]|[à-ï][{_UTF8_TAIL}]{{2}}")
 _JAPANESE = re.compile("[぀-ヿ㐀-鿿]")
+_JAPANESE_RUN = re.compile("[぀-ヿ㐀-鿿]{2}")  # 続けて 2 文字以上。欧文の「’s」が 1 文字の漢字に化けるのを、正しい復元と見なさないため
 _KANA = re.compile("[぀-ヿ]")
 _HALF_KANA = re.compile("[｡-ﾟ]")
 _ZERO_WIDTH = re.compile("[​‌‍⁠﻿]")
@@ -65,7 +70,18 @@ def score(text: str) -> float:
 
 
 def looks_garbled(text: str) -> bool:
+    """化けているかもしれないか (戻せるかを試す目印。普通の文の「…」「±」でも True になる)。"""
     return bool(_GARBLED_UTF8_AS_CP932.search(text) or _GARBLED_LATIN.search(text) or "�" in text)
+
+
+def surely_garbled(text: str) -> bool:
+    """化けたとしか考えられない文字があるか。普通の記号 (± ° … “ ” ²) や外国語の文字 (é ü) だけなら False。"""
+    return "�" in text or bool(_SURELY_LATIN.search(text)) or bool(_GARBLED_UTF8_AS_CP932.search(text) and not _KANA.search(text))
+
+
+def garbled_line(text: str) -> bool:
+    """この行・名前は化けているか (戻せるもの・戻せないもの)。check・fix・names の警告は、この 1 つの見分け方を使う。"""
+    return surely_garbled(text) or (looks_garbled(text) and bool(repair_text(text)[1]))
 
 
 @dataclass
@@ -92,18 +108,25 @@ def encode_as_read(text: str, wrong: str) -> bytes:
 
 def repair_candidates(text: str) -> list[Candidate]:
     """化けた文字列を戻した候補 (良い順)。もとより自然になったものだけ。"""
+    def cost(fixed: str) -> float:  # 戻した文の「±」「…」は、普通の記号なので減点しない
+        return score(fixed) - 4 * len(_GARBLED_LATIN.findall(fixed))
+
     base = score(text)
-    found: dict[str, Candidate] = {}
+    found: dict[str, tuple[bool, float, Candidate]] = {}
+    japanese = _JAPANESE.search(text) or _HALF_KANA.search(text)
     for right, wrong, label in REPAIRS:
+        if wrong in ("cp932", "euc_jp") and not japanese:
+            continue  # 日本語の文字コードで読んで化けたものには、漢字か半角カナが必ず混ざる (「Müller」を直そうとしない)
         try:
             fixed = encode_as_read(text, wrong).decode(right)
         except (UnicodeEncodeError, UnicodeDecodeError):
             continue
         new_half_kana = _HALF_KANA.search(fixed) and not _HALF_KANA.search(text)
-        if (fixed != text and len(_JAPANESE.findall(fixed)) >= 2 and score(fixed) < base - 2
-                and not looks_garbled(fixed) and not new_half_kana):  # 戻しても化けたまま・元に無い半角カナが出るものは捨てる
-            found.setdefault(fixed, Candidate(fixed, label))
-    return sorted(found.values(), key=lambda c: score(c.text))
+        utf8 = right == "utf-8"  # UTF-8 として正しく読める並びは、偶然にはまず出ないので、日本語が無くても認め、先に選ぶ
+        if (fixed != text and (_JAPANESE_RUN.search(fixed) or (utf8 and surely_garbled(text))) and cost(fixed) < base - 2
+                and not surely_garbled(fixed) and not new_half_kana):  # 戻しても化けたまま・元に無い半角カナが出るものは捨てる
+            found.setdefault(fixed, (not utf8, cost(fixed), Candidate(fixed, label)))
+    return [candidate for _, _, candidate in sorted(found.values(), key=lambda item: item[:2])]
 
 
 def repair_text(text: str) -> tuple[str, str]:
@@ -239,7 +262,7 @@ def find_issues(text: str, limit: int = 30) -> tuple[list[Issue], dict[str, int]
             fixed, method = repair_text(line)
             if method:
                 add(number, f"文字化け ({method})", line, fixed)
-            elif _GARBLED_UTF8_AS_CP932.search(line) and not _KANA.search(line):
+            elif surely_garbled(line.replace("�", "")):
                 add(number, "文字化けの疑い (戻せない)", line)
         for pattern, kind in ((_RADICALS, "部首の文字 (PDF 由来の「⽬」など)"), (_COMBINING_KANA, "分かれた濁点 (Mac 由来)"),
                               (_ZERO_WIDTH, "ゼロ幅の文字 (見えない)"), (_CONTROL, "制御文字")):
@@ -255,7 +278,8 @@ def scan_name(name: str) -> list[str]:
         problems.append(f"濁点が分かれている (Mac 由来)。正しくは「{unicodedata.normalize('NFC', name)}」")
     if looks_garbled(name):
         fixed, method = repair_text(name)
-        problems.append(f"文字化け ({method}) → 「{fixed}」" if method else "文字化けの疑い (戻せない)")
+        if method or surely_garbled(name):
+            problems.append(f"文字化け ({method}) → 「{fixed}」" if method else "文字化けの疑い (戻せない)")
     lost = [c for c in not_in_cp932(name) if not _COMBINING_KANA.match(c)]
     if lost:
         problems.append("Shift-JIS に無い文字 " + "".join(lost) + " (古いソフトや zip で化けることがある)")

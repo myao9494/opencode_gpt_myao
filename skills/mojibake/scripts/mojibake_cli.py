@@ -107,7 +107,7 @@ def cmd_check(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextIO
         out.write(f"  文字コード: {decoded.encoding} / 改行: {core.newline_style(decoded.text)}\n")
         for note in decoded.notes:
             out.write(f"  注意: {note}\n")
-        clean = "\n".join(line for line in core.normalize_invisible(decoded.text)[0].splitlines() if not core.looks_garbled(line))
+        clean = "\n".join(line for line in core.normalize_invisible(decoded.text)[0].splitlines() if not core.garbled_line(line))
         lost = core.not_in_cp932(clean)  # 化けた行は除く (化けた文字を重ねて出さない)
         if lost:
             out.write(f"  Shift-JIS (cp932) に無い文字: {''.join(lost[:20])} (cp932 で保存すると化ける。fix --encoding cp932 は近い文字に置き換える)\n")
@@ -184,7 +184,7 @@ def cmd_fix(args: argparse.Namespace, cwd: Path, roots: list[str], out: TextIO) 
         out.write(f"注意: 読めなかったバイトが {decoded.replaced} 個あり、「�」になっています (--encoding で別の文字コードを試す)\n")
     if lost:
         out.write(f"注意: Shift-JIS に無いので「?」にした文字: {''.join(lost[:20])}\n")
-    remaining = [n for n, line in enumerate(text.splitlines(), 1) if core.looks_garbled(line.replace("�", ""))]
+    remaining = [n for n, line in enumerate(text.splitlines(), 1) if core.garbled_line(line.replace("�", ""))]
     if remaining:
         out.write(f"注意: 直せなかった文字化けの疑いが {len(remaining)} 行あります (例: {remaining[:5]} 行目)\n")
     out.write("元のファイルを置き換えるかは、人が決める (自分で上書きしない)\n")
