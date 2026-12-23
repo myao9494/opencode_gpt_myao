@@ -301,6 +301,26 @@ def chrome_path() -> str | None:
     return None
 
 
+def stop_tree(process: subprocess.Popen) -> None:
+    """自分が起動したブラウザを、子のプロセスごと止める。"""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
+    else:
+        process.terminate()
+    process.wait(10)
+
+
+def remove_when_released(folder: tempfile.TemporaryDirectory) -> None:
+    """閉じたばかりのブラウザが、プロファイルのファイルを放すのを待って消す。"""
+    for _ in range(20):
+        try:
+            folder.cleanup()
+            return
+        except OSError:
+            time.sleep(0.5)
+    folder.cleanup()
+
+
 def close_browser(port: int | None) -> None:
     if port is None:
         return
@@ -437,8 +457,7 @@ class RealDedicatedTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.addCleanup(self._tmp.cleanup)
-        self.addCleanup(time.sleep, 0.5)
+        self.addCleanup(remove_when_released, self._tmp)
         self.root = Path(self._tmp.name).resolve()
         (self.root / "index.html").write_text(PAGE, encoding="utf-8")
         http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
@@ -466,8 +485,7 @@ class RealDedicatedTests(unittest.TestCase):
         """利用者の普段のブラウザの代わり (別のプロファイル)。"""
         other = subprocess.Popen([self.exe, f"--user-data-dir={self.root / profile}", "--no-first-run", "--headless=new", *flags, "about:blank"],
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.addCleanup(other.wait, 10)
-        self.addCleanup(other.terminate)
+        self.addCleanup(stop_tree, other)
         return other
 
     def test_startをしなくても_openだけで専用ブラウザが起動する(self) -> None:

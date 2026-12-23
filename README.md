@@ -12,7 +12,7 @@
 **総トークン数をできるだけ減らしながら、最善の回答を得る。**(GPT-5.4 mini 版の 1.1.0 で変えた。元のハーネスは「メインのコンテキストを節約する」ために、サブエージェントを積極的に使っていた。経緯は 6.39)
 
 - **基本は、メインが自分でやる。** 子セッションは、起動のたびに、システムプロンプト・共通 `AGENTS.md`・道具の定義を読み込む(数千トークン)。軽い作業を子に任せると、総トークンは増える。
-- **子に任せるのは、読む量が多く、答えが要約で足りる重い作業だけ:** Word・Excel・PowerPoint の中身の分析、画像 4 枚以上や 10 ページを超える PDF、10 以上のファイルを読む調査(`researcher`)、メールを何通も読む(`outlook`)、Web ページの操作(`browser`)、長い文書の推敲(`polish`)、図を作る(`diagram`)。重いものは、メインで読むと、その後の毎回の要求に乗り続けるので、子に任せた方が総トークンも少ない。
+- **子に任せるのは、読む量が多く、答えが要約で足りる重い作業だけ:** Word・Excel・PowerPoint の中身の分析、画像 4 枚以上や 10 ページを超える PDF、10 以上のファイルを読む調査(`researcher`)、メールを何通も読む(`outlook`)、何枚もの Web ページの閲覧(`web-reader`)、長い文書の推敲(`polish`)、図を作る(`diagram`)。重いものは、メインで読むと、その後の毎回の要求に乗り続けるので、子に任せた方が総トークンも少ない。
 - 子の返答は、「結論・根拠(パス:行)・確信度・未確認」を必ず含める。メインが根拠を読み直すのは、確信度が中・低か、答えに関わる未確認があるときだけ。
 - 常に読み込まれるもの(共通 `AGENTS.md`、各部品の説明文)は、小さく保つ。上限は整合性テストが検査する。
 - 設定でも最適化: 思考の深さは `medium`(ツール選択と手順の安定性優先)、自動圧縮は早め(約 10.9 万トークン)、道具の出力は 1,000 行・30 KiB で切る(6.39)。社内で使えない `webfetch`・`websearch` は `deny` にして誤選択を防ぐ。
@@ -23,7 +23,7 @@
       メイン (AGENTS.md、判断、確認)
            │ 任せる             ▲ 結論・根拠・確信度・未確認 (長いときは .handoff/ のファイル)
    ┌───────┼────────┬──────────┬──────────┐
- researcher  outlook   browser    finder    obsidian  reviewer   ← 子セッション (読んだ量はメインに入らない)
+ researcher  outlook   web-reader finder    obsidian  reviewer   ← 子セッション (読んだ量はメインに入らない)
    │           │         │          │
  スキル     スキル      スキル          スキル
  doc-convert outlook-mail browser-session file-finder
@@ -59,7 +59,7 @@
 |---|---|---|
 | `researcher` | 資料を探し、大量のファイルや文書を読んで、問いに根拠つきで答える(探す → 読む → 答えるを 1 回で)。節約効果が最も大きい。Word・Excel・PowerPoint・PDF・メールは変換して、図(Excalidraw・draw.io)は文章にして読む | `read`、`grep`、`glob`、スキル `doc-convert`、`diagram-reader`、`file-finder` |
 | `outlook` | Outlook のメール・予定・フォルダ。読み取り(受信と送信のキャッシュから)、返信の下書き、予定の作成、メールの整理(そのまま移動。`mail-undo` で戻せる) | スキル `outlook-mail` |
-| `browser` | ブラウザで Web ページ(社内・外部、Google 検索)を読む | スキル `browser-session`(`run.bat` / `run.sh` の実行だけ。送信・削除等は見張りが止め、依頼に明示された操作だけ `--allow-submit`) |
+| `web-reader` | ブラウザで Web ページ(社内・外部、Google 検索)を読む | スキル `browser-session`(`run.bat` / `run.sh` の実行だけ。送信・削除等は見張りが止め、依頼に明示された操作だけ `--allow-submit`) |
 | `polish` | **AI が書いた日本語の文書を、意味を変えずに推敲する**(同梱の yomiyasu)。下書きのパスを受け取り、最終稿を `.handoff/polish_<名前>.md` に書き、変えたところと確かめたい点だけを返す。スクリプトの出力や資料を、子セッションの中で読む | スキル `yomiyasu` |
 
 どのサブエージェントも、書いてよいのは `.handoff/` の中だけで、返し方の約束(原本は `skills/create-subagent/handoff-block.md`)を本文に持っています。
@@ -84,7 +84,7 @@
 | `python-coding` | **Python のコードを書く・直す・レビューする前に必ず読む**(テスト駆動、型ヒント、標準ライブラリ優先、具体的な例外、`encoding="utf-8"`、Windows の注意、確かめ方)。公開の Python スキルの共通点を、会社の環境(`.venv` と pip、オフライン)に合わせて書いた。coding のテンプレートが「必ず読む」と指示する。**`.venv` と `pip install` の手順**(1.1.1 で `python-env` を統合) |
 | `calc-check` | **設計計算・判断のロジックを、暗算せずに確かめる**(`check`)。計算書(JSON)に、出典つきの入力と式を書く。値を SI に直して計算し、**単位の矛盾**(足し算・比較・各ステップの単位)、**原典の例での検算**(合わなければ不合格)、**場合分けの網羅**、出典の無い入力・係数、換算に見える数を検査する。式は自前で解釈し、Python のコードとしては実行しない |
 | `doc-writing` | **マニュアル・長い資料を節ごとに書く。** 目次と用語の表を先に決める(`init`。承認は待たない)。節ごとに根拠つきで書き、**出典の無い節、使わない言い方、用語の値との食い違い、手順の番号の飛び、文体の混ざり、無いリンク、未レビューの AI のノートの出典**を検査し(`check`)、問題が 0 件ならつなぐ(`join`)。書くのは `.handoff/` の中だけ |
-| `browser-session` | **Edge・Chrome を開いたまま、同じタブにつなぎ直して、Python のスクリプトで Web の操作を自動化する**(`start` / `open` / `snapshot` / `run` …)。自動化の専用のプロファイルで起動し、作業中のタブの ID を `.handoff/browser/session.json` に残すので、ログインや画面の状態が続く。スクリプトの中では `page`(`click`・`fill`・`wait_for`・`tables` など)が使える。**送信・削除・申請などのボタンと POST の送信は、`--allow-submit`(依頼に書かれた操作だけ)の無い実行では機械的に止める。パスワードは書かない。** 標準ライブラリだけで動く(DevTools Protocol に自前でつなぐ)。**Playwright(Python)があれば、同じタブを Playwright でも操作できる**(`page.playwright()`)。送信・パスワードは、ページの中の見張りが、Playwright からの操作も止める。つなぐのは 127.0.0.1 だけ |
+| `browser-session` | **Edge・Chrome を開いたまま、同じタブにつなぎ直して、Python のスクリプトで Web の操作を自動化する**(`open` / `snapshot` / `run` …。専用ブラウザは自動で起動する)。自動化の専用のプロファイルで起動し、作業中のタブの ID を `.handoff/browser/session.json` に残すので、ログインや画面の状態が続く。スクリプトの中では `page`(`click`・`fill`・`wait_for`・`tables` など)が使える。**送信・削除・申請などのボタンと POST の送信は、`--allow-submit`(依頼に書かれた操作だけ)の無い実行では機械的に止める。パスワードは書かない。** 標準ライブラリだけで動く(DevTools Protocol に自前でつなぐ)。**Playwright(Python)があれば、同じタブを Playwright でも操作できる**(`page.playwright()`)。送信・パスワードは、ページの中の見張りが、Playwright からの操作も止める。つなぐのは 127.0.0.1 だけ |
 | `interview` | **計画・設計・依頼を、質問で詰めるインタビュー**(grill-me)。聞く前に調べる。事実は自分で調べ、決定だけをユーザーに聞く。前提の決まった質問を、回ごとにおすすめの答えつきで聞く。分かった部分から言い返す。記録(`.handoff/interview_<話題>.md`)の `check` が、未決・AI が決めたこと・出典の無い事実・確かめていない仮定・最後の確認の無いものを見つけ、終わってよいかを決める |
 | `yomiyasu` | **同梱(スクリプトと資料は手を加えていない。手順書は約 4,500 文字の要約版で、元は `references/upstream-SKILL.md`)**。[nanaism/yomiyasu](https://github.com/nanaism/yomiyasu) の v2.4.0(MIT)。AI が書いた日本語の、不自然な比喩・曖昧な主述・装飾・コピー調を、意味と条件を保って直し、lint と差分の検査で、意味が変わる恐れのある変更・足した情報を確かめる。標準ライブラリだけで、外へ通信しない。**短い文はメインで、長い文書やファイルは `polish` で使う**。入口は `run.bat lint|check|diff`(記録は `.handoff/yomiyasu/`)。出所・一覧・更新のしかたは `skills/yomiyasu/VENDOR.md` |
 | `handoff-clean` | `.handoff/` の古いファイルを整理する(スクリプト)。**削除はせず、`_trash` へ移動する。** 頼まれたら、そのまま実行する |
@@ -250,7 +250,7 @@ opencode debug paths
 opencode debug config
 
 # 2. サブエージェントの認識確認
-#    自作の 4 個 (browser, outlook, polish, researcher) が "mode": "subagent" で出ること。
+#    自作の 4 個 (outlook, polish, researcher, web-reader) が "mode": "subagent" で出ること。
 #    内蔵の Explore と General も subagent として出るので、subagent は全部で 7 個に見える
 # ※ 初回実行時に "ServiceUnavailableError: Location plugins did not finish activating" が出た場合は、
 #    内蔵プラグインの初期化中なので 10〜15 秒待ってからもう一度実行する
@@ -302,7 +302,7 @@ Set-Location $cfg
 - 「`researcher` を使って、Vault から〇〇について書いたノートの要点を教えて」
 - 「今週届いた山田さんからのメールの要点を教えて」(`outlook`)
 - 「受信トレイを案件ごとに整理して」(`outlook`: 案の承認を待たずに、フォルダを作ってメールを移動する。結果は `mail-undo` で戻せる。不要なメールの削除は、人間が行う)
-- 「〇〇(社内ページの URL)の内容を教えて」(`browser`)
+- 「〇〇(社内ページの URL)の内容を教えて」(`browser-session`。何枚もなら `web-reader`)
 - 「見積について書かれたファイルを探して」(`file-finder`: 中身は Local-fulltext-search、名前は Everything。メインが自分で探して読む)
 - 「この見積.xlsx と仕様書.pdf を読んで、金額の食い違いを教えて」(`researcher`: 変換して読み、元のファイルのシート名・ページ番号を根拠に返す)
 - 「この件を検討して、結論をノートにして保管して」(`vault-notes`: 今日の日付と時刻を取り、今日のフォルダーに、`created` とタグつきで作る)
@@ -368,8 +368,8 @@ Set-Location $cfg
 ### 6.7 ブラウザ(MCP をやめた)
 
 - 当初は Playwright MCP(0.0.83。`node_modules` ごと同梱、約 18 MB)を、サブエージェント `browser` だけに持たせていた。**会社で MCP がうまく動かなかったので、0.30.0 でやめた**(2026-11-16。`mcp/` と MCP の文書、`sample_opencode.json` の `mcp` と `playwright_*` の `deny` を外した)。
-- ブラウザの操作は、スキル `browser-session`(`run.bat`。Edge・Chrome を CDP でつなぎ、同じタブを続けて操作する。標準ライブラリだけで動き、Playwright(Python)は任意)に集めた。Web ページを何枚も読む依頼は、サブエージェント `browser` が、このスキルの `start`・`open`・`text`・`snapshot` などで読んで、要点だけをメインに返す(1〜2 枚なら、メインがこのスキルで読んでよい)。
-- `browser` の権限: スキルは `browser-session` だけ、シェルは `browser-session` の `run.bat`・`run.sh` だけ。`--allow-submit` は、依頼に書かれた操作のときだけ使う(0.31.0 で、権限の確認は外した)。送信・削除などのボタンとパスワード欄は、スキルの見張りが機械的に止める。
+- ブラウザの操作は、スキル `browser-session`(`run.bat`。Edge・Chrome を CDP でつなぎ、同じタブを続けて操作する。標準ライブラリだけで動き、Playwright(Python)は任意)に集めた。Web ページを何枚も読む依頼は、サブエージェント `web-reader`(1.21.5 で `browser` から改名。OpenCode の内蔵スキル `browser` と同じ名前で、取り違えやすかった)が、このスキルの `open`・`text`・`snapshot` などで読んで、要点だけをメインに返す(1〜2 枚なら、メインがこのスキルで読んでよい)。
+- `web-reader` の権限: スキルは `browser-session` だけ、シェルは `browser-session` の `run.bat`・`run.sh` だけ。`--allow-submit` は、依頼に書かれた操作のときだけ使う(0.31.0 で、権限の確認は外した)。送信・削除などのボタンとパスワード欄は、スキルの見張りが機械的に止める。
 - 失ったもの: MCP のツール単位の権限の細かさ。得たもの: 常駐する処理と大きなツール定義(約 2.1 万文字)が無くなる、Node.js も `node_modules` も要らない、ブラウザの操作が 1 つのスキルに集まる。会社の Windows(Edge)で動くかは、まだ確かめていない。
 
 ### 6.8 ファイル検索
@@ -687,7 +687,7 @@ Set-Location $cfg
 自宅の Mac では、本物の Outlook、Edge、Everything、会社の OpenCode を動かせません。偽の相手を使うテストで確かめたのは、呼び出しの組み立て、対象の検査、整形、安全の仕組みです。会社で確認する項目は、すべて [docs/company-checklist.md](docs/company-checklist.md) にあります。特に次の点です。
 
 - 子の返答だけがメインに戻るか。子が共通 `AGENTS.md` を読むか。
-- サブエージェント `browser` が、スキル `browser-session` の `run.bat` を実行できるか(`shell` の許可が効くか)。
+- サブエージェント `web-reader` が、スキル `browser-session` の `run.bat` を実行できるか(`shell` の許可が効くか)。
 - コマンドの本文でスキルを読み込ませる方法が動くか。
 - Outlook の COM の細部(時刻、予定の絞り込みの日時形式、移動後の ID)。
 - Everything の JSON 出力と、Local-fulltext-search の `extensions` の形式。

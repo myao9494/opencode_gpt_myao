@@ -10,7 +10,9 @@
   "tool_output": {"max_lines": 1000, "max_bytes": 30720},
   "policies": [
     {"action": "provider.use", "resource": "*", "effect": "deny"},
-    {"action": "provider.use", "resource": "company", "effect": "allow"}
+    {"action": "provider.use", "resource": "company", "effect": "allow"},
+    {"action": "skill.use", "resource": "browser", "effect": "deny"},
+    {"action": "tool.use", "resource": "browser:*", "effect": "deny"}
   ],
   "providers": {
     "company": {

@@ -1,13 +1,17 @@
 """ブラウザ (Edge / Chrome) を開いたまま、タブにつなぎ直して操作するコマンド (スキル browser-session から呼ぶ)。
 
-  start    : 自動化の専用のプロファイルで、ブラウザを起動する (デバッグの口は 127.0.0.1 だけ)。起動済みなら、それを使う
-  status   : ブラウザと、作業中のタブ
+いつも「専用ブラウザ」を使う。自動化の専用のプロファイルで起動したブラウザで、利用者の普段のブラウザとは別の窓。
+動いていなければ、open・download・run・tabs が自分で起動する (人に頼まない)。普段のブラウザが開いていても、つながない:
+専用のプロファイルの DevToolsActivePort (ブラウザが書く、ポートと ID) と、そのポートで答えるブラウザの ID が同じときだけ、専用ブラウザと見なす。
+
+  start    : 専用ブラウザを起動する (デバッグの口は 127.0.0.1 だけ)。ふだんは要らない (下のコマンドが自分で起動する)
+  status   : 専用ブラウザと、作業中のタブ
   tabs     : タブの一覧
   open     : 新しいタブで URL を開き、作業中のタブにする。開いた URL が、渡した URL と同じかを確かめる (違えば終了コード 5)
   use      : 既存のタブ (tabs の番号) を、作業中のタブにする
   snapshot : 作業中のタブの要素の一覧 (見出し・入力欄・ボタン・リンク・表。指定に使えるセレクタつき)
   text     : 作業中のタブの文字
-  run      : Python のスクリプトを、作業中のタブにつないで実行する (page が渡される)。--allow-submit で送信などを許す
+  run      : Python のスクリプトを、作業中のタブにつないで実行する (page が渡される。タブが無ければ空のタブを開く)。--allow-submit で送信などを許す
   download : ファイルの URL を、ログインしたまま .handoff/browser/downloads/ に保存する (新しいタブで。作業中のタブは変えない)
   close    : 作業中のタブを閉じる
 
@@ -36,7 +40,10 @@ from browser_lib import DangerousAction, Page  # noqa: E402
 from cdp import Cdp, CdpError, http_json, http_text  # noqa: E402
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_PORT = 9222
+PORT_FILE = "DevToolsActivePort"  # --remote-debugging-port=0 で起動したブラウザが、プロファイルのフォルダに書くファイル
+SPARE_PROFILES = 2  # 専用のプロファイルが使えないときの、予備の数 (-2, -3)
+START_WAIT_SEC = 60  # 起動を待つ長さ (会社の PC は、初回が遅い)
+EXITED_WAIT_SEC = 15  # 起動したプロセスがすぐ終わったとき (開いている別のプロセスへ渡した、など) に待つ長さ
 
 READ_BACK_TRIES = 3
 READ_BACK_WAIT_SEC = 0.5
@@ -66,7 +73,7 @@ class CliError(Exception):
 
 def load_config(path: Path | None = None) -> dict[str, Any]:
     target = path or SKILL_DIR / "config.local.json"
-    config: dict[str, Any] = {"browser": "edge", "port": DEFAULT_PORT, "executable": "", "profile_dir": ""}
+    config: dict[str, Any] = {"browser": "edge", "executable": "", "profile_dir": "", "headless": False}  # headless は試験用。以前の port は、あっても使わない
     if target.is_file():
         try:
             config.update(json.loads(target.read_text(encoding="utf-8-sig")))
@@ -74,10 +81,6 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
             raise CliError(f"設定ファイルを読めません: {target}: {exc}") from exc
     if config["browser"] not in ("edge", "chrome"):
         raise CliError("browser は edge か chrome にしてください")
-    port = int(config["port"])
-    if not 1024 <= port <= 65535:
-        raise CliError("port は 1024〜65535 にしてください")
-    config["port"] = port
     return config
 
 
@@ -117,6 +120,33 @@ def browser_version(port: int) -> dict[str, Any] | None:
         return None
 
 
+def profile_candidates(config: dict[str, Any]) -> list[Path]:
+    """専用のプロファイルと、その予備。"""
+    base = profile_dir(config)
+    return [base] + [base.with_name(f"{base.name}-{n}") for n in range(2, 2 + SPARE_PROFILES)]
+
+
+def port_of(profile: Path) -> int | None:
+    """このプロファイルのブラウザが動いていれば、そのポート。
+
+    ポートが答えるだけでは決めない。前の記録のポートを、いまは別のブラウザ (利用者の普段のブラウザなど) が使っていることがあるので、ID も比べる。
+    """
+    try:
+        lines = (profile / PORT_FILE).read_text(encoding="utf-8").splitlines()
+        port, path = int(lines[0]), lines[1].strip()
+    except (OSError, ValueError, IndexError):
+        return None
+    if not path or not 1 <= port <= 65535:
+        return None
+    version = browser_version(port)
+    return port if version and str(version.get("webSocketDebuggerUrl", "")).endswith(path) else None
+
+
+def running_port(config: dict[str, Any]) -> int | None:
+    """動いている専用ブラウザのポート。無ければ None (ほかのブラウザは、答えても使わない)。"""
+    return next((port for port in map(port_of, profile_candidates(config)) if port), None)
+
+
 def page_targets(port: int) -> list[dict[str, Any]]:
     return [t for t in http_json(port, "/json/list") if t.get("type") == "page"]
 
@@ -141,15 +171,63 @@ class Session:
         self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def require_browser(port: int) -> dict[str, Any]:
-    version = browser_version(port)
-    if version is None:
-        raise CliError(f"ブラウザが起動していません (127.0.0.1:{port})。先に start")
-    return version
+def launch_args(exe: str, profile: Path, headless: bool) -> list[str]:
+    return [exe, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", f"--user-data-dir={profile}",
+            "--no-first-run", "--no-default-browser-check"] + (["--headless=new"] if headless else []) + ["about:blank"]
+
+
+def launch(exe: str, profile: Path, headless: bool) -> int | None:
+    """専用ブラウザを起動して、ポートを返す。
+
+    None: プロファイルが、デバッグの口の無いブラウザですでに開かれていて、起動したプロセスがそちらへ渡して終わった。
+    """
+    profile.mkdir(parents=True, exist_ok=True)
+    flags: dict[str, Any] = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if platform.system() == "Windows":
+        flags["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP (コマンドが終わっても閉じない)
+    else:
+        flags["start_new_session"] = True
+    process = subprocess.Popen(launch_args(exe, profile, headless), **flags)  # noqa: S603 (決まった引数でブラウザを起動するだけ。シェルは使わない)
+    deadline, exited = time.monotonic() + START_WAIT_SEC, False
+    while time.monotonic() < deadline:
+        time.sleep(0.25)
+        port = port_of(profile)
+        if port:
+            return port
+        if not exited and process.poll() is not None:
+            exited, deadline = True, time.monotonic() + EXITED_WAIT_SEC
+    if exited:
+        return None
+    raise CliError(f"専用ブラウザを起動しましたが、{START_WAIT_SEC} 秒待っても操作の口が開きません。もう一度同じコマンドを実行する。"
+                   "だめなら、会社の設定で --remote-debugging-port が止められている可能性がある、と報告する (普段のブラウザや内蔵ブラウザで代えない)")
+
+
+def ensure_browser(config: dict[str, Any], out: TextIO, headless: bool = False) -> int:
+    """専用ブラウザのポートを返す。動いていなければ、起動する。普段のブラウザが開いているかどうかは、関係ない。"""
+    port = running_port(config)
+    if port:
+        return port
+    exe = find_executable(config["browser"], config.get("executable", ""))
+    for index, profile in enumerate(profile_candidates(config)):
+        port = launch(exe, profile, headless or bool(config.get("headless")))
+        if port:
+            version = browser_version(port) or {}
+            out.write(f"専用ブラウザを起動しました: {version.get('Browser')} (127.0.0.1:{port})\n  プロファイル: {profile} (自動化の専用。ログインは、ここに残る)\n")
+            if index:
+                out.write("  注意: いつもの専用のプロファイルは、操作の口が無いまま別に開かれていたので、予備のプロファイルを使いました。ログインは引き継がれません\n")
+            return port
+    raise CliError("専用ブラウザを起動できませんでした (専用のプロファイルが、予備も含めて、操作の口が無いまま開かれている)。このことを報告する")
+
+
+def require_browser(config: dict[str, Any]) -> int:
+    """読むだけのコマンド用。専用ブラウザが無ければ、読むタブも無いので、起動せずに open を案内する。"""
+    port = running_port(config)
+    if port is None:
+        raise CliError("作業中のタブがありません (専用ブラウザが閉じられている)。open <URL> で開く (専用ブラウザは自動で起動する)")
+    return port
 
 
 def current_target(port: int, session: Session) -> dict[str, Any]:
-    require_browser(port)
     target_id = session.load().get("target_id")
     if not target_id:
         raise CliError("作業中のタブがありません。open <URL> で開くか、tabs → use <番号>")
@@ -172,37 +250,20 @@ def describe_target(target: dict[str, Any]) -> str:
 
 
 def cmd_start(config: dict[str, Any], headless: bool, out: TextIO) -> int:
-    port = config["port"]
-    version = browser_version(port)
-    if version:
-        out.write(f"起動しています: {version.get('Browser')} (127.0.0.1:{port})。そのまま使います\n")
+    port = running_port(config)
+    if port:
+        out.write(f"専用ブラウザは起動しています: {(browser_version(port) or {}).get('Browser')} (127.0.0.1:{port})。そのまま使います\n")
         return 0
-    exe = find_executable(config["browser"], config.get("executable", ""))
-    profile = profile_dir(config)
-    profile.mkdir(parents=True, exist_ok=True)
-    args = [exe, f"--remote-debugging-port={port}", "--remote-debugging-address=127.0.0.1", f"--user-data-dir={profile}",
-            "--no-first-run", "--no-default-browser-check"] + (["--headless=new"] if headless else []) + ["about:blank"]
-    flags: dict[str, Any] = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
-    if platform.system() == "Windows":
-        flags["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP (コマンドが終わっても閉じない)
-    else:
-        flags["start_new_session"] = True
-    subprocess.Popen(args, **flags)  # noqa: S603 (決まった引数でブラウザを起動するだけ。シェルは使わない)
-    for _ in range(60):
-        time.sleep(0.25)
-        version = browser_version(port)
-        if version:
-            out.write(f"起動しました: {version.get('Browser')} (127.0.0.1:{port})\n  プロファイル: {profile} (自動化の専用。ログインは、ここに残る)\n")
-            return 0
-    raise CliError(f"ブラウザを起動しましたが、127.0.0.1:{port} に応答がありません。同じプロファイルのブラウザが、デバッグの口なしで開いていないか確かめる")
+    ensure_browser(config, out, headless)
+    return 0
 
 
-def cmd_status(port: int, session: Session, out: TextIO) -> int:
-    version = browser_version(port)
-    if not version:
-        out.write(f"ブラウザ: 起動していません (127.0.0.1:{port})。start で起動する\n")
+def cmd_status(config: dict[str, Any], session: Session, out: TextIO) -> int:
+    port = running_port(config)
+    if port is None:
+        out.write("専用ブラウザ: 起動していません。open・download・run・tabs が自動で起動する (人に頼まない。普段のブラウザは使わない)\n")
         return 3
-    out.write(f"ブラウザ: {version.get('Browser')} (127.0.0.1:{port})\n")
+    out.write(f"専用ブラウザ: {(browser_version(port) or {}).get('Browser')} (127.0.0.1:{port})\n")
     target_id = session.load().get("target_id")
     current = next((t for t in page_targets(port) if t.get("id") == target_id), None) if target_id else None
     out.write(f"作業中のタブ: {describe_target(current) if current else 'なし (open か use で決める)'}\n")
@@ -210,7 +271,6 @@ def cmd_status(port: int, session: Session, out: TextIO) -> int:
 
 
 def cmd_tabs(port: int, session: Session, out: TextIO) -> int:
-    require_browser(port)
     target_id = session.load().get("target_id")
     targets = page_targets(port)
     for index, target in enumerate(targets, start=1):
@@ -276,15 +336,20 @@ def report_url_check(check: dict[str, Any], out: TextIO) -> int:
     return 0
 
 
-def cmd_open(port: int, session: Session, url: str, out: TextIO) -> int:
-    require_browser(port)
-    if not url.lower().startswith(("http://", "https://")) and url != "about:blank":
-        raise CliError(f"開けるのは http:// か https:// の URL だけです: {url}")
+def open_work_tab(port: int, session: Session) -> None:
+    """空のタブを作って、作業中のタブにする。"""
     target = new_blank_tab(port)
     data = session.load()
     data.update({"port": port, "target_id": target["id"]})
     data.setdefault("opened", []).append(target["id"])
     session.save(data)
+
+
+def cmd_open(config: dict[str, Any], session: Session, url: str, out: TextIO) -> int:
+    if not url.lower().startswith(("http://", "https://")) and url != "about:blank":
+        raise CliError(f"開けるのは http:// か https:// の URL だけです: {url}")
+    port = ensure_browser(config, out)
+    open_work_tab(port, session)
     page = connect(port, session)
     try:
         page.goto(url, 30)
@@ -295,7 +360,6 @@ def cmd_open(port: int, session: Session, url: str, out: TextIO) -> int:
 
 
 def cmd_use(port: int, session: Session, number: int, out: TextIO) -> int:
-    require_browser(port)
     targets = page_targets(port)
     if not 1 <= number <= len(targets):
         raise CliError(f"番号は 1〜{len(targets)} です (tabs で確かめる)")
@@ -325,8 +389,13 @@ def resolve_script(raw: str, cwd: Path) -> Path:
     return path.resolve()
 
 
-def cmd_run(port: int, session: Session, script: str, script_args: list[str], allow_submit: bool, cwd: Path, out: TextIO, err: TextIO) -> int:
+def cmd_run(config: dict[str, Any], session: Session, script: str, script_args: list[str], allow_submit: bool, cwd: Path, out: TextIO, err: TextIO) -> int:
     path = resolve_script(script, cwd)
+    port = ensure_browser(config, out)
+    target_id = session.load().get("target_id")
+    if not target_id or target_id not in [t.get("id") for t in page_targets(port)]:
+        open_work_tab(port, session)
+        out.write("作業中のタブが無い (閉じられた) ので、空のタブを開きました (page.goto から始める)\n")
     page = connect(port, session, allow_submit)
     namespace: dict[str, Any] = {"__name__": "__browser_script__", "__file__": str(path), "page": page, "args": script_args,
                                  "out_dir": session.dir, "DangerousAction": DangerousAction}
@@ -360,11 +429,11 @@ def cmd_run(port: int, session: Session, script: str, script_args: list[str], al
     return status
 
 
-def cmd_download(port: int, session: Session, url: str, out: TextIO) -> int:
+def cmd_download(config: dict[str, Any], session: Session, url: str, out: TextIO) -> int:
     """新しいタブで、ログインしたままファイルを保存する。成功したらそのタブを閉じる (作業中のタブは変えない)。"""
-    require_browser(port)
     if not url.lower().startswith(("http://", "https://")):
         raise CliError(f"保存できるのは http:// か https:// の URL だけです: {url}")
+    port = ensure_browser(config, out)
     target = new_blank_tab(port)
     page = Page(Cdp(target["webSocketDebuggerUrl"]), port, target["id"], session.dir)
     try:
@@ -415,9 +484,9 @@ def cmd_close(port: int, session: Session, out: TextIO) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="browser_cli", description="ブラウザを開いたまま、タブにつなぎ直して操作する")
     sub = parser.add_subparsers(dest="command", required=True)
-    start = sub.add_parser("start", help="専用のプロファイルでブラウザを起動する (起動済みなら使う)")
+    start = sub.add_parser("start", help="専用ブラウザを起動する (ふだんは要らない。open などが自動で起動する)")
     start.add_argument("--headless", action="store_true", help="画面を出さない (試験用)")
-    sub.add_parser("status", help="ブラウザと作業中のタブ")
+    sub.add_parser("status", help="専用ブラウザと作業中のタブ")
     sub.add_parser("tabs", help="タブの一覧")
     open_ = sub.add_parser("open", help="新しいタブで開いて、作業中のタブにする")
     open_.add_argument("url", nargs="?", help="URL (& %% ^ などを含む URL は、--url-file で渡す)")
@@ -451,24 +520,24 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None, stderr: Te
     work = (cwd or Path.cwd()).resolve()
     try:
         config = load_config(config_path)
-        port, session = config["port"], Session(work)
+        session = Session(work)
         if args.command == "start":
             return cmd_start(config, args.headless, out)
         if args.command == "status":
-            return cmd_status(port, session, out)
+            return cmd_status(config, session, out)
         if args.command == "tabs":
-            return cmd_tabs(port, session, out)
+            return cmd_tabs(ensure_browser(config, out), session, out)
         if args.command == "open":
-            return cmd_open(port, session, read_url(args.url, args.url_file, work), out)
+            return cmd_open(config, session, read_url(args.url, args.url_file, work), out)
         if args.command == "use":
-            return cmd_use(port, session, args.number, out)
+            return cmd_use(require_browser(config), session, args.number, out)
         if args.command in ("snapshot", "text"):
-            return cmd_read(port, session, args.command, getattr(args, "selector", None), args.limit, out)
+            return cmd_read(require_browser(config), session, args.command, getattr(args, "selector", None), args.limit, out)
         if args.command == "download":
-            return cmd_download(port, session, read_url(args.url, args.url_file, work), out)
+            return cmd_download(config, session, read_url(args.url, args.url_file, work), out)
         if args.command == "run":
-            return cmd_run(port, session, args.script, args.script_args, args.allow_submit, work, out, err)
-        return cmd_close(port, session, out)
+            return cmd_run(config, session, args.script, args.script_args, args.allow_submit, work, out, err)
+        return cmd_close(require_browser(config), session, out)
     except (CliError, CdpError) as exc:
         err.write(f"エラー: {exc}\n")
         return 2

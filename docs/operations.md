@@ -95,7 +95,7 @@ PyPI へ直接つなぐ間は、悪意のあるパッケージや、似た名前
 | Word・Excel・PowerPoint の中身の分析 | 文書の変換(`doc-convert`。出るのは目次だけ)と、目次から数百行を読むこと |
 | 画像 4 枚以上、10 ページを超える PDF | 画像 1〜3 枚、10 ページまでの PDF |
 | 10 以上のファイル・ノートを読む調査 | 探す(スキル `file-finder`)、数ファイルを読む、編集 |
-| メールを何通も読む(`outlook`)、Web の操作(`browser`)、長い文書の推敲(`polish`) | ユーザーと確認しながら進める作業 |
+| メールを何通も読む(`outlook`)、何枚もの Web(`web-reader`)、長い文書の推敲(`polish`) | ユーザーと確認しながら進める作業 |
 
 この基準は、共通 `AGENTS.md` に書いてある。元のハーネス(窓が約 13 万)は、メインのコンテキストを守るため、「5 つ以上のファイル」から子に任せていた。
 
@@ -105,7 +105,7 @@ PyPI へ直接つなぐ間は、悪意のあるパッケージや、似た名前
 |---|---|
 | `agents/researcher.md` | 大量のファイルを読んで、問いに根拠つきで答える。節約効果が最も大きい。Vault のノート検索にも使う |
 | `agents/outlook.md` | Outlook のメール・予定・フォルダを、スキル `outlook-mail` のスクリプトで扱う。メールの整理(フォルダの作成と移動)は、頼まれたらそのまま実行する(移動は記録され、`mail-undo` で戻せる。0.31.0 で承認の段階を外した)。メールは文章量が多いので、子で処理して要約だけを返す([docs/outlook.md](outlook.md)) |
-| `agents/browser.md` + スキル `browser-session` | ブラウザで Web ページ(社内・外部、Google 検索)を読む。ページの内容は文章量が多いので、子で読んで、要点だけを返す。権限は、スキル `browser-session` の `run.bat`・`run.sh` の実行だけ(送信・削除等は見張りが止め、依頼に明示された操作だけ `--allow-submit`) |
+| `agents/web-reader.md` + スキル `browser-session` | ブラウザで Web ページ(社内・外部、Google 検索)を読む。ページの内容は文章量が多いので、子で読んで、要点だけを返す。権限は、スキル `browser-session` の `run.bat`・`run.sh` の実行だけ(送信・削除等は見張りが止め、依頼に明示された操作だけ `--allow-submit`) |
 | `agents/researcher.md` + スキル `doc-convert` | Word・Excel・PowerPoint・PDF・メール(`.msg` `.eml`)・RTF を Markdown に変換してから読む(`read` では読めないため)。画面には保存先と目次だけを出し、必要な部分だけを読ませる([docs/convert.md](convert.md)) |
 | スキル `obsidian-cli` | 公式の Obsidian CLI で、ノートを開く・整理する(名前の変更・移動でリンクが自動で直る)・調べる・プラグインのコマンドを実行する。メインが行う(1.1.1 で、子 `obsidian` と `obsidian-run` から置き換えた。[docs/obsidian.md](obsidian.md)) |
 | `skills/vault-notes/`、`commands/save-note.md`、`commands/fix-note.md` | ノートの保存(今日のフォルダー)と修正(バックアップ → 最小の変更)。メインが行う |
@@ -231,7 +231,8 @@ V1 から変えたところ(公式の移行ページと設定ページに基づ�
 - `share` は、公開スキーマで `manual` / `auto` / `disabled` を確認した(`disabled` で共有を無効にできる)。
 - **GPT-5.4 mini 版の 1.0.0 で、権限を使い勝手優先に変えた**(利用者の依頼「ローカルで使うので、セキュリティは気にしなくてよい。使い勝手を優先」。この節の上の 0.16.0〜0.31.0 の説明のうち、メインの拒否と確認は、元のハーネスのもの)。メインは、`read`・`edit`・`skill`・`external_directory`・`shell` を、すべて許可。社内で使えない `webfetch`・`websearch` のみツール誤選択を防ぐため `deny`(2026-12-06)。確認は、取り返しのつかないシェルの操作だけ(消す、未コミットの変更を捨てる、履歴の書き換え、`git push`、ディスクの初期化)。`.env` の読み取りは、基本ポリシーでは確認だが、雛形の `read` の許可が後ろにあるので、確認なしになる。サブエージェントの絞り(`shell` の既定の拒否など)は、役割とコンテキストの節約のためなので、変えていない。
 - **同じ 1.0.0 で足した設定(公開スキーマと、Mac の v2.2.6 の `opencode debug config` で、読み込まれることを確かめた):** `model`・`providers.azure.models`(モデルと、その定義。5.4)、`experimental.todo`(作業の手順を示す `todowrite` の道具。実験的で、更新で変わりうる)。
-- **`policies` は、使える接続先を `company` だけにする 2 行を入れてある**(2026-12-04。`opencode models` に `company/gpt-5.4-mini` だけが出て、許していない接続先のモデルは「Model unavailable」で止まり、送られないことを確かめた)。道具を制限したい環境では、ここに足す(5.6)。以前に確かめたこと: `provider.use` で Azure だけを許可すると、`opencode models` に `azure/…` だけが出る(無料のモデルが消える)。v2.2.6 のコードでは、`tool.use` は「`<action>:<値>`」を、権限と同じ全体一致で比べ、最後に一致したものが `deny` なら止める。Code Mode(`execute`)の中の `fetch` は、`webfetch` の権限を検査する。モデルの一覧の取得は、環境変数 `OPENCODE_DISABLE_MODELS_FETCH=1` で止められ、止めても同梱のカタログから `azure/gpt-5.4-mini` が出る。
+- **`policies` に、OpenCode の内蔵ブラウザを止める 2 行を入れてある**(1.21.5): `skill.use` の `browser`(内蔵スキルが一覧から消える)と、`tool.use` の `browser:*`(道具を呼んでも拒否)。Desktop アプリは、セッションの権限に `browser` の「許可」を足し、これは `permissions` より後ろに並ぶので、`permissions` の `deny` では止まらない。v2.2.6 の権限の判定(`POST /api/session/{id}/permission`)で、許可を足したセッションが、2 行の無いときは `allow`、有るときは `deny` になることを確かめた。スキル `browser-session` には影響しない。
+- **`policies` は、使える接続先を `company` だけにする 2 行も入れてある**(2026-12-04。`opencode models` に `company/gpt-5.4-mini` だけが出て、許していない接続先のモデルは「Model unavailable」で止まり、送られないことを確かめた)。道具を制限したい環境では、ここに足す(5.6)。以前に確かめたこと: `provider.use` で Azure だけを許可すると、`opencode models` に `azure/…` だけが出る(無料のモデルが消える)。v2.2.6 のコードでは、`tool.use` は「`<action>:<値>`」を、権限と同じ全体一致で比べ、最後に一致したものが `deny` なら止める。Code Mode(`execute`)の中の `fetch` は、`webfetch` の権限を検査する。モデルの一覧の取得は、環境変数 `OPENCODE_DISABLE_MODELS_FETCH=1` で止められ、止めても同梱のカタログから `azure/gpt-5.4-mini` が出る。
 - ドキュメントで確認できなかった項目: テレメトリの停止方法。
 
 ## 5. ハーネスの育て方(2026-11-07 の調査に基づく)
@@ -305,7 +306,7 @@ GPT-5.4 mini のコンテキストは 40 万トークン(入力 27.2 万、出�
 
 - [ ] 会社側の `opencode.json` に、モデルの `limit` が書かれているか。
 - [ ] 長い文書(目次つきの変換結果)を読ませて、圧縮が働くか。窓を超えて拒否されないか。
-- [ ] `browser` で、大きなページのスナップショットが窓に収まるか。
+- [ ] `web-reader` で、大きなページのスナップショットが窓に収まるか。
 - [ ] `outlook` で、長いメール本文を読んでも収まるか。
 
 ### 5.5 OpenCode の版

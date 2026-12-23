@@ -37,7 +37,7 @@ LLM wiki(質問の前に目次を見る・答えた後に入れるかを聞く)�
 | ガント(タスク・ノート連携)・差分・自作アプリURL | `app-ecosystem` |
 | Redmine チケット・Wiki・作業時間 | `redmine` |
 | 登場人物の参照・登録 | `people` |
-| Web 閲覧(社内・外部、Google 検索) / Web 操作の自動化 | `browser` / `browser-session` |
+| Web 閲覧(社内・外部、Google 検索)と操作の自動化(OpenCode の内蔵ブラウザと普段のブラウザは使わない。専用ブラウザが自動で起動する) | `browser-session`(何枚も読むなら子 `web-reader`) |
 
 ## Vault の構成
 
@@ -64,7 +64,7 @@ LLM wiki(質問の前に目次を見る・答えた後に入れるかを聞く)�
 - **ノートが埋め込む・リンクする文書**: その中身が答えに要るときは、推測せずに読む。
   - Office・PDF・`.msg`(Vault に保存したメールのファイル。Outlook のメールではない): スキル `doc-convert` の `links` で場所を調べ、`convert` で読む。メールの添付は `convert --attachments` で取り出して読む。
   - 図: スキル `diagram-reader`。
-  - Web のリンク: スキル `browser-session` で読む(ページが多ければ子 `browser`)。
+  - Web のリンク: スキル `browser-session` で読む(ページが多ければ子 `web-reader`)。
   - **リンク切れは直さない。** 行番号・リンクと、`links` が出した `[ファイルマネージャーでノートを開く](URL)` を報告する。
 - **触らないもの**:
   - `.excalidraw.md` のファイル(文章として編集すると壊れる)。既存の図は上書きしない。

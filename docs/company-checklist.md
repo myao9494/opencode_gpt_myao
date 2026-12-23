@@ -111,16 +111,17 @@ Outlook を起動してから行う。詳細は [outlook.md](outlook.md)。
 | [ ] `outlook` に「整理して」と頼む | 案の承認を待たずに移動が実行され、結果と `mail-undo` の戻し方が返る | [outlook.md](outlook.md) の運用 |
 | [ ] 書き込み系のコマンド(フォルダの作成、移動)で、確認が出ない | 出ない | `agents/outlook.md` の `shell` |
 
-## 8. ブラウザ(`browser` / `browser-session`)
+## 8. ブラウザ(`web-reader` / `browser-session`)
 
-MCP はやめた(0.30.0)。`browser` は、スキル `browser-session` の `run.bat` で読む。操作の詳細は 20 も見る。
+MCP はやめた(0.30.0)。`web-reader`(1.21.5 で `browser` から改名)は、スキル `browser-session` の `run.bat` で読む。操作の詳細は 20 も見る。
 
 | 確認 | 期待する結果 | だめなとき |
 |---|---|---|
 | [ ] `opencode.json` に、`mcp` の項目と `playwright_*` の `deny` が残っていない | 残っていない | 消す(残っていても害は少ないが、MCP の起動で失敗の表示が出る) |
-| [ ] `run.bat start` → `status` | Edge が開き、状態が出る | 20 の最初の行 |
-| [ ] `browser` に、社内ページの内容を尋ねる | スキルを読み込み、`run.bat open` → `text` で読んで、要点を返す | `agents/browser.md` の `shell` と `skill` の許可 |
-| [ ] `browser` が `run.bat` を実行するとき、確認が出ない(`--allow-submit` つきも。0.31.0 で拒否を外した。使うのは、依頼に送信・申請などが書かれているときだけ) | そうなる | `agents/browser.md` の `permissions`(子の権限が、メインの設定を上書きしているか) |
+| [ ] (1.21.5)会社の `opencode.json` の `policies` に、`skill.use` の `browser` と `tool.use` の `browser:*` の `deny` がある | ある。`opencode service restart` の後、「使えるスキルを一覧にして」で、`browser` が出ず `browser-session` は出る | 雛形の `policies` の後ろの 2 行を写す |
+| [ ] (1.21.5)**普段の Edge を開いたまま**、「〇〇(社内ページの URL)の内容を教えて」 | 聞かれずに、別の窓の専用ブラウザが開き、内容が返る。普段の Edge には触らない | 出たエラーの文。20 の最初の行 |
+| [ ] `web-reader` に、社内ページの内容を尋ねる | スキルを読み込み、`run.bat open` → `text` で読んで、要点を返す | `agents/web-reader.md` の `shell` と `skill` の許可 |
+| [ ] `web-reader` が `run.bat` を実行するとき、確認が出ない(`--allow-submit` つきも。0.31.0 で拒否を外した。使うのは、依頼に送信・申請などが書かれているときだけ) | そうなる | `agents/web-reader.md` の `permissions`(子の権限が、メインの設定を上書きしているか) |
 | [ ] ログインが必要なページ | 入力せずに止まり、人間にログインを促す | - |
 | [ ] 作業フォルダに `.handoff/browser/` ができる | できる(`.gitignore` で除外済み) | - |
 
@@ -303,7 +304,7 @@ MCP はやめた(0.30.0)。`browser` は、スキル `browser-session` の `run.
 
 | 確認すること | 期待する結果 | うまくいかないときに見る所 |
 |---|---|---|
-| [ ] `run.bat start` → `status` | Edge が開き、「ブラウザ: Edg/…(127.0.0.1:9222)」 | Edge の場所(`config.local.json` の `executable`)。会社のポリシーで `--remote-debugging-port` が禁止されていないか |
+| [ ] 普段の Edge を開いたまま、`run.bat open https://<社内のページ>` → `status` | 別の窓で専用ブラウザが開き、「専用ブラウザ: Edg/…(127.0.0.1:<自動で選んだ番号>)」 | Edge の場所(`config.local.json` の `executable`)。会社のポリシーで `--remote-debugging-port` が禁止されていないか |
 | [ ] 開いた Edge で、社内のサイトにログインする(人が) | 専用のプロファイルにログインが残る。Edge を閉じずに次へ | シングルサインオンが専用のプロファイルで通るか |
 | [ ] 「この画面で〇〇を検索して、結果の表を保存する自動化を作って」 | `open` → `snapshot` → 段階ごとのスクリプトを `run`(実行は確認つき)→ 通しのスクリプト。2 回目の `run` が、前の画面の続きから動く | 毎回最初からやり直していたら、手順書の 5 を強める |
 | [ ] `.venv` に `requirements.lock` を入れ、Playwright で同じタブを操作させる(`page.playwright()`) | `playwright install` なしで動く。Playwright から押した送信のボタンも「止めました (ページの中の見張り)」 | Playwright の版、セキュリティソフト |
