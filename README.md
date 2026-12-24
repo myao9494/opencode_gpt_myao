@@ -48,7 +48,7 @@
 | `templates/ai_work/` | ランチャー(Local-fulltext-search)の作業フォルダ AI_work のひな形。`AGENTS.md`、自動化一覧、ランチャーのコマンドの例、自動化を作るスキル `automation-builder`、見本の `env-check`。人が AI_work へコピーする。手順はその中の `README.md` | 読まない(コピー先で読まれる) |
 | `bin/rg.exe` | OpenCode の `glob`・`grep` が使う ripgrep(会社では自動で取り込めないので同梱。PATH の通し方は [bin/README.md](bin/README.md)) | 読まない |
 | `templates/memory/profile.md` | 利用者のプロフィール(環境・立場・好み)のひな形。会社の PC の `memory\profile.md` へコピーして書く。`memory/` は Git に入れない | 読まない(コピー先が `instructions` で毎回読まれる) |
-| `requirements.in` / `requirements.lock` | スクリプトが使う Python パッケージ(pywin32、pypdf。ハッシュ付き)。ハーネスの `.venv` に入れる | 読まない |
+| `requirements.in` / `requirements.lock` | スクリプトが使う Python パッケージ(pywin32、pypdf、表の集計の pandas・numpy・openpyxl など。ハッシュ付き。Python 3.10 以降の版ごとに固定)。ハーネスの `.venv` に入れる | 読まない |
 | `tests/`、`run_tests.py` | 整合性テストと、全テストの入口 | 読まない |
 | `evals/judgement.py` | 判断の相談に、聞き方に引かれず答えるかを測る(質問集を OpenCode に実際に聞く。モデルを使うので `run_tests.py` には入れない) | 読まない |
 | `docs/` | 運用メモ(下の一覧) | 読まない |
@@ -83,7 +83,7 @@
 | `obsidian-cli` | **公式の Obsidian CLI**(`obsidian` コマンド。Obsidian 公式の obsidianmd/obsidian-skills の手順書を同梱し、ハーネスの決まりで日本語に書き直した)。ノートを開く、**整理(名前の変更・移動。ほかのノートのリンクが自動で直る。スクリプト `move`・`rename` が、設定の確認・切れたリンクの数の前後・新しいパス・元の場所を機械的に確かめる)**、バックリンク・切れたリンク・タグ・タスクを調べる、プラグインのコマンドの実行。新規作成と本文の修正は `vault-notes`。削除はしない。1.1.1 で、Local REST API の `obsidian-run` から置き換えた |
 | `diagram-reader` | **図(Excalidraw・draw.io)を、構造のデータから文章(または Mermaid)にして、正確に読む**(`describe`。圧縮された図、複数ページも可)。ノートに埋め込まれた図の場所を探す(`links`)。読み取り専用。画像(PNG など)の図は、`read` で開いて見る |
 | `project-init` | **プロジェクトのフォルダの初期設定**(`check` / `draft` / `plan` / `apply`)。中身を見てテンプレート(coding / csharp / 一般資料)を選び、中身とインタビューの答えで `AGENTS.md` を埋めて置く。`.handoff/` と `.gitignore` の行も。上書き・削除はしない |
-| `python-coding` | **Python のコードを書く・直す・レビューする前に必ず読む**(テスト駆動、型ヒント、標準ライブラリ優先、具体的な例外、`encoding="utf-8"`、Windows の注意、確かめ方)。公開の Python スキルの共通点を、会社の環境(`.venv` と pip、オフライン)に合わせて書いた。coding のテンプレートが「必ず読む」と指示する。**`.venv` と `pip install` の手順**(1.1.1 で `python-env` を統合) |
+| `python-coding` | **Python のコードを書く・直す・レビューする前に必ず読む**(`run.bat` で終わりまで動かしてから答える、表は pandas・NumPy の列の計算、テスト駆動、型ヒント、ほかは標準ライブラリ優先、具体的な例外、`encoding="utf-8"`、Windows の注意、確かめ方)。公開の Python スキルの共通点を、会社の環境(`.venv` と pip、オフライン)に合わせて書いた。coding のテンプレートが「必ず読む」と指示する。**`.venv` と `pip install` の手順**(1.1.1 で `python-env` を統合) |
 | `calc-check` | **設計計算・判断のロジックを、暗算せずに確かめる**(`check`)。計算書(JSON)に、出典つきの入力と式を書く。値を SI に直して計算し、**単位の矛盾**(足し算・比較・各ステップの単位)、**原典の例での検算**(合わなければ不合格)、**場合分けの網羅**、出典の無い入力・係数、換算に見える数を検査する。式は自前で解釈し、Python のコードとしては実行しない |
 | `doc-writing` | **マニュアル・長い資料を節ごとに書く。** 目次と用語の表を先に決める(`init`。承認は待たない)。節ごとに根拠つきで書き、**出典の無い節、使わない言い方、用語の値との食い違い、手順の番号の飛び、文体の混ざり、無いリンク、未レビューの AI のノートの出典**を検査し(`check`)、問題が 0 件ならつなぐ(`join`)。書くのは `.handoff/` の中だけ |
 | `browser-session` | **Edge・Chrome を開いたまま、同じタブにつなぎ直して、Python のスクリプトで Web の操作を自動化する**(`open` / `snapshot` / `run` …。専用ブラウザは自動で起動する)。自動化の専用のプロファイルで起動し、作業中のタブの ID を `.handoff/browser/session.json` に残すので、ログインや画面の状態が続く。スクリプトの中では `page`(`click`・`fill`・`wait_for`・`tables` など)が使える。**送信・削除・申請などのボタンと POST の送信は、`--allow-submit`(依頼に書かれた操作だけ)の無い実行では機械的に止める。パスワードは書かない。** 標準ライブラリだけで動く(DevTools Protocol に自前でつなぐ)。**Playwright(Python)があれば、同じタブを Playwright でも操作できる**(`page.playwright()`)。送信・パスワードは、ページの中の見張りが、Playwright からの操作も止める。つなぐのは 127.0.0.1 だけ |
@@ -259,7 +259,7 @@ opencode debug config
 opencode debug agents
 
 # 3. run.bat があるスキルの起動確認 (すべて exit=0 になること)
-#    run.bat が無いのは python-coding だけ (手順書だけのスキル)
+#    どのスキルにも run.bat がある (python-coding は 1.23.0 から)
 $cfg = "$env:USERPROFILE\.config\opencode"
 foreach ($bat in Get-ChildItem "$cfg\skills\*\run.bat") {
     $out = & $bat.FullName --help 2>&1
@@ -294,7 +294,7 @@ Set-Location $cfg
 - **Google の AI Pro などのサブスクリプションでのログインも、使わない。** OpenCode のプラグインでログインして、有料契約者のアカウントが停止された報告がある([Google AI Developers Forum](https://discuss.ai.google.dev/t/paid-pro-subscriber-banned-instantly-for-testing-opencode-oauth/124403) ほか。Google の規約の原文は未確認)。Gemini を使うなら、AI Studio の API キー(無料枠あり)。ただし無料枠は、Google の製品改善に使われ、人が読む場合がある。制限の数値は、資料ごとに食い違うので、AI Studio の画面で確認する。
 - **`opencode.json`:** `sample_opencode.json` をコピーして、`~/.config/opencode/opencode.json` に置く(リポジトリには入れない)。`mcp` の項目は無い(MCP は使わない)。モデルの `limit` は、雛形に書いてある([docs/operations.md](docs/operations.md) の 5.4)。
 - **起動スクリプト:** Windows は `run.bat`、**Mac・Linux は `run.sh`**(引数は同じ。標準ライブラリだけ。ハーネスの `.venv/bin/python` があればそれを、なければ `python3` を使う)。各スキルの手順書は、両方を案内している。許可のパターンも、`run.bat` と `run.sh` の両方がある(`sample_opencode.json` と、`researcher`・`outlook` など、スクリプトを使う子)。実行権限(`chmod +x`)は付けてある。付いていなければ、`sh skills/<スキル>/run.sh …` でよい。
-- **`run.sh` があるスキル:** `local-copy`、`conflict-finder`、`feedback-rules`、`llm-wiki`、`memory`、`create-subagent`、`obsidian-cli`、`doc-convert`、`mojibake`、`vault-notes`、`diagram-reader`、`project-init`、`handoff-clean`、`app-ecosystem`、`redmine`、`browser-session`、`calc-check`、`doc-writing`、`interview`、`people`、`yomiyasu`、`skill-creator`、`file-finder`(**Mac では全文検索の `content` だけ**。Everything の `names` は Windows 専用)。**`run.sh` が無いのは、Windows 専用の `outlook-mail`・`office-pdf`(COM)と `onenote-cache`(32bit PowerShell と OneNote の COM)、手順書だけの `python-coding`。** 整合性テストが、`run.sh` の形(ASCII、LF、`exec`、実行権限)、`run.bat` と同じスクリプトを呼ぶこと、許可パターンが `run.bat` と同じ効果であること、実際に動くこと(リンク経由も)を検査する。
+- **`run.sh` があるスキル:** `python-coding`、`local-copy`、`conflict-finder`、`feedback-rules`、`llm-wiki`、`memory`、`create-subagent`、`obsidian-cli`、`doc-convert`、`mojibake`、`vault-notes`、`diagram-reader`、`project-init`、`handoff-clean`、`app-ecosystem`、`redmine`、`browser-session`、`calc-check`、`doc-writing`、`interview`、`people`、`yomiyasu`、`skill-creator`、`file-finder`(**Mac では全文検索の `content` だけ**。Everything の `names` は Windows 専用)。**`run.sh` が無いのは、Windows 専用の `outlook-mail`・`office-pdf`(COM)と `onenote-cache`(32bit PowerShell と OneNote の COM)、手順書だけの `python-coding`。** 整合性テストが、`run.sh` の形(ASCII、LF、`exec`、実行権限)、`run.bat` と同じスクリプトを呼ぶこと、許可パターンが `run.bat` と同じ効果であること、実際に動くこと(リンク経由も)を検査する。
 - **Windows 前提の書き方:** スキル `python-coding` とテンプレート `templates/project/coding/AGENTS.md` の `.venv\Scripts\python` は、会社の環境(Windows)に合わせた書き方。Mac では `.venv/bin/python`(どちらにも、Mac の書き方を併記してある)。
 - **Mac では試せないもの:** Outlook(`outlook-mail`。COM は Windows 専用)、ファイル名の検索(`file-finder` の `names`。Everything は Windows 専用)、会社の Edge でのブラウザ操作(`browser-session`。Mac では Chrome で試せる)。**この 3 つは、会社の Windows でだけ確認する。** 全文検索(`file-finder` の `content`)は、Mac でも Local-fulltext-search で試せる(`skills/file-finder/config.local.json` を作る)。
 - **Mac で試せるもの:** 共通ルールと `CLAUDE.md` の読み込み、サブエージェントの分離(`researcher` など)、コマンド(`/summarize`、`/init-project` など)、`run.sh` のあるスキル。同じ Azure の GPT-5.4 mini につなげば、モデルは会社と同じになる(デプロイの設定や、コンテンツ フィルターの違いは残る)。

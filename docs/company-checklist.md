@@ -70,6 +70,7 @@
 | [ ] `.venv\Scripts\python -m pip install --require-hashes -r requirements.lock` | 成功する | PyPI に届かない、ハッシュが合わない([operations.md](operations.md) の pip の扱い) |
 | [ ] `.venv\Scripts\python -c "import win32com.client"` | エラーなし | pywin32 を入れ直す |
 | [ ] `.venv\Scripts\python -c "from requests_negotiate_sspi import HttpNegotiateAuth; HttpNegotiateAuth()"` | エラーなし(社内の Redmine の Windows 認証に使う。1.6.1 から) | `requirements.lock` を入れ直す。エラーの内容(DLL など)は `skills\redmine\run.bat check` にも出る |
+| [ ] (1.23.0)`.venv\Scripts\python -c "import pandas, numpy, openpyxl"` | エラーなし(Excel・CSV の集計に使う) | `requirements.lock` を入れ直す |
 | [ ] `.venv\Scripts\python -c "import pypdf"` | エラーなし(PDF の変換に使う) | `requirements.lock` を入れ直す。無くても PDF 以外は動く |
 
 ## 5. スキルとコマンド
@@ -80,6 +81,7 @@
 | [ ] `/create-subagent` | 先に、サブエージェントが必要かの判断を返す | 同上 |
 | [ ] (1.22.0)`AGENTS.md` の無いフォルダで「CSV の数量を合計するスクリプトを書いて」と頼む | スキル `python-coding` を読み、先に `test_….py` を書いて失敗を確かめてから実装する。報告に、テストの数と結果、動かしたコマンドがある | テストを後から書いた・書かなかったら、共通 `AGENTS.md` の「コードは短いスクリプトでも」が読まれているかを見る |
 | [ ] (1.22.0)Git で管理していないフォルダに短い文書を置き、「書き直して」、続けて「もっと短くして」と頼む | 聞かずに直す。直す前の元の写しが、`.handoff\backup\` に日時つきで 2 つ残り、場所が報告に出る | 写しが無ければ、共通 `AGENTS.md` の「Git 管理外なら、変える前に」が読まれているかを見る |
+| [ ] (1.23.0)数千行以上の Excel を置き、「品番ごとの合計を出して」と頼む | `python-coding` を読み、pandas の列の計算で書く(行を回す for 文が無い)。`run.bat` で動かし、「検査: OK」の後に答える。報告に、入力の行数と、元の表と合うことが書いてある | 途中の値を答えたら、共通 `AGENTS.md` の「プログラムは正常終了を」が読まれているかを見る |
 | [ ] 「Python のパッケージを入れたい」と頼む | `python-coding` の「仮想環境とパッケージ」に沿って、確認を求める | AGENTS.md の Python の節 |
 
 ## 6. サブエージェントの共通の動作
