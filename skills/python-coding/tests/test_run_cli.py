@@ -120,6 +120,19 @@ class EndToEndTests(Workspace):
         self.script("a.py", "print(1)\n")
         self.assertNotIn("まだ完了ではない", self.run_cli("a.py")[1])
 
+    def test_テストの無いプログラムを動かしたら_知らせる(self) -> None:
+        """手順を読んでも、テストを書かずに実装することがある (Haiku の低で 5 件中 1 件)。"""
+        self.script("集計.py", "print(1)\n")
+        self.assertRegex(self.run_cli("集計.py")[1], r"注意: 集計\.py のテスト \(test_集計\.py\) が無い")
+        (self.work / "tests").mkdir()
+        self.script("tests/test_集計.py", "")
+        self.assertNotIn("のテスト (", self.run_cli("集計.py")[1])
+        self.script("src.py", "print(1)\n")
+        self.script("test_src.py", "print(1)\n")
+        self.assertNotIn("のテスト (", self.run_cli("src.py")[1])
+        self.assertNotIn("のテスト (", self.run_cli("test_src.py")[1])
+        self.assertNotIn("のテスト (", self.run_cli("-c", "print(1)")[1])
+
     def test_テストが0件なら_通ったことにしない(self) -> None:
         self.script("test_a.py", "x = 1\n")
         code, out = self.run_cli("-m", "unittest", "test_a")
