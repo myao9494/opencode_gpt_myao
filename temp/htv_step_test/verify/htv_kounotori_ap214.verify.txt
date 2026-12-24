@@ -1,0 +1,22 @@
+file: out/htv_kounotori_ap214.stp
+length unit read: MM
+top-level shapes: 1
+[ASM] HTV_KOUNOTORI_ASM  components=6 assembly=True
+   - HTV_STAND        inst=HTV_STAND-1        solids=1 faces=  25 subassembly=False at=(0.0,0.0,0.0) vol=167154 mm3
+   - HTV_PLC          inst=HTV_PLC-1          solids=1 faces= 157 subassembly=False at=(0.0,0.0,70.0) vol=371417 mm3
+   - HTV_ULC          inst=HTV_ULC-1          solids=1 faces= 139 subassembly=False at=(0.0,0.0,70.0) vol=45143 mm3
+   - HTV_EP           inst=HTV_EP-1           solids=1 faces= 247 subassembly=False at=(0.0,0.0,70.0) vol=32252 mm3
+   - HTV_AVIONICS     inst=HTV_AVIONICS-1     solids=1 faces=  57 subassembly=False at=(0.0,0.0,70.0) vol=144181 mm3
+   - HTV_PROPULSION   inst=HTV_PROPULSION-1   solids=1 faces= 140 subassembly=False at=(0.0,0.0,70.0) vol=204674 mm3
+   bbox x -100.0..100.5  y -50.0..50.0  z -0.0..120.0  (mm)
+schema: AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }
+non-ASCII bytes: 0
+   PRODUCT id=HTV_KOUNOTORI_ASM  name=HTV_KOUNOTORI_ASM  description=こうのとり(HTV)展示模型 1:50
+   PRODUCT id=HTV_STAND  name=HTV_STAND  description=展示台
+   PRODUCT id=HTV_PLC  name=HTV_PLC  description=与圧部 (PLC)
+   PRODUCT id=HTV_ULC  name=HTV_ULC  description=非与圧部 (ULC)
+   PRODUCT id=HTV_EP  name=HTV_EP  description=曝露パレット (EP)
+   PRODUCT id=HTV_AVIONICS  name=HTV_AVIONICS  description=電気モジュール
+   PRODUCT id=HTV_PROPULSION  name=HTV_PROPULSION  description=推進モジュール
+JP_NAME attributes: ['こうのとり(HTV)展示模型 1:50', '展示台', '与圧部 (PLC)', '非与圧部 (ULC)', '曝露パレット (EP)', '電気モジュール', '推進モジュール']
+SI_UNIT length: ['.MILLI.']
