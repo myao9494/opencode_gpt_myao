@@ -1446,7 +1446,7 @@ class FinishAndTableTests(unittest.TestCase):
 
     def test_表に使うパッケージは_ハーネスのvenvに入る(self) -> None:
         lock = read(ROOT / "requirements.lock")
-        for name in ("pandas", "numpy", "openpyxl"):
+        for name in ("pandas", "numpy", "openpyxl", "matplotlib"):
             self.assertRegex(read(ROOT / "requirements.in"), rf"(?m)^{name}\b")
             self.assertRegex(lock, rf"(?m)^{name}==")
         self.assertIn("--universal", lock.split("\n", 3)[1])  # 会社の Python の版が 3.10 より新しくても入るように、版ごとに固定する
@@ -1479,6 +1479,11 @@ class DevelopmentTests(unittest.TestCase):
         steps = self.steps()
         self.assertRegex(steps, r"run\.bat packages")
         self.assertLess(steps.index("run.bat packages"), steps.index("**テストを先に書く"))
+
+    def test_図の見本と_聞かずに使えることが書いてある(self) -> None:
+        text = read(self.PYTHON)
+        self.assertIn("references/chart_example.py", text)
+        self.assertRegex(text, r"pandas・numpy・openpyxl・matplotlib は、指定済み")
 
     def test_頼まれなくても_最後まで動かして中身を見る(self) -> None:
         steps = self.steps()

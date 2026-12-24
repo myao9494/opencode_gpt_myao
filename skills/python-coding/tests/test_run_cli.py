@@ -237,5 +237,26 @@ class TableExampleTests(Workspace):
         self.assertNotIn("1 行ずつ処理している", out)  # 見本のテストはこのファイルなので、「テストが無い」の知らせは出てよい
 
 
+@unittest.skipUnless(HAS_PANDAS and importlib.util.find_spec("matplotlib"), "pandas・matplotlib が無い")
+class ChartTests(Workspace):
+    """図・グラフ。2026-12-25: matplotlib が無いと、AI が run.bat を避けて別の Python で描いた。利用者の了承で、最初から入れる。"""
+
+    def test_見本は_表から日本語の図を最後まで描く(self) -> None:
+        self.script("売上.csv", "月,売上\n10月,120\n11月,95\n12月,150\n")
+        code, out = self.run_cli(str(SKILL_DIR / "references" / "chart_example.py"), "売上.csv")
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"書いたファイル: 売上\.png — 画像 \d+×\d+")
+        self.assertRegex(out, r"完了: 入力 3 行 → 図 1 枚")
+        self.assertNotRegex(out, r"Glyph .* missing")  # 日本語の字体が無いと、文字が □ になる
+        self.assertEqual((self.work / "売上.png").read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+
+    def test_画面に出す命令があっても_止まらない(self) -> None:
+        """plt.show() は窓を閉じるまで待つので、AI が動かすと時間切れになる。"""
+        self.script("a.py", 'import matplotlib\nimport matplotlib.pyplot as plt\nplt.plot([1, 2])\nplt.show()\nprint(matplotlib.get_backend().lower())\n')
+        code, out = self.run_cli("a.py")
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)^agg$")
+
+
 if __name__ == "__main__":
     unittest.main()
