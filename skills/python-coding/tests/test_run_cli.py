@@ -103,6 +103,12 @@ class RunTests(Workspace):
         self.script("a.py", 'raise ModuleNotFoundError("No module named \'pandas\'", name="pandas")\n')
         self.assertRegex(self.run_cli("a.py")[1], r"pandas が、この Python .*に入っていません.*pip install")
 
+    def test_まだ書いていない自作のファイルを_パッケージの不足と決めつけない(self) -> None:
+        self.script("test_a.py", "import 集計\n")
+        output = self.run_cli("-m", "unittest", "test_a")[1]
+        self.assertIn("集計.py", output)
+        self.assertNotIn("入っていません", output)
+
 
 class RowLoopTests(Workspace):
     def found(self, code: str) -> list[int]:
