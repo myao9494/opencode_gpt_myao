@@ -1257,7 +1257,7 @@ class ProgrammingRuleTests(unittest.TestCase):
 
     def test_共通ルールは_短いスクリプトでもテストを先に書かせる(self) -> None:
         text = read(ROOT / "AGENTS.md")
-        self.assertRegex(text, r"コード.{0,30}短いスクリプトでも.{0,60}先に.{0,10}失敗するテスト.{0,60}`python-coding`")
+        self.assertRegex(text, r"コード.{0,30}短いスクリプトでも.{0,40}`python-coding`.{0,30}必ず先に失敗するテスト")
 
     def test_python_codingのテスト駆動は_順番と確かめ方まで書いてある(self) -> None:
         text = read(self.PYTHON)
@@ -1490,10 +1490,10 @@ class DevelopmentTests(unittest.TestCase):
 
     def test_共通ルールと雛形にも_同じ決まりがある(self) -> None:
         text = read(ROOT / "AGENTS.md")
-        self.assertRegex(text, r"コードは短いスクリプトでも.{0,60}本物の入力で最後まで動かす")
+        self.assertRegex(text, r"コードは短いスクリプトでも.{0,120}本物の入力を最後まで動かす")
         self.assertRegex(text, r"「残す」.{0,30}消さない")
         tools = text.split("## ツールの選び方", 1)[1].split("\n### ", 1)[0]  # 下の「変更・実行・機密」に書いただけのとき、Haiku の低は 5 件中 2 件でスキルを読まなかった
-        self.assertRegex(tools, r"Python・Excel・CSV.{0,30}先に.{0,10}スキル `python-coding` を読み.{0,30}`run\.bat` で動かす")
+        self.assertRegex(tools, r"コード.{0,30}Excel・CSV.{0,20}まずスキル `python-coding` を読む.{0,60}`run\.bat` で")
         coding = read(ROOT / "templates" / "project" / "coding" / "AGENTS.md")
         self.assertRegex(coding, r"本物の入力で最後まで動かす")
         self.assertRegex(coding, r"`run\.bat packages`")

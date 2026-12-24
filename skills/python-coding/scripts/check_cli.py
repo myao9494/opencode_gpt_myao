@@ -183,6 +183,24 @@ def compare(before: pd.DataFrame, after: pd.DataFrame, keep: list[str], drop: li
     return notes, errors
 
 
+def lost_line(before_path: Path, after_path: Path) -> str:
+    """元の表らしい表と、書いた表を比べて、消えた列・行があれば 1 行で示す。別の表 (列の半分以上が合わない) か、何も消えていなければ空。"""
+    before, after = read_table(before_path), read_table(after_path)
+    common = [c for c in before.columns if c in after.columns]
+    if not common or len(common) * 2 < len(before.columns):
+        return ""
+    gone = []
+    for name in before.columns:
+        if name in common or (len(before) == len(after) and any(list(after[c]) == list(before[name]) for c in after.columns if c not in before.columns)):
+            continue  # 残っている、または名前が変わっただけ
+        twins = [c for c in common if before[c].equals(before[name])]
+        gone.append(f"{name} ({twins[0]} と中身が同じ)" if twins else f"{name} (同じ中身の列が無い)")
+    if not gone and len(after) >= len(before):
+        return ""
+    return (f"{before_path.name} と {after_path.name} を比べると: 行 {len(before):,} → {len(after):,}、消えた列: {'・'.join(gone) or '無し'}。"
+            "依頼で「残す」と言われた列・行なら、戻す")
+
+
 def main(argv: list[str], python: Path | None = None) -> int:
     parser = argparse.ArgumentParser(prog="run.bat", description="書く前と、結果を出した後の確かめ")
     commands = parser.add_subparsers(dest="command", required=True)

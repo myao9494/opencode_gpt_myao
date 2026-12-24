@@ -7,6 +7,7 @@
 - 終わったら、出力と、最後の行に「検査: OK / NG」を出す。終了コードは、動かしたプログラムのもの (使い方の誤りは 2)。
 - 表を 1 行ずつ回す for 文を見つけたら、pandas の列の計算に書き直すよう知らせる (for 文の行か前の行に「# 1 行ずつ: 理由」があれば知らせない)。
 - 正常に終わったら、作業フォルダの中で書いた・上書きした・消したファイルと、その中身のあらまし (行数・列) を出す。テストだけなら「まだ完了ではない」と出す。
+- 書いた表と、同じフォルダに前からある表を比べて、消えた列・行があれば示す。
 - packages (書く前に使えるパッケージかを確かめる)・compare (残す列・行を消していないかを確かめる) は check_cli.py。
 使う Python: 作業フォルダの .venv → ハーネスの .venv (pandas・numpy・openpyxl が入っている) → このコマンドを動かしている Python。
 """
@@ -148,6 +149,31 @@ def outline(path: Path) -> str:
     return f"{size:,} バイト"
 
 
+TABLES = {".xlsx", ".xlsm", ".csv"}
+TABLE_BYTES_MAX = 5_000_000  # これより大きい表は、自動では比べない (遅くなるため。compare で比べる)
+
+
+def table_losses(before: dict[Path, tuple[int, int]], written: list[Path]) -> list[str]:
+    """書いた表を、同じフォルダに前からある表と比べて、消えた列・行を示す。"""
+    def small_table(path: Path, size: int) -> bool:
+        return path.suffix.lower() in TABLES and 0 < size <= TABLE_BYTES_MAX and not path.name.startswith("~$")
+
+    lines = []
+    outputs = [path for path in written if path.is_file() and small_table(path, path.stat().st_size)][:3]
+    sources = [path for path, (_, size) in before.items() if path not in written and path.is_file() and small_table(path, size)][:5]
+    for output in outputs:
+        for source in sources:
+            if source.parent != output.parent:
+                continue
+            try:
+                line = check_cli.lost_line(source, output)
+            except Exception:  # noqa: BLE001 (表として読めないだけ。プログラムの結果は変えない)
+                continue
+            if line:
+                lines.append(line)
+    return lines
+
+
 def file_changes(before: dict[Path, tuple[int, int]] | None, work: Path) -> list[str]:
     """動かす前と比べて、書いた・上書きした・消したファイルの説明。"""
     after = snapshot(work) if before is not None else None
@@ -157,6 +183,7 @@ def file_changes(before: dict[Path, tuple[int, int]] | None, work: Path) -> list
     lines = [f"{'上書きした' if path in before else '書いた'}ファイル: {path.relative_to(work)} — {outline(path)}" for path in written[:10]]
     if len(written) > 10:
         lines.append(f"書いたファイル: ほか {len(written) - 10} 個")
+    lines += table_losses(before, written)
     return lines + [f"消したファイル: {path.relative_to(work)}" for path in before if path not in after][:10]
 
 
