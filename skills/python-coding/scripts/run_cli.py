@@ -95,9 +95,11 @@ def package_hint(errors: str, python: Path) -> str:
     if not match:
         return ""
     name = match[1].split(".")[0]
-    how = ("この Python に、python -m pip install で入れる (表に使うので、会話で聞かなくてよい。requirements にも書く)" if name in TABLE_PACKAGES
-           else "SKILL.md の「パッケージを追加する」に従う (先に聞く)")
-    return f"注意: {name} が、この Python ({python}) に入っていません。{how}\n"
+    if name in TABLE_PACKAGES:
+        return (f"注意: {name} が、この Python ({python}) に入っていません。この Python に、python -m pip install で入れる "
+                "(表に使うので、会話で聞かなくてよい。requirements にも書く)\n")
+    return (f"注意: {name} が見つかりません。自作の {name}.py なら、まだ無いか、場所が違う (先にテストを書いた段階なら、想定どおりの失敗)。"
+            f"パッケージなら、この Python ({python}) に無い。SKILL.md の「パッケージを追加する」に従う (先に聞く)\n")
 
 
 def main(argv: list[str]) -> int:
