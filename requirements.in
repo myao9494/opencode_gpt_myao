@@ -5,3 +5,4 @@ requests-negotiate-sspi>=0.5.2  # redmine の Windows 認証 (NTLM)。社内の 
 pandas>=2.2  # 表 (Excel・CSV) の集計・加工。python-coding の run.bat が、この .venv で動かす
 numpy>=1.26  # 同じ。列単位の計算
 openpyxl>=3.1  # pandas が Excel (.xlsx) を読み書きするのに使う
+matplotlib>=3.8  # 図・グラフ。python-coding の run.bat が、この .venv で動かす (日本語の字体は references/chart_example.py)

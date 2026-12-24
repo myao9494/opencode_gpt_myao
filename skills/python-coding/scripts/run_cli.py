@@ -9,8 +9,9 @@
 - 正常に終わったら、作業フォルダの中で書いた・上書きした・消したファイルと、その中身のあらまし (行数・列) を出す。テストだけなら「まだ完了ではない」と出す。
 - 書いた表と、同じフォルダに前からある表を比べて、消えた列・行があれば示す。
 - プログラムに対応するテスト (test_名前.py) が無ければ、知らせる。
+- 図は画面に出さない (MPLBACKEND=Agg)。plt.show() の窓が閉じるのを待って、止まったままになるため。
 - packages (書く前に使えるパッケージかを確かめる)・compare (残す列・行を消していないかを確かめる) は check_cli.py。
-使う Python: 作業フォルダの .venv → ハーネスの .venv (pandas・numpy・openpyxl が入っている) → このコマンドを動かしている Python。
+使う Python: 作業フォルダの .venv → ハーネスの .venv (pandas・numpy・openpyxl・matplotlib が入っている) → このコマンドを動かしている Python。
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ SKIP_FOLDERS = {".venv", "venv", ".git", "__pycache__", "node_modules", ".pytest
 FILES_MAX = 20_000  # これより多いフォルダでは、書いたファイルを調べない (遅くなるため)
 ROW_METHODS = {"iterrows", "itertuples", "iter_rows"}  # pandas と openpyxl の、1 行ずつの取り出し
 REASON = re.compile(r"#\s*1 行ずつ[:：]")
-TABLE_PACKAGES = {"pandas", "numpy", "openpyxl"}
+TABLE_PACKAGES = {"pandas", "numpy", "openpyxl", "matplotlib"}  # 利用者が、使ってよいと決めたもの (表と図)
 
 
 def choose_python(work: Path) -> Path:
@@ -116,7 +117,7 @@ def package_hint(errors: str, python: Path) -> str:
     name = match[1].split(".")[0]
     if name in TABLE_PACKAGES:
         return (f"注意: {name} が、この Python ({python}) に入っていません。この Python に、python -m pip install で入れる "
-                "(表に使うので、会話で聞かなくてよい。requirements にも書く)\n")
+                "(表と図に使うので、会話で聞かなくてよい。requirements にも書く)\n")
     return (f"注意: {name} が見つかりません。自作の {name}.py なら、まだ無いか、場所が違う (先にテストを書いた段階なら、想定どおりの失敗)。"
             f"パッケージなら、この Python ({python}) に無い。SKILL.md の「パッケージを追加する」に従う (先に聞く)\n")
 
@@ -153,6 +154,10 @@ def outline(path: Path) -> str:
                 heads = [str(cell.value) for cell in sheet[1] if cell.value is not None]
                 parts.append(f"シート「{sheet.title}」{max(sheet.max_row - 1, 0):,} 行、列: " + "・".join(heads[:30]))
             return " / ".join(parts)
+        if path.suffix.lower() == ".png":
+            head = path.read_bytes()[:24]
+            if head.startswith(b"\x89PNG"):
+                return f"画像 {int.from_bytes(head[16:20], 'big')}×{int.from_bytes(head[20:24], 'big')} (開いて、文字と形を見て確かめる)"
         if path.suffix.lower() == ".csv":
             table = check_cli.read_table(path)
             return f"{len(table):,} 行、列: " + "・".join(table.columns[:30])
@@ -224,7 +229,7 @@ def main(argv: list[str]) -> int:
     files = None if testing else snapshot(Path.cwd())
     started = time.monotonic()
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
-        code = subprocess.run([str(python), "-X", "utf8", *argv], stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, env={**os.environ, "PYTHONUTF8": "1"}).returncode
+        code = subprocess.run([str(python), "-X", "utf8", *argv], stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, env={"MPLBACKEND": "Agg", **os.environ, "PYTHONUTF8": "1"}).returncode
         seconds = time.monotonic() - started
         texts = []
         for handle in (stdout, stderr):

@@ -4,6 +4,18 @@
 
 myao-patch-bridge で運ぶと、Git の履歴は会社に届かない。このファイルが、会社側で「何が変わったか」「手で反映すること」を知る手がかりになる。変更したら、先頭に書き足す。
 
+## 1.24.1 (2026-12-25)
+
+**図・グラフを描く matplotlib を、ハーネスの `.venv` に最初から入れた(利用者の了承)。** 入っていないと、AI が `python-coding` の `run.bat` を避けて、別の Python で図を描いていた。
+
+- `requirements.in`・`requirements.lock` に matplotlib(と、それが使う contourpy・cycler・fonttools・kiwisolver・packaging・pillow・pyparsing)を足した。前からあるパッケージの版は変えていない。
+- 見本 `skills/python-coding/references/chart_example.py`: 表から棒グラフを描く。Windows に入っている日本語の字体(メイリオなど)を選び、無ければ止める(文字が「□」の図を作らない)。
+- `run.bat` で動かすと、図を画面に出さない(`plt.show()` が、窓が閉じるまで待って止まるため)。書いた PNG の大きさを示し、開いて見るよう知らせる。
+
+### 会社で手で行うこと
+
+1.23.0 の手作業と同じ(`requirements.lock` を入れて、OpenCode を起動し直す)。1.23.0 をまだ入れていなければ、1 回で済む。
+
 ## 1.24.0 (2026-12-25)
 
 **Python の開発を強化した(利用者が会社で使って: 「残すべき列の方を消してしまう」「pip で入らないライブラリで実装してしまう」「エンドトゥエンドの試験を、こちらから要求しないとやらない」「他の開発のハーネスを参照して強化して」)。** 詳しくは [docs/operations.md](docs/operations.md) の「プログラムを作るときの確かめ」。

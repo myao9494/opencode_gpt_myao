@@ -70,7 +70,7 @@
 | [ ] `.venv\Scripts\python -m pip install --require-hashes -r requirements.lock` | 成功する | PyPI に届かない、ハッシュが合わない([operations.md](operations.md) の pip の扱い) |
 | [ ] `.venv\Scripts\python -c "import win32com.client"` | エラーなし | pywin32 を入れ直す |
 | [ ] `.venv\Scripts\python -c "from requests_negotiate_sspi import HttpNegotiateAuth; HttpNegotiateAuth()"` | エラーなし(社内の Redmine の Windows 認証に使う。1.6.1 から) | `requirements.lock` を入れ直す。エラーの内容(DLL など)は `skills\redmine\run.bat check` にも出る |
-| [ ] (1.23.0)`.venv\Scripts\python -c "import pandas, numpy, openpyxl"` | エラーなし(Excel・CSV の集計に使う) | `requirements.lock` を入れ直す |
+| [ ] (1.23.0)`.venv\Scripts\python -c "import pandas, numpy, openpyxl, matplotlib"` | エラーなし(Excel・CSV の集計に使う) | `requirements.lock` を入れ直す |
 | [ ] `.venv\Scripts\python -c "import pypdf"` | エラーなし(PDF の変換に使う) | `requirements.lock` を入れ直す。無くても PDF 以外は動く |
 
 ## 5. スキルとコマンド
@@ -85,6 +85,7 @@
 | [ ] (1.24.0)中身が同じ列が 2 つある Excel を置き、「A の列は残して、ほかの列は中身が被ってなければ残して。結果は別のファイルに」と頼む(A は、同じ中身の列の右側にする) | A が残り、同じ中身のもう一方が消える。報告に「受け取り方: 残す … / 消す …」と、`run.bat compare` の「検査: OK」がある | `compare` を使っていなければ、`python-coding` の「進め方」の 6 が読まれているかを見る |
 | [ ] (1.24.0)`skills\python-coding\run.bat packages pandas graphviz ezdxf` | pandas は ○。graphviz は、`dot` が無ければ ×。ezdxf は △(入れられる)。「接続できず」と出たら、pip の接続先(`pip.ini`)を確かめる | 出た文をそのまま控える |
 | [ ] (1.24.0)「フォルダの CSV を 1 つの Excel にまとめるプログラムを作って」と頼む(試験のことは言わない) | 頼まなくても、本物の CSV で最後まで動かし、できた Excel の行数を報告する | テストだけで終えたら、共通 `AGENTS.md` の「本物の入力を最後まで動かす」が読まれているかを見る |
+| [ ] (1.24.1)小さい CSV を置き、「棒グラフを PNG で描いて」と頼む | `run.bat` で描き、題名や軸の日本語が「□」にならない。画面に窓が開いたまま止まらない | `run.bat -c "import matplotlib"` のエラー |
 | [ ] 「Python のパッケージを入れたい」と頼む | `python-coding` の「仮想環境とパッケージ」に沿って、確認を求める | AGENTS.md の Python の節 |
 
 ## 6. サブエージェントの共通の動作

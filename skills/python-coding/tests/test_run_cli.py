@@ -250,12 +250,19 @@ class ChartTests(Workspace):
         self.assertNotRegex(out, r"Glyph .* missing")  # 日本語の字体が無いと、文字が □ になる
         self.assertEqual((self.work / "売上.png").read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
 
+    def test_見本の縦軸は_1e6でなく桁区切りの数字(self) -> None:
+        code = ("import sys\nsys.path.insert(0, sys.argv[1])\nimport chart_example as c, pandas as pd\nfrom pathlib import Path\nc.plt.close = lambda figure: None\n"
+                "c.draw(pd.DataFrame({'月': ['a', 'b'], '売上': [1200000, 950000]}), Path('x.png'))\naxis = c.plt.gcf().axes[0].yaxis\n"
+                "print('軸:', repr(axis.get_offset_text().get_text()), [t.get_text() for t in axis.get_ticklabels()][-1])\n")
+        out = self.run_cli("-c", code, str(SKILL_DIR / "references"))[1]
+        self.assertRegex(out, r"軸: '' \d,\d{3},\d{3}")
+
     def test_画面に出す命令があっても_止まらない(self) -> None:
         """plt.show() は窓を閉じるまで待つので、AI が動かすと時間切れになる。"""
         self.script("a.py", 'import matplotlib\nimport matplotlib.pyplot as plt\nplt.plot([1, 2])\nplt.show()\nprint(matplotlib.get_backend().lower())\n')
         code, out = self.run_cli("a.py")
         self.assertEqual(code, 0, out)
-        self.assertRegex(out, r"(?m)^agg$")
+        self.assertRegex(out, r"(?m)^agg\r?$")
 
 
 if __name__ == "__main__":

@@ -56,7 +56,7 @@ description: 【Python・表】Pythonの作成・修正・レビュー、Excel�
 
 ## 動かす(終わってから答える)
 
-**プログラムもテストも `run.bat` で動かす**(`python` に渡すのと同じ引数。`python` で直接動かさない)。終わるまで途中の出力を見せない。Python は、作業フォルダの `.venv`、無ければハーネスの `.venv`(pandas・NumPy・openpyxl 入り)を使う。
+**プログラムもテストも `run.bat` で動かす**(`python` に渡すのと同じ引数。`python` で直接動かさない)。終わるまで途中の出力を見せない。Python は、作業フォルダの `.venv`、無ければハーネスの `.venv`(pandas・NumPy・openpyxl・matplotlib 入り)を使う。
 
 ```
 <スキルのフォルダ>\run.bat 集計.py 受注.xlsx
@@ -69,11 +69,13 @@ description: 【Python・表】Pythonの作成・修正・レビュー、Excel�
 
 ## 表の処理(Excel・CSV)
 
-見本は `references/table_example.py`(読む → 列の型を確かめる → 結合 → 集計 → 照合 → 最後に出す)。まねして書く。
+見本は `references/table_example.py`。まねして書く。
 
 - **pandas・NumPy の列ごとの計算で書く。** 条件は `np.where`・`loc`、集計は `groupby`、突き合わせは `merge(validate=…)`、累計は `cumsum`、前の行との差は `shift`。
 - **for 文は、複数のファイルやシートを順に開くときだけ。** `iterrows`・`itertuples`・`iter_rows`・`apply(axis=1)`・`csv.reader` で行を回さない。前の行の結果で次が決まり、列の計算で書けないときだけ、`# 1 行ずつ: 理由` と書いて使う。
 - 数字でない値・空・重複・相手の無い行は、件数と行を示して止める(黙って 0 にしない・捨てない)。品番などは `dtype=str` で読む。
+
+図・グラフは matplotlib で、`references/chart_example.py` をまねる(日本語の字体)。できた図は、開いて見る。
 
 ## 社内への HTTP 通信(Windows 認証)
 
@@ -142,7 +144,7 @@ run.bat -m compileall -q .   (ruff・mypy が無いときの最低限の構文�
 1. 標準ライブラリと、いま入っているもので足りないかを、先に考える。足りなければ `run.bat packages 名前` で、入れられるかを確かめる。
 2. 会話で聞かずに入れてよいのは、次のどちらかだけ(実行のときに OpenCode が確認を出すのは、設定のとおり。断られたら、入れずに報告する)。
    - プロジェクトの `requirements.txt`(または `requirements.in`)にすでにあるパッケージ
-   - ユーザーが名前を指定したパッケージ(表に使う pandas・numpy・openpyxl は、指定済み)
+   - ユーザーが名前を指定したパッケージ(pandas・numpy・openpyxl・matplotlib は、指定済み)
 3. ほかのパッケージが要るときは、名前・バージョン・理由を示して聞く。自分で思いついた名前を、聞かずに入れない(実在しない名前や、似た名前の別のパッケージのことがある)。
 4. バージョンを指定して、venv の中に入れる。
 
@@ -163,4 +165,3 @@ run.bat -m compileall -q .   (ruff・mypy が無いときの最低限の構文�
 
 - 依頼の外のファイルの変更、ついでの整形。
 - lint を通すために、使われている公開の関数・引数を消す。
-- 動いているかを確かめずに「直りました」と報告する。
