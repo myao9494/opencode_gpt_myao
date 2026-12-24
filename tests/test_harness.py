@@ -1430,7 +1430,7 @@ class FinishAndTableTests(unittest.TestCase):
     def test_共通ルールに_終わってから答えることと_表はpandasがある(self) -> None:
         text = read(ROOT / "AGENTS.md")
         facts = text.split("## 事実と知識", 1)[1].split("\n## ", 1)[0]
-        self.assertRegex(facts, r"プログラムは正常に終わったのを確かめてから答える\(時間切れ・実行中の出力は使わない\)")
+        self.assertRegex(facts, r"プログラムは正常終了を確かめてから答える\(時間切れ・実行中の出力は使わない\)")
         self.assertRegex(text, r"表は for 文でなく pandas")
 
     def test_python_codingに_動かし方と表の決まりがある(self) -> None:

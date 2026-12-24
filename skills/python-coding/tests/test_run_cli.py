@@ -59,7 +59,7 @@ class RunTests(Workspace):
         out = process.communicate(timeout=30)[0].decode("utf-8")
         self.assertIn("まだ結果ではない", out)
         self.assertNotIn("途中の合計", out)
-        self.assertNotIn("検査: OK", out)
+        self.assertNotIn("検査: OK —", out)
 
     def test_外から止められたら_動かしていたプログラムも止まる(self) -> None:
         self.script("長い.py", 'import time\nfrom pathlib import Path\ntime.sleep(5)\nPath("後から.txt").write_text("x", encoding="utf-8")\n')

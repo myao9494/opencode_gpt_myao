@@ -59,6 +59,7 @@
 | Web の画面の操作(勤怠、社内システムへの入力・取り込み) | `browser-session` |
 | Outlook の予定の作成 / メールや予定を読むだけ | `outlook-mail` / `outlook` |
 | 計算・単位の換算 | `calc-check` |
+| Excel・CSV の表の集計・加工(pandas) | `python-coding` |
 | Word・Excel・PDF を読む / ファイルを探す | `doc-convert` / `file-finder` |
 | 文字化け(CSV・ログ・コンソールの出力・ファイル名) | `mojibake` |
 | タスク・ガント | `app-ecosystem` |

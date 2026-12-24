@@ -17,6 +17,7 @@
 | 資料を探す / 1 か所で答えが出る問い | `file-finder` |
 | 大量調査(1,000行超のOffice文書、10 以上のファイル、10ページ超PDF、画像4枚以上) | `researcher` |
 | 計算・単位換算(暗算しない) | `calc-check` |
+| Excel・CSV の表の集計・突き合わせ | `python-coding` |
 | 手順書・長い資料の作成 / 要件ヒアリング | `doc-writing` / `interview` |
 | 文章の推敲(短い文 / 長い文書) | `yomiyasu` / `polish` |
 | ノート保存・修正・議事録 | `vault-notes` |

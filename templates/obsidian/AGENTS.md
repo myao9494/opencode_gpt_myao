@@ -31,6 +31,7 @@ LLM wiki(質問の前に目次を見る・答えた後に入れるかを聞く)�
 | ノートを開く・移動・改名(リンク自動更新)・リンク/タグ調査・プラグイン実行 | `obsidian-cli` |
 | Office・PDF・RTF・ノートの埋め込み・Vault にあるメールのファイル(`.msg` `.eml`)を読む | `doc-convert` |
 | 図の読み取り(Excalidraw・draw.io) | `diagram-reader` |
+| Excel・CSV の表の集計・突き合わせ | `python-coding` |
 | 計算・単位換算 / 手順書・長い資料 / 要件ヒアリング | `calc-check` / `doc-writing` / `interview` |
 | 文章の推敲(短い文 / 長い文書) | `yomiyasu` / `polish` |
 | 文字化けの調査・修復 | `mojibake` |
