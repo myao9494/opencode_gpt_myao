@@ -143,6 +143,22 @@ class EndToEndTests(Workspace):
         self.assertRegex(out, r"上書きしたファイル: 元\.csv — 2 行")
         self.assertNotIn("触らない", out)
 
+    @unittest.skipUnless(HAS_PANDAS, "pandas・numpy・openpyxl が無い")
+    def test_元の表と比べて_消えた列を自動で示す(self) -> None:
+        """compare は、頼んでも使われないことがある (Haiku の低で 2 件とも)。動かしただけで、消えた列が見えるようにする。"""
+        self.script("元.csv", "品番,図番(旧),図番(新),数量\n1,A,A,5\n2,B,B,6\n")
+        self.script("関係ない.csv", "名前,日付\nx,1\n")
+        self.script("a.py", 'import pandas as pd\npd.read_csv("元.csv", dtype=str).drop(columns=["図番(新)", "数量"]).to_excel("後.xlsx", index=False)\n')
+        out = self.run_cli("a.py")[1]
+        self.assertRegex(out, r"元\.csv と 後\.xlsx を比べると: 行 2 → 2、消えた列: 図番\(新\) \(図番\(旧\) と中身が同じ\)・数量 \(同じ中身の列が無い\)。.*残す.*戻す")
+        self.assertNotIn("関係ない", out)
+
+    @unittest.skipUnless(HAS_PANDAS, "pandas・numpy・openpyxl が無い")
+    def test_列も行も消えていなければ_比べた結果は出さない(self) -> None:
+        self.script("元.csv", "品番,数量\n1,5\n2,6\n")
+        self.script("a.py", 'import pandas as pd\npd.read_csv("元.csv", dtype=str).assign(工場="東").to_excel("後.xlsx", index=False)\n')
+        self.assertNotIn("比べると", self.run_cli("a.py")[1])
+
     def test_消したファイルを示す(self) -> None:
         self.script("元.csv", "品番\n1\n")
         self.script("a.py", 'import os\nos.remove("元.csv")\n')

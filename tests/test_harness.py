@@ -1492,7 +1492,8 @@ class DevelopmentTests(unittest.TestCase):
         text = read(ROOT / "AGENTS.md")
         self.assertRegex(text, r"コードは短いスクリプトでも.{0,60}本物の入力で最後まで動かす")
         self.assertRegex(text, r"「残す」.{0,30}消さない")
-        self.assertRegex(text, r"`python-coding`.{0,20}`run\.bat` で動かす")  # Haiku の低は、5 件とも run.bat を使わずに python で動かした
+        tools = text.split("## ツールの選び方", 1)[1].split("\n### ", 1)[0]  # 下の「変更・実行・機密」に書いただけのとき、Haiku の低は 5 件中 2 件でスキルを読まなかった
+        self.assertRegex(tools, r"Python・Excel・CSV.{0,30}先に.{0,10}スキル `python-coding` を読み.{0,30}`run\.bat` で動かす")
         coding = read(ROOT / "templates" / "project" / "coding" / "AGENTS.md")
         self.assertRegex(coding, r"本物の入力で最後まで動かす")
         self.assertRegex(coding, r"`run\.bat packages`")
