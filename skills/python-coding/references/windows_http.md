@@ -2,6 +2,9 @@
 
 `SKILL.md` の「社内への HTTP 通信(Windows 認証)」の続き。共通部品は、同じフォルダの `windows_http.py`。
 
+2. **Windows 認証は Windows だけ。** `requests-negotiate-sspi` の `HttpNegotiateAuth()`(引数なし。いまログインしている Windows のアカウント)を付ける。読み込めない Mac では付けない。**読み込めない理由は黙らず出す**(Windows で pywin32 の DLL が読めないなど。`except ImportError` だけでなく `Exception` で受け、理由をログと 401 の説明に出す)。黙って付けずに送ると、原因の分からない 401 になる。
+3. **証明書(`verify`)は要求ごとに渡す。** 既定は確かめる。社内の証明書は、`ca_file`(PEM のパス)か、Windows の証明書ストア(共通部品が certifi に足して使う。requests は certifi しか見ないため)。確かめない(`verify=False`)のは設定で明示したときだけで、そのことを利用者に知らせる。Session に付けるだけだと、環境変数 `REQUESTS_CA_BUNDLE` に上書きされる。
+4. **プロキシ**は requests の既定(環境変数と Windows のプロキシ設定)。設定で使わないこともできるようにする(`use_system_proxy`)。
 5. **設定**に `verify_ssl`・`ca_file`・`use_system_proxy`・`windows_auth`(既定 true)を持たせ、URL・キーとともに外から渡す(決め打ちしない)。キーは環境変数から読む。
 6. **パッケージ**は `requirements` に書く(下の「パッケージを追加する」の、ユーザーが名前を指定したものに当たる):
    ```

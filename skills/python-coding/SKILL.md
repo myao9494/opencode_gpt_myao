@@ -5,20 +5,37 @@ description: 【Python・表】Pythonの作成・修正・レビュー、Excel�
 
 # Python のコーディング
 
-公開されている Python のスキル(`references/sources.md`)の共通点を、会社の環境(Web はブラウザのスキルだけ、Windows、`.venv` と pip、Azure の GPT-5.4 mini)に合わせてまとめたもの。プロジェクトの `AGENTS.md` と食い違うときは、プロジェクトに従う。
+公開されている開発の手順(`references/sources.md`)を、会社の環境(Web はブラウザのスキルだけ、Windows、`.venv` と pip、Azure の GPT-5.4 mini)に合わせたもの。プロジェクトの `AGENTS.md` と食い違うときは、プロジェクトに従う。
 
 ## 進め方
 
-1. **読む。** `README.md`、`pyproject.toml` / `requirements*.txt`、変える所の周りのコードとテストを読む。既存の書き方(名前、構成、テストの形)に合わせる。Git で管理していないフォルダなら、直すファイルの写しを先に `.handoff/backup/` に残す(日時つき。戻せるように)。
-2. **テストを先に書く(必ず)。** ファイルにするコードは、使い捨てのスクリプトも含めて、次の順で書く。
-   1. 期待する入力と出力(正常・境界・誤り)をテストに書く。実装はまだ書かない。
+`run.bat` は、このスキルのフォルダのもの(Mac は `run.sh`)。作業フォルダから、フルパスで動かす。
+
+1. **依頼を言い直す(書く前に必ず)。** 次の 3 行を書く。**「残す」と言われたものは、ほかの条件より優先する**(重複していても消さず、相手の方を消す)。2 通りに読めて、消えるものが変わるときだけ聞く。
+   ```
+   残す: 必ず残るもの
+   消す・変える: 対象と条件
+   できあがり: どのファイルに何が入っていれば正しいか
+   ```
+2. **読む。** `README.md`、`pyproject.toml` / `requirements*.txt`、変える所の周りのコードとテスト、入力の実物(見出し・型・文字コード)を読む。書き方は既存に合わせる。Git で管理していないフォルダなら、直すファイルの写しを先に `.handoff/backup/` に残す(日時つき)。元のデータは上書きせず、別の名前で出す。
+3. **使うパッケージを確かめる(書く前に)。** `run.bat packages 名前 名前…`。「×」は使わず、「△」は了承後に入れてから書く。
+4. **テストを先に書く(必ず)。** ファイルにするコードは、使い捨てのスクリプトも含めて、次の順で書く。
+   1. 1 の 3 行をテストにする(「残す」が残ること、正常・境界・誤り)。1 つは、本物に似せた小さな入力でプログラムを最後まで動かし、出たファイルを読んで確かめるもの。実装はまだ書かない。
    2. テストを実行して、**失敗することと、失敗の理由**(まだ実装していない・不具合が再現した)を確かめる。綴りや `import` の誤りで落ちているなら、テストを直す。
    3. **テストを変えずに**、通るまで実装を直す。テストの方が誤りだと分かったときだけ直し、何が誤りだったかを報告に書く。
    4. 全部のテストを通してから、動作を変えずに整える。
 
    不具合の修正は、症状を再現するテストから始める。テストの無いコードを直すときは、先に、直す所の今の動きをテストにする。
-3. **小さく変える。** 1 つの変更で 1 つのこと。依頼の外のリファクタリング・整形・名前の変更はしない。
-4. **確かめる。** 下の「動かす」の形で「確かめる」を実行し、本物の入力(大事なファイルなら写し)で 1 回動かして、出力を見る。報告に、テストの数と結果、動かしたコマンドを書く。実行できなかったものは「未実行」と書く。
+5. **小さく変える。** 1 つの変更で 1 つのこと。依頼の外のリファクタリング・整形・名前の変更はしない。2 回直しても駄目なら、思い込みを疑い、途中の値を見て原因を確かめてから直す。
+6. **最後まで動かす(頼まれなくても必ず)。** テストが通っただけでは完了ではない。本物の入力(大事なファイルなら写し)で 1 回動かし、「書いたファイル」の行数・列と中身を、1 の 3 行と照らす。表の列や行を消した・残したときは、必ず `run.bat compare 元の表 結果の表 --keep 残す列,…`。画面のあるものは、起動して操作し、画面を見る(Web は `browser-session`)。「検査: NG」なら直してやり直す。
+7. **報告する。** 次の欄を全部埋める。動かせなかったものは「未実行」と書く。
+   ```
+   受け取り方: 残す … / 消す …
+   動かしたもの: コマンドと、「検査:」の行
+   確かめたこと: できたファイルの行数・列・合計
+   テスト: テストの数と結果
+   未確認: 無ければ「無し」
+   ```
 
 ## 書き方
 
@@ -28,7 +45,7 @@ description: 【Python・表】Pythonの作成・修正・レビュー、Excel�
 - **名前:** 関数・変数は `snake_case`、クラスは `CapWords`、定数は `UPPER_CASE`。**単位は名前かコメントに書く**(`length_mm`、`force_n`)。
 - **ファイルの先頭に、日本語の docstring で仕様を書く**(何をするか、入力、出力、使い方、書き込む場所)。**docstring とコメントは日本語。** 関数の docstring に、何を受け取り何を返すか、単位、出す例外を書く。コメントは「なぜ」を書く(「何をしているか」はコードで分かるようにする)。
 - **例外:** 具体的な例外型を出し、具体的な型で受ける。`except:` と `except Exception: pass`(握りつぶし)は使わない。入力は早めに検査し、何が悪いかが分かる言葉で `raise` する。
-- **ログと出力:** 調べるための出力は `logging`。`print` は、CLI の結果を出すときだけ。`main` の最初で `sys.stdout.reconfigure(encoding="utf-8")` を呼ぶ(Windows の標準出力は cp932 で、化けるか `UnicodeEncodeError` で落ちる)。直接動かすときは `python -X utf8 …`(`-c` の 1 行も)。
+- **ログと出力:** 調べるための出力は `logging`。`print` は、CLI の結果を出すときだけ。`main` の最初で `sys.stdout.reconfigure(encoding="utf-8")` を呼ぶ(Windows の標準出力は cp932 で、化けるか `UnicodeEncodeError` で落ちる)。`run.bat` は UTF-8 で動かす。利用者に渡す起動の手順には `python -X utf8 …` と書く。
 - **ファイル:** パスは `pathlib.Path`。`open()`・`read_text()`・`write_text()` には **必ず `encoding="utf-8"` を付ける**(Windows の既定は cp932 で、文字化けや失敗の元になる)。`with` で開く。**書くファイルは UTF-8**(Excel で開く CSV は `utf-8-sig`)。読むファイルが Shift-JIS なら `encoding="cp932"` で読む。Shift-JIS のファイルそのものを直すときは、先にスキル `mojibake` の `utf8` で変える。文字コードが分からないときは `check` で調べる。大事なファイルを上書きする処理は、一時ファイルに書いてから置き換えるか、先に確認する。
 - **パスを決め打ちしない。** フォルダは引数か設定で受け取る。区切り文字を文字列で組み立てない(`Path` の `/` を使う)。
 - **外部コマンド:** `subprocess.run([...], check=True, timeout=…)` の形。`shell=True` は使わない。
@@ -39,7 +56,7 @@ description: 【Python・表】Pythonの作成・修正・レビュー、Excel�
 
 ## 動かす(終わってから答える)
 
-**プログラムは、このスキルの `run.bat`(Mac は `run.sh`)で、作業フォルダから動かす**(`python` に渡すのと同じ引数)。終わるまで途中の出力を見せない。Python は、作業フォルダの `.venv`、無ければハーネスの `.venv`(pandas・NumPy・openpyxl 入り)を使う。
+**プログラムもテストも `run.bat` で動かす**(`python` に渡すのと同じ引数。`python` で直接動かさない)。終わるまで途中の出力を見せない。Python は、作業フォルダの `.venv`、無ければハーネスの `.venv`(pandas・NumPy・openpyxl 入り)を使う。
 
 ```
 <スキルのフォルダ>\run.bat 集計.py 受注.xlsx
@@ -71,10 +88,8 @@ description: 【Python・表】Pythonの作成・修正・レビュー、Excel�
    with open_session(verify_ssl=設定.verify_ssl, ca_file=設定.ca_file, use_system_proxy=設定.use_system_proxy) as http:
        resp = http.request("GET", url, headers={"Accept": "application/json"})
    ```
-2. **Windows 認証は Windows だけ。** `requests-negotiate-sspi` の `HttpNegotiateAuth()`(引数なし。いまログインしている Windows のアカウント)を付ける。読み込めない Mac では付けない。**読み込めない理由は黙らず出す**(Windows で pywin32 の DLL が読めないなど。`except ImportError` だけでなく `Exception` で受け、理由をログと 401 の説明に出す)。黙って付けずに送ると、原因の分からない 401 になる。
-3. **証明書(`verify`)は要求ごとに渡す。** 既定は確かめる。社内の証明書は、`ca_file`(PEM のパス)か、Windows の証明書ストア(共通部品が certifi に足して使う。requests は certifi しか見ないため)。確かめない(`verify=False`)のは設定で明示したときだけで、そのことを利用者に知らせる。Session に付けるだけだと、環境変数 `REQUESTS_CA_BUNDLE` に上書きされる。
-4. **プロキシ**は requests の既定(環境変数と Windows のプロキシ設定)。設定で使わないこともできるようにする(`use_system_proxy`)。
-5. **設定・パッケージ・テストの決まりは、書く前に `references/windows_http.md` を読む**(`requests-negotiate-sspi` を `requirements` に書く、キーは環境変数から、テストは偽のセッションで)。
+2. 共通部品が、Windows 認証(`HttpNegotiateAuth()`)・証明書・プロキシを受け持つ。自分で書き直さない・外さない。
+3. **書く前に、必ず `references/windows_http.md` を最後まで読む**(認証・証明書・プロキシ・設定・`requests-negotiate-sspi` の `requirements`・偽のセッションのテスト)。
 
 ## テスト
 
@@ -90,10 +105,10 @@ description: 【Python・表】Pythonの作成・修正・レビュー、Excel�
 ## 確かめる
 
 ```
-.venv\Scripts\python -m pytest            (Mac は .venv/bin/python。無ければ -m unittest discover -s tests)
-.venv\Scripts\python -m ruff check .      (入っているときだけ)
-.venv\Scripts\python -m mypy .            (入っているときだけ)
-.venv\Scripts\python -m compileall -q .   (ruff・mypy が無いときの最低限の構文チェック)
+run.bat -m pytest            (無ければ run.bat -m unittest discover -s tests)
+run.bat -m ruff check .      (入っているときだけ)
+run.bat -m mypy .            (入っているときだけ)
+run.bat -m compileall -q .   (ruff・mypy が無いときの最低限の構文チェック)
 ```
 
 - プロジェクトの `AGENTS.md` にコマンドがあれば、それを使う。
@@ -112,7 +127,7 @@ description: 【Python・表】Pythonの作成・修正・レビュー、Excel�
    python -m venv .venv
    ```
 
-2. 実行は、有効化せず、venv の Python を直接指定する。
+2. 有効化はしない。`run.bat` は、作業フォルダの `.venv` を自分で選ぶ。利用者に渡す手順には、次のように書く。
    - Windows: `.venv\Scripts\python スクリプト名.py`
    - Mac: `.venv/bin/python スクリプト名.py`
 3. `.venv/` が `.gitignore` に入っていることを確認する。なければ足す。
@@ -120,16 +135,11 @@ description: 【Python・表】Pythonの作成・修正・レビュー、Excel�
 
 ### ハーネス自身のスクリプトの `.venv`
 
-Outlook やファイル検索のスキルのスクリプトは、ハーネスのフォルダ(`.config\opencode\`)直下の `.venv` で動く(各スキルの `run.bat` がここを探す)。ここは、プロジェクトの `.venv` とは別。作り方は、ハーネスのフォルダで次のとおり。パッケージは `requirements.lock` にあるものだけを入れる。
-
-```
-python -m venv .venv
-.venv\Scripts\python -m pip install --require-hashes -r requirements.lock
-```
+プロジェクトの `.venv` とは別。作り方は `references/harness_venv.md`(`requirements.lock` にあるものだけを入れる)。
 
 ### パッケージを追加する
 
-1. 標準ライブラリで足りないかを、先に考える。
+1. 標準ライブラリと、いま入っているもので足りないかを、先に考える。足りなければ `run.bat packages 名前` で、入れられるかを確かめる。
 2. 会話で聞かずに入れてよいのは、次のどちらかだけ(実行のときに OpenCode が確認を出すのは、設定のとおり。断られたら、入れずに報告する)。
    - プロジェクトの `requirements.txt`(または `requirements.in`)にすでにあるパッケージ
    - ユーザーが名前を指定したパッケージ(表に使う pandas・numpy・openpyxl は、指定済み)
