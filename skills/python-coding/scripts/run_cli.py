@@ -8,6 +8,7 @@
 - 表を 1 行ずつ回す for 文を見つけたら、pandas の列の計算に書き直すよう知らせる (for 文の行か前の行に「# 1 行ずつ: 理由」があれば知らせない)。
 - 正常に終わったら、作業フォルダの中で書いた・上書きした・消したファイルと、その中身のあらまし (行数・列) を出す。テストだけなら「まだ完了ではない」と出す。
 - 書いた表と、同じフォルダに前からある表を比べて、消えた列・行があれば示す。
+- プログラムに対応するテスト (test_名前.py) が無ければ、知らせる。
 - packages (書く前に使えるパッケージかを確かめる)・compare (残す列・行を消していないかを確かめる) は check_cli.py。
 使う Python: 作業フォルダの .venv → ハーネスの .venv (pandas・numpy・openpyxl が入っている) → このコマンドを動かしている Python。
 """
@@ -95,6 +96,17 @@ def stop_together() -> object | None:
     if job and kernel.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
         kernel.AssignProcessToJobObject(job, kernel.GetCurrentProcess())
     return job
+
+
+def missing_test(script: Path) -> str:
+    """プログラムに対応するテストが無ければ、その名前。同じフォルダ・その下と 1 つ上の tests/ を見る。"""
+    name = f"test_{script.stem}.py"
+    folder = script.resolve().parent
+    if script.stem.startswith("test_") or script.stem in ("conftest", "run_tests", "__main__"):
+        return ""
+    if any(place.is_dir() and next(place.rglob(name), None) for place in (folder / "tests", folder.parent / "tests")) or (folder / name).is_file():
+        return ""
+    return name
 
 
 def package_hint(errors: str, python: Path) -> str:
@@ -224,6 +236,9 @@ def main(argv: list[str]) -> int:
         if text.strip():
             out.write(text.rstrip("\n") + "\n")
     out.write(package_hint(texts[1], python) if code else "")
+    test_name = missing_test(script) if script else ""
+    if test_name:
+        out.write(f"注意: {script.name} のテスト ({test_name}) が無い。先に失敗するテストを書く決まり。いま書いて、run.bat -m unittest で通してから報告する\n")
     for number, line in loops[:5]:
         out.write(f"注意: {script.name} の {number} 行目「{line[:70]}」は、表を 1 行ずつ処理している。pandas の列の計算に書き直す (前の行の結果で次が決まる計算だけは、「# 1 行ずつ: 理由」と書いて残す)\n")
     if code:
