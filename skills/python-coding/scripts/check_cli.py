@@ -29,6 +29,10 @@ SPEC = re.compile(r"([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(\[[\w,-]+\])?((
 # パッケージは pip で入っても、別のプログラムが無いと動かないもの (会社では pip 以外で入れられない)
 NEEDS_PROGRAM = {"graphviz": "dot", "pydot": "dot", "pygraphviz": "dot", "pytesseract": "tesseract", "pdfkit": "wkhtmltopdf", "imgkit": "wkhtmltoimage",
                  "pdf2image": "pdftoppm", "tabula-py": "java", "pypandoc": "pandoc", "ffmpeg-python": "ffmpeg", "pydub": "ffmpeg", "selenium": "chromedriver"}
+# import の名前と、pip の名前が違うもの
+PIP_NAMES = {"PIL": "Pillow", "cv2": "opencv-python", "yaml": "PyYAML", "win32com": "pywin32", "win32api": "pywin32", "sklearn": "scikit-learn", "bs4": "beautifulsoup4",
+             "docx": "python-docx", "pptx": "python-pptx", "fitz": "PyMuPDF", "skimage": "scikit-image", "serial": "pyserial", "dateutil": "python-dateutil"}
+LIST = "import importlib.metadata as m; print('、'.join(sorted({d.metadata['Name'] for d in m.distributions() if d.metadata['Name']}, key=str.lower)))"
 FIND = ("import importlib.metadata as m, importlib.util as u, sys\n"
         "n = sys.argv[1]\n"
         "try: print(m.version(n))\n"
@@ -47,6 +51,9 @@ def package_status(spec: str, python: Path, run: Run = run_text, which: Which = 
     name = match[1]
     if name in sys.stdlib_module_names:
         return "ok", f"{name}: 標準ライブラリ。そのまま使える"
+    if name in PIP_NAMES:
+        level, text = package_status(PIP_NAMES[name] + (match[3] or ""), python, run, which)
+        return level, f"{name} (pip の名前は {PIP_NAMES[name]}){text[text.index(':'):]}"
     program = NEEDS_PROGRAM.get(name.lower().replace("_", "-"))
     if program and not which(program):
         return "ng", f"{name}: 別のプログラム {program} が要るが、この PC に無い (pip では入らない)。使わない"
@@ -63,6 +70,8 @@ def package_status(spec: str, python: Path, run: Run = run_text, which: Which = 
     except subprocess.TimeoutExpired:
         return "ng", f"{name}: 時間内に答えが無く、入れられるか確かめられない。入っているもので書く"
     if done.returncode:
+        if "No module named pip" in done.stderr:
+            return "ng", f"{name}: この Python に pip が無く、入れられるか確かめられない。入っているもので書く"
         if re.search(r"connection|timed? ?out|proxy|SSLError|getaddrinfo", done.stderr, re.I):
             return "ng", f"{name}: 接続できず、入れられるか確かめられない。入っているもので書く"
         return "ng", f"{name}: 入れられない (その名前が無いか、この Python 用の wheel が無い)。使わない"
@@ -80,7 +89,8 @@ def packages(specs: list[str], python: Path) -> int:
         print(f"{marks[level]} {text}")
     levels = {level for level, _ in results}
     if "ng" in levels:
-        print("検査: NG — × は使えない。入っているもの (標準ライブラリ・pandas・NumPy・openpyxl・Pillow など) で書く方法に、先に変える")
+        print("いま入っているもの: " + run_text([str(python), "-X", "utf8", "-c", LIST]).stdout.strip())
+        print("検査: NG — × は使えない。標準ライブラリか、いま入っているもので書く方法に、先に変える")
         return 1
     print("検査: OK — " + ("△ は、了承をもらって入れるまで、使って書かない" if "ask" in levels else "全部使える"))
     return 0

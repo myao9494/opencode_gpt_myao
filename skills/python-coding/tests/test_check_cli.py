@@ -6,6 +6,7 @@ pip で入れられないライブラリで実装してしまい、後から「�
 """
 from __future__ import annotations
 
+import importlib.metadata
 import importlib.util
 import os
 import subprocess
@@ -22,6 +23,7 @@ import check_cli  # noqa: E402
 
 HAS_PANDAS = all(importlib.util.find_spec(name) for name in ("pandas", "openpyxl"))
 PYTHON = Path(sys.executable)
+INSTALLED = next(d.metadata["Name"] for d in importlib.metadata.distributions() if d.metadata["Name"])  # この Python に入っているもの (pip の無い .venv もある)
 
 
 class FakePip:
@@ -47,7 +49,7 @@ class PackageTests(unittest.TestCase):
         pip = FakePip()
         self.assertEqual(self.status("json", pip)[0], "ok")
         self.assertRegex(self.status("json", pip)[1], "標準ライブラリ")
-        self.assertEqual(self.status("pip", pip)[0], "ok")
+        self.assertEqual(self.status(INSTALLED, pip)[0], "ok")
         self.assertEqual(pip.calls, [])
 
     def test_入れられるものは_入れずに調べて_先に聞くと示す(self) -> None:
@@ -68,6 +70,11 @@ class PackageTests(unittest.TestCase):
         level, text = self.status("nai-pack", FakePip(1, "", "WARNING: Retrying (Retry(total=0)) after connection broken by 'NewConnectionError'\nERROR: No matching distribution found for nai-pack\n"))
         self.assertEqual(level, "ng")
         self.assertRegex(text, r"接続できず.*確かめられない")
+
+    def test_pipが無いPythonでは_無いと決めつけない(self) -> None:
+        level, text = self.status("nai-pack", FakePip(1, "", "python.exe: No module named pip\n"))
+        self.assertEqual(level, "ng")
+        self.assertRegex(text, r"pip が無く.*確かめられない")
 
     def test_別のプログラムが要るものは_無ければ使えない(self) -> None:
         pip = FakePip(0, "Would install graphviz-0.21\n")
@@ -97,7 +104,7 @@ class PackageTests(unittest.TestCase):
     def test_使えないときは_いま入っているものを示す(self) -> None:
         done = subprocess.run([sys.executable, "-X", "utf8", str(CLI), "packages", "a b"], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=120)
         self.assertEqual(done.returncode, 1, done.stdout)
-        self.assertRegex(done.stdout, r"いま入っているもの: .*pip")
+        self.assertRegex(done.stdout, r"いま入っているもの: .*" + INSTALLED)
 
     def test_パッケージの名前でないものは_pipに渡さない(self) -> None:
         pip = FakePip()
