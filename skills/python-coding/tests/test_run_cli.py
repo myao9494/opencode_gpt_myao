@@ -234,7 +234,7 @@ class TableExampleTests(Workspace):
         code, out = self.run_cli(str(SKILL_DIR / "references" / "table_example.py"), "受注.xlsx")
         self.assertEqual(code, 0, out)
         self.assertRegex(out, r"完了: 入力 2 行 → 出力 2 行、金額の合計 5,000")
-        self.assertNotIn("注意:", out)
+        self.assertNotIn("1 行ずつ処理している", out)  # 見本のテストはこのファイルなので、「テストが無い」の知らせは出てよい
 
 
 if __name__ == "__main__":
