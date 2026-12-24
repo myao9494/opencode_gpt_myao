@@ -1421,6 +1421,43 @@ class WordingTests(unittest.TestCase):
         self.assertTrue(all(low <= s <= high for s in steps), (low, high, steps))
 
 
+class FinishAndTableTests(unittest.TestCase):
+    """2026-12-24、利用者 (会社で): 「Excel のデータ処理で、プログラムが終わる前に、途中の出力を確定した答えとして出した。終わったことを必ず確認してから回答して」
+    「テーブルなのに for 文で組んだ。pandas・NumPy でやるべき。for 文は最小限に」。OpenCode は、2 分の時間切れと裏での実行のとき、途中の出力を AI に渡す。"""
+
+    PYTHON = ROOT / "skills" / "python-coding" / "SKILL.md"
+
+    def test_共通ルールに_終わってから答えることと_表はpandasがある(self) -> None:
+        text = read(ROOT / "AGENTS.md")
+        facts = text.split("## 事実と知識", 1)[1].split("\n## ", 1)[0]
+        self.assertRegex(facts, r"プログラムは正常に終わったのを確かめてから答える\(時間切れ・実行中の出力は使わない\)")
+        self.assertRegex(text, r"表は for 文でなく pandas")
+
+    def test_python_codingに_動かし方と表の決まりがある(self) -> None:
+        text = read(self.PYTHON)
+        self.assertRegex(split_frontmatter(text)[0], r"description: .*Excel・CSV.{0,10}集計")  # スキルは説明文で選ばれる
+        self.assertRegex(text, r"「検査: OK」.{0,60}(まで|ときだけ).{0,20}答え")
+        self.assertRegex(text, r"timeout.{0,80}(600000|延ば)")
+        self.assertRegex(text, r"裏.{0,20}(動かさない|使わない)")
+        self.assertRegex(text, r"for 文は.{0,60}(ファイル|シート)")
+        self.assertRegex(text, r"最後に.{0,20}まとめて")
+        self.assertIn("references/table_example.py", text)
+        self.assertNotIn("**標準ライブラリを先に使う。** パッケージを足すのは、標準ライブラリでは無理なときだけ", text)  # 表も for 文で書かせていた
+
+    def test_表に使うパッケージは_ハーネスのvenvに入る(self) -> None:
+        lock = read(ROOT / "requirements.lock")
+        for name in ("pandas", "numpy", "openpyxl"):
+            self.assertRegex(read(ROOT / "requirements.in"), rf"(?m)^{name}\b")
+            self.assertRegex(lock, rf"(?m)^{name}==")
+        self.assertIn("--universal", lock.split("\n", 3)[1])  # 会社の Python の版が 3.10 より新しくても入るように、版ごとに固定する
+
+    def test_表の集計は_どの雛形からもpython_codingに行く(self) -> None:
+        for rel in ("project/document", "obsidian", "ai_work"):
+            self.assertRegex(read(ROOT / "templates" / rel / "AGENTS.md"), r"\|[^|\n]*表の集計[^|\n]*\|[^|\n]*`python-coding`", rel)
+        self.assertRegex(read(ROOT / "templates" / "project" / "coding" / "AGENTS.md"), r"標準ライブラリ優先\(表は pandas")
+        self.assertRegex(read(ROOT / "skills" / "doc-convert" / "SKILL.md"), r"集計.{0,80}`python-coding`")
+
+
 class Utf8Tests(unittest.TestCase):
     """2026-12-24、利用者「すべての文字は UTF-8 になるように。特に Windows の Shift-JIS には気をつけて」。
     日本語の Windows の Python は、標準出力・標準エラー・open() の既定が Shift-JIS。OpenCode はシェルの出力を UTF-8 として読むので、そのままだと化ける。"""
