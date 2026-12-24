@@ -87,6 +87,18 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(self.status("nai-pack", pip)[0], "ask")
         self.assertIn("download", pip.calls[1])
 
+    def test_importの名前で聞かれても_pipの名前で調べる(self) -> None:
+        pip = FakePip(0, "Would install opencv-python-4.1\n")
+        level, text = self.status("cv2", pip)
+        self.assertEqual(level, "ask")
+        self.assertIn("opencv-python", pip.calls[0])
+        self.assertRegex(text, r"^cv2 \(pip の名前は opencv-python\): まだ入っていない")
+
+    def test_使えないときは_いま入っているものを示す(self) -> None:
+        done = subprocess.run([sys.executable, "-X", "utf8", str(CLI), "packages", "a b"], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=120)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertRegex(done.stdout, r"いま入っているもの: .*pip")
+
     def test_パッケージの名前でないものは_pipに渡さない(self) -> None:
         pip = FakePip()
         for bad in ("--index-url=http://x", "git+https://x/y", "../x", "a b"):
