@@ -1458,6 +1458,59 @@ class FinishAndTableTests(unittest.TestCase):
         self.assertRegex(read(ROOT / "skills" / "doc-convert" / "SKILL.md"), r"集計.{0,80}`python-coding`")
 
 
+class DevelopmentTests(unittest.TestCase):
+    """2026-12-25、利用者 (会社で): 「残すべき列の方を消してしまう」「pip でインストールできないライブラリで実装して、後からインストールできませんでしたとなる」
+    「エンドトゥエンドの試験も、こちらから要求しないとやらない」「他の開発のハーネスを参照して、Python での開発を強化して」。
+    小さいモデルは文章の決まりを飛ばすので、道具 (run.bat の packages・compare・実行) に確かめさせ、手順はその道具を使う順に書く。"""
+
+    PYTHON = ROOT / "skills" / "python-coding" / "SKILL.md"
+
+    def steps(self) -> str:
+        return read(self.PYTHON).split("## 進め方", 1)[1].split("\n## ", 1)[0]
+
+    def test_書く前に_残すと消すとできあがりを言い直す(self) -> None:
+        steps = self.steps()
+        for words in ("残す:", "消す・変える:", "できあがり:"):
+            self.assertIn(words, steps)
+        self.assertRegex(steps, r"残す.{0,40}(優先|消さず)")
+        self.assertLess(steps.index("残す:"), steps.index("**テストを先に書く"))
+
+    def test_書く前に_使うパッケージを確かめる(self) -> None:
+        steps = self.steps()
+        self.assertRegex(steps, r"run\.bat packages")
+        self.assertLess(steps.index("run.bat packages"), steps.index("**テストを先に書く"))
+
+    def test_頼まれなくても_最後まで動かして中身を見る(self) -> None:
+        steps = self.steps()
+        self.assertRegex(steps, r"最後まで動かす\(頼まれなくても必ず\)")
+        self.assertRegex(steps, r"run\.bat compare")
+        self.assertGreater(steps.index("最後まで動かす(頼まれなくても必ず)"), steps.index("**テストを先に書く"))
+        for words in ("受け取り方:", "動かしたもの:", "確かめたこと:", "未確認:"):  # 抜けやすいものは、報告の欄にする
+            self.assertIn(words, steps)
+
+    def test_共通ルールと雛形にも_同じ決まりがある(self) -> None:
+        text = read(ROOT / "AGENTS.md")
+        self.assertRegex(text, r"コードは短いスクリプトでも.{0,60}本物の入力で最後まで動かす")
+        self.assertRegex(text, r"「残す」.{0,30}消さない")
+        self.assertRegex(text, r"`python-coding`.{0,20}`run\.bat` で動かす")  # Haiku の低は、5 件とも run.bat を使わずに python で動かした
+        coding = read(ROOT / "templates" / "project" / "coding" / "AGENTS.md")
+        self.assertRegex(coding, r"本物の入力で最後まで動かす")
+        self.assertRegex(coding, r"`run\.bat packages`")
+
+    def test_社内の通信の決まりは_移しても残っている(self) -> None:
+        """SKILL.md の上限 (8,000 文字) のため、詳しい所は references へ。会社の決まりは 1 つも消さない。"""
+        text = read(self.PYTHON) + read(ROOT / "skills" / "python-coding" / "references" / "windows_http.md")
+        for words in ("NTLM / Kerberos", "HttpNegotiateAuth()", "ca_file", "certifi", "REQUESTS_CA_BUNDLE", "use_system_proxy", "requests-negotiate-sspi==", "redmine_core.py",
+                      "黙って付けずに送ると", "verify=False", "Windows の実機で未確認", "ハーネスから import しない"):
+            self.assertIn(words, text)
+        self.assertRegex(read(self.PYTHON), r"書く前に.{0,20}`references/windows_http\.md` を.{0,8}読む")
+
+    def test_参考にしたハーネスと_ライセンスを書く(self) -> None:
+        text = read(ROOT / "skills" / "python-coding" / "references" / "sources.md")
+        for words in ("pstack", "Lauren Tan", "superpowers", "Jesse Vincent", "proven-python", "MIT"):
+            self.assertIn(words, text)
+
+
 class Utf8Tests(unittest.TestCase):
     """2026-12-24、利用者「すべての文字は UTF-8 になるように。特に Windows の Shift-JIS には気をつけて」。
     日本語の Windows の Python は、標準出力・標準エラー・open() の既定が Shift-JIS。OpenCode はシェルの出力を UTF-8 として読むので、そのままだと化ける。"""

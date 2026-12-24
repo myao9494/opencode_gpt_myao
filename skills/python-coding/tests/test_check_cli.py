@@ -102,7 +102,7 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(text, r"^cv2 \(pip の名前は opencv-python\): まだ入っていない")
 
     def test_使えないときは_いま入っているものを示す(self) -> None:
-        done = subprocess.run([sys.executable, "-X", "utf8", str(CLI), "packages", "a b"], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=120)
+        done = subprocess.run([sys.executable, "-X", "utf8", str(CLI), "packages", "a b"], cwd=tempfile.gettempdir(), stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=120)
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertRegex(done.stdout, r"いま入っているもの: .*" + INSTALLED)
 
