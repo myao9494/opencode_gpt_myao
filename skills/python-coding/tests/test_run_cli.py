@@ -110,6 +110,45 @@ class RunTests(Workspace):
         self.assertNotIn("入っていません", output)
 
 
+class EndToEndTests(Workspace):
+    """2026-12-25、利用者 (会社で): 「エンドトゥエンドの試験も、こちらから要求しないとやらない。実際に動くところまでテストをするマインドになっていない」。"""
+
+    def test_テストが通っただけでは_完了ではないと示す(self) -> None:
+        self.script("test_a.py", "import unittest\nclass A(unittest.TestCase):\n    def test_a(self): pass\n")
+        last = self.run_cli("-m", "unittest", "test_a")[1].splitlines()[-1]
+        self.assertRegex(last, r"^検査: OK — .*テストは通った.*まだ完了ではない.*本物の入力")
+        self.script("a.py", "print(1)\n")
+        self.assertNotIn("まだ完了ではない", self.run_cli("a.py")[1])
+
+    def test_テストが0件なら_通ったことにしない(self) -> None:
+        self.script("test_a.py", "x = 1\n")
+        code, out = self.run_cli("-m", "unittest", "test_a")
+        self.assertNotEqual(code, 0, out)
+        self.assertRegex(out.splitlines()[-1], r"^検査: NG")
+
+    @unittest.skipUnless(HAS_PANDAS, "pandas・numpy・openpyxl が無い")
+    def test_書いたファイルの中身を示す(self) -> None:
+        self.script("a.py", 'import pandas as pd\nt = pd.DataFrame({"品番": ["A", "B"], "数量": [1, 2]})\nt.to_excel("集計.xlsx", index=False, sheet_name="結果")\n'
+                            't.to_csv("集計.csv", index=False, encoding="utf-8-sig")\nopen("空.txt", "w").close()\n')
+        out = self.run_cli("a.py")[1]
+        self.assertRegex(out, r"書いたファイル: 集計\.xlsx — シート「結果」2 行、列: 品番・数量")
+        self.assertRegex(out, r"書いたファイル: 集計\.csv — 2 行、列: 品番・数量")
+        self.assertRegex(out, r"書いたファイル: 空\.txt — 注意: 空")
+
+    def test_元からあったファイルを書き換えたら_上書きと示す(self) -> None:
+        self.script("元.csv", "品番\n1\n")
+        self.script("触らない.csv", "品番\n1\n")
+        self.script("a.py", 'open("元.csv", "w", encoding="utf-8").write("品番\\n1\\n2\\n")\n')
+        out = self.run_cli("a.py")[1]
+        self.assertRegex(out, r"上書きしたファイル: 元\.csv — 2 行")
+        self.assertNotIn("触らない", out)
+
+    def test_消したファイルを示す(self) -> None:
+        self.script("元.csv", "品番\n1\n")
+        self.script("a.py", 'import os\nos.remove("元.csv")\n')
+        self.assertRegex(self.run_cli("a.py")[1], r"消したファイル: 元\.csv")
+
+
 class RowLoopTests(Workspace):
     def found(self, code: str) -> list[int]:
         return [line for line, _ in run_cli.row_loops(code)]
