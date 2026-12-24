@@ -6,6 +6,8 @@
 - 動いている間は「実行中」の 1 行だけを出し、プログラムの出力は見せない。外から止められたら、動かしていたプログラムも止める。
 - 終わったら、出力と、最後の行に「検査: OK / NG」を出す。終了コードは、動かしたプログラムのもの (使い方の誤りは 2)。
 - 表を 1 行ずつ回す for 文を見つけたら、pandas の列の計算に書き直すよう知らせる (for 文の行か前の行に「# 1 行ずつ: 理由」があれば知らせない)。
+- 正常に終わったら、作業フォルダの中で書いた・上書きした・消したファイルと、その中身のあらまし (行数・列) を出す。テストだけなら「まだ完了ではない」と出す。
+- packages (書く前に使えるパッケージかを確かめる)・compare (残す列・行を消していないかを確かめる) は check_cli.py。
 使う Python: 作業フォルダの .venv → ハーネスの .venv (pandas・numpy・openpyxl が入っている) → このコマンドを動かしている Python。
 """
 from __future__ import annotations
@@ -19,6 +21,10 @@ import tempfile
 import time
 from pathlib import Path
 
+import check_cli
+
+SKIP_FOLDERS = {".venv", "venv", ".git", "__pycache__", "node_modules", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+FILES_MAX = 20_000  # これより多いフォルダでは、書いたファイルを調べない (遅くなるため)
 ROW_METHODS = {"iterrows", "itertuples", "iter_rows"}  # pandas と openpyxl の、1 行ずつの取り出し
 REASON = re.compile(r"#\s*1 行ずつ[:：]")
 TABLE_PACKAGES = {"pandas", "numpy", "openpyxl"}
@@ -102,15 +108,72 @@ def package_hint(errors: str, python: Path) -> str:
             f"パッケージなら、この Python ({python}) に無い。SKILL.md の「パッケージを追加する」に従う (先に聞く)\n")
 
 
+def snapshot(work: Path) -> dict[Path, tuple[int, int]] | None:
+    """作業フォルダの中のファイルの (更新時刻, 大きさ)。多すぎるときは None。"""
+    files: dict[Path, tuple[int, int]] = {}
+    for folder, folders, names in os.walk(work):
+        folders[:] = [name for name in folders if name not in SKIP_FOLDERS]
+        for name in names:
+            path = Path(folder, name)
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            files[path] = (stat.st_mtime_ns, stat.st_size)
+        if len(files) > FILES_MAX:
+            return None
+    return files
+
+
+def outline(path: Path) -> str:
+    """ファイルの中身のあらまし (表なら行数と列)。読めなければ大きさだけ。"""
+    size = path.stat().st_size
+    if not size:
+        return "注意: 空 (0 バイト)"
+    try:
+        if path.suffix.lower() in (".xlsx", ".xlsm"):
+            import openpyxl
+
+            book = openpyxl.load_workbook(path)
+            parts = []
+            for sheet in book.worksheets[:5]:
+                heads = [str(cell.value) for cell in sheet[1] if cell.value is not None]
+                parts.append(f"シート「{sheet.title}」{max(sheet.max_row - 1, 0):,} 行、列: " + "・".join(heads[:30]))
+            return " / ".join(parts)
+        if path.suffix.lower() == ".csv":
+            table = check_cli.read_table(path)
+            return f"{len(table):,} 行、列: " + "・".join(table.columns[:30])
+    except Exception as error:  # noqa: BLE001 (あらましが作れないだけ。プログラムの結果は変えない)
+        return f"{size:,} バイト (表として読めない: {type(error).__name__})"
+    return f"{size:,} バイト"
+
+
+def file_changes(before: dict[Path, tuple[int, int]] | None, work: Path) -> list[str]:
+    """動かす前と比べて、書いた・上書きした・消したファイルの説明。"""
+    after = snapshot(work) if before is not None else None
+    if before is None or after is None:
+        return []
+    written = [path for path in after if before.get(path) != after[path]]
+    lines = [f"{'上書きした' if path in before else '書いた'}ファイル: {path.relative_to(work)} — {outline(path)}" for path in written[:10]]
+    if len(written) > 10:
+        lines.append(f"書いたファイル: ほか {len(written) - 10} 個")
+    return lines + [f"消したファイル: {path.relative_to(work)}" for path in before if path not in after][:10]
+
+
 def main(argv: list[str]) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     out = sys.stdout
     if not argv or argv[0] in ("-h", "--help"):
-        out.write("使い方: run.bat 集計.py 引数…  (python に渡すのと同じ。-m・-c も可)。終わるまで出力を見せず、最後の行に「検査: OK / NG」を出す\n")
+        out.write("使い方: run.bat 集計.py 引数…  (python に渡すのと同じ。-m・-c も可)。終わるまで出力を見せず、最後の行に「検査: OK / NG」を出す\n"
+                  "        run.bat packages 名前…  (書く前に、この PC で使えるパッケージかを確かめる。入れない)\n"
+                  "        run.bat compare 元の表 結果の表 --keep 残す列,…  (残す列・行を消していないかを確かめる)\n")
         return 0 if argv else 2
+    if argv[0] in ("packages", "compare"):
+        return check_cli.main(argv, choose_python(Path.cwd()))
     script = None if argv[0].startswith("-") else Path(argv[0])
+    testing = argv[0] == "-m" and len(argv) > 1 and argv[1] in ("unittest", "pytest")
     if script and not script.is_file():
         out.write(f"エラー: ファイルがありません: {argv[0]} (作業フォルダ: {Path.cwd()})\n")
         return 2
@@ -119,6 +182,7 @@ def main(argv: list[str]) -> int:
     out.write("実行中: まだ結果ではない。最後の行に「検査: OK」が出るまで、答えない (ここで切れていたら、timeout を延ばしてやり直す)\n")
     out.flush()
     job = stop_together()  # noqa: F841 (このコマンドが動いている間、持っておく)
+    files = None if testing else snapshot(Path.cwd())
     started = time.monotonic()
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         code = subprocess.run([str(python), "-X", "utf8", *argv], stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, env={**os.environ, "PYTHONUTF8": "1"}).returncode
@@ -138,6 +202,14 @@ def main(argv: list[str]) -> int:
     if code:
         out.write(f"検査: NG — エラーで止まった (終了コード {code}、{seconds:.1f} 秒)。結果は無い。直してやり直すか、未完了と伝える\n")
         return code
+    if testing and re.search(r"^Ran 0 tests", texts[1], re.M):  # Python 3.11 までは、テストが 0 件でも終了コードが 0
+        out.write("検査: NG — テストが 0 件。テストの名前 (test_…) と場所を直す\n")
+        return 5
+    if testing:
+        out.write(f"検査: OK — 終わりまで動き、テストは通った ({seconds:.1f} 秒)。まだ完了ではない: 次は、本物の入力でプログラムを最後まで動かし、出たファイルの中身を確かめる\n")
+        return 0
+    for line in file_changes(files, Path.cwd()):
+        out.write(line + "\n")
     out.write(f"検査: OK — 終わりまで動いた (終了コード 0、{seconds:.1f} 秒)\n")
     return 0
 
