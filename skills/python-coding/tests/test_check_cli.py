@@ -174,6 +174,12 @@ class CompareTests(unittest.TestCase):
     def test_結果にまだ同じ中身の列があれば_知らせる(self) -> None:
         self.assertRegex(self.compare(self.before, "--keep", "図番(新)")[1], r"中身が同じ列が残っている: 図番\(旧\) = 図番\(新\)")
 
+    def test_列の名前を変えただけなら_消えたとは言わない(self) -> None:
+        code, out = self.compare(self.before.rename(columns={"必要数": "所要数", "図番(新)": "図番"}), "--keep", "図番(新)")
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"名前が変わった列: 必要数 → 所要数")
+        self.assertRegex(out, r"名前が変わった列: 図番\(新\) → 図番")
+
     def test_元に無い列の名前を渡したら_使い方の誤り(self) -> None:
         code, out = self.compare(self.before, "--keep", "図番")
         self.assertEqual(code, 2, out)

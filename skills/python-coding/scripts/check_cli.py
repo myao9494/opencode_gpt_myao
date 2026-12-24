@@ -142,7 +142,10 @@ def compare(before: pd.DataFrame, after: pd.DataFrame, keep: list[str], drop: li
     notes.append("残った列: " + ("、".join(common) or "無し"))
     for name in gone:
         twins = [c for c in common if before[c].equals(before[name])]
-        if name in keep:
+        renamed = [c for c in added if len(before) == len(after) and list(after[c]) == list(before[name])] if name in keep or not twins else []
+        if renamed:
+            notes.append(f"名前が変わった列: {name} → {renamed[0]}")
+        elif name in keep:
             errors.append(f"残す列「{name}」が、結果に無い")
         elif name in drop:
             notes.append(f"消えた列: {name} (消すと言われた列)")
